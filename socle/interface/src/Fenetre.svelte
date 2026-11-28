@@ -27,6 +27,7 @@
   import FondAnime from './composants/FondAnime.svelte';
   import MenuLateral from './composants/MenuLateral.svelte';
   import DialogueAssistant from './dialogues/Assistant.svelte';
+  import DemandeEchange from './dialogues/DemandeEchange.svelte';
   import DialogueMiseAJour from './dialogues/MiseAJour.svelte';
   import { suivreTaches, taches, tachesEnCours } from './taches.svelte';
   import Journal from './pages/Journal.svelte';
@@ -198,6 +199,10 @@
 
 {#if assistant && identite && reglages}
   <DialogueAssistant {identite} bind:reglages {enregistrer} {signaler} fermer={() => (assistant = false)} />
+{/if}
+
+{#if identite?.modules.includes('echanges')}
+  <DemandeEchange />
 {/if}
 
 {#if dialogueMiseAJour && miseAJour}

@@ -14,6 +14,8 @@ pub mod differences;
 pub mod donnees;
 #[cfg(feature = "droits")]
 pub mod droits;
+#[cfg(feature = "echanges")]
+pub mod echanges;
 #[cfg(feature = "fenetre")]
 pub mod fenetre;
 #[cfg(feature = "fichiers")]

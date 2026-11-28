@@ -7,13 +7,14 @@
   import {
     lireAssociations,
     lireDemarrageAuto,
+    lireEchanges,
     lireRaccourcis,
     messageErreur,
     reglerAssociation,
     reglerDemarrageAuto,
     reglerRaccourci,
   } from '../api';
-  import type { EtatAssociation, EtatRaccourci, Identite, Reglages } from '../api';
+  import type { EtatAssociation, EtatEchanges, EtatRaccourci, Identite, Reglages } from '../api';
   import { combinaisonDe } from '../raccourcis';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
@@ -40,6 +41,17 @@
     if (!avecFichiers) return;
     try {
       associations = await lireAssociations();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  let echanges = $state<EtatEchanges | null>(null);
+
+  async function relireEchanges() {
+    if (!identite.modules.includes('echanges')) return;
+    try {
+      echanges = await lireEchanges();
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -134,6 +146,7 @@
     void relireDemarrageAuto();
     void relireAssociations();
     void relireRaccourcis();
+    void relireEchanges();
     // « Démarrer avec Windows » se change aussi dans Windows et dans le menu de l'icône : relu au retour.
     const auRetour = () => void relireDemarrageAuto();
     window.addEventListener('focus', auRetour);
@@ -227,6 +240,24 @@
       Ils marchent même fenêtre cachée. Un raccourci déjà pris par un autre programme n'est jamais forcé : choisis-en
       un autre.
     </p>
+  </Panneau>
+{/if}
+
+{#if echanges && echanges.proposes.length > 0}
+  <Panneau titre="Échanges entre applis">
+    <p class="aide">
+      {echanges.adresse
+        ? `Les autres applis Aria peuvent appeler ${identite.nom} sur ${echanges.adresse}, avec le jeton de ce lancement.`
+        : "Le service d'échanges ne tourne pas : le Journal dit pourquoi."}
+    </p>
+    <ul class="liste">
+      {#each echanges.proposes as [nom, description, genre] (nom)}
+        <li>
+          {description}
+          <span class="aide">— {genre === 'action' ? 'demande ton accord à chaque fois' : 'lecture seule'}</span>
+        </li>
+      {/each}
+    </ul>
   </Panneau>
 {/if}
 
@@ -348,6 +379,11 @@
 
   .probleme {
     color: var(--rouge);
+  }
+
+  .liste {
+    margin: 8px 0 0;
+    padding-left: 1.2em;
   }
 
   .code {

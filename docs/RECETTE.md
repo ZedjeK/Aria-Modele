@@ -48,6 +48,23 @@ virtuelle.
 - [ ] « Désinstaller » avec « Supprimer aussi mes données » cochée : une fois l'appli fermée,
   `%USERPROFILE%\.Aria-<Nom>` a disparu, et `%USERPROFILE%\.Aria` est intact.
 
+## Modules en option
+
+Seulement ceux que l'appli active (fiche projet, « Modules en option »).
+
+- [ ] **Fichiers** : les fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows s'ouvrent devant
+  l'appli ; un fichier déposé sur la fenêtre arrive ; un fichier réécrit a sa copie dans le Journal ; une case de
+  « Fichiers associés » ajoute l'appli à « Ouvrir avec », un double-clic sur un fichier l'ouvre, la désinstallation
+  retire l'association.
+- [ ] **Notifications** : montrée fenêtre réduite, jamais fenêtre devant ; un clic ramène la fenêtre ; la case des
+  Paramètres les coupe ; la désinstallation retire l'inscription.
+- [ ] **Raccourcis** : un raccourci marche fenêtre cachée ; « Changer » prend une nouvelle combinaison, « Couper » le
+  désactive ; une combinaison déjà prise par un autre programme est signalée, jamais forcée.
+- [ ] **Droits administrateur** : chaque opération déclarée demande l'accord de Windows ; refuser ne casse rien ; le
+  Journal note chaque essai.
+- [ ] **Échanges** : une lecture répond sans accord ; une action ouvre le dialogue, « Refuser » et une minute sans
+  réponse refusent ; le port pris au lancement donne un port libre annoncé ; l'annonce disparaît à la fermeture.
+
 ## Accessibilité
 
 - [ ] Le parcours principal se fait entièrement au clavier, et le focus se voit partout.

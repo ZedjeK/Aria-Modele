@@ -25,5 +25,8 @@ port ; l'adresse d'écoute est notée quand elle a été lue dans le code.
 | 8898 | Aria Pilote | SearXNG, version de développement |
 | 47823 | Aria Plume | pages HTTPS des compléments Word et Outlook, sur `127.0.0.1` et `::1` (certificat local, `Host` et `Origin` vérifiés) |
 
+Le module « Échanges entre applis » du socle écoute sur le port fixe de l'appli, noté ici comme les autres ; s'il est
+pris au lancement, il prend un port libre et l'annonce dans `%USERPROFILE%\.Aria\echanges\` (décision 0011).
+
 Ports retirés le 18 novembre 2026 : 3000 (simple exemple dans les tests de Pilote, pas un port de l'appli) et 8000 pour
 Pilote (une constante de longueur de texte, pas un port).

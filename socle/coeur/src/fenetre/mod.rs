@@ -19,6 +19,8 @@ pub mod demarrage_auto;
 pub mod desinstallation;
 #[cfg(feature = "droits")]
 pub mod droits;
+#[cfg(feature = "echanges")]
+pub mod echanges;
 pub mod erreur_fatale;
 #[cfg(feature = "fichiers")]
 pub mod fichiers;
@@ -85,6 +87,8 @@ pub struct Appli {
     sur_raccourci: Option<raccourcis::Rappel>,
     #[cfg(feature = "droits")]
     operations_elevees: &'static [(&'static str, droits::Operation)],
+    #[cfg(feature = "echanges")]
+    echanges: (u16, &'static [crate::echanges::Echange]),
 }
 
 impl Appli {
@@ -107,7 +111,18 @@ impl Appli {
             sur_raccourci: None,
             #[cfg(feature = "droits")]
             operations_elevees: &[],
+            #[cfg(feature = "echanges")]
+            echanges: (0, &[]),
         }
+    }
+
+    /// Ce que l'appli propose aux autres applis Aria (fonction `echanges`), sur `127.0.0.1:<port>` (son port de
+    /// `docs/PORTS.md` ; un port libre s'il est pris). Une action passe par l'accord de l'utilisateur.
+    #[cfg(feature = "echanges")]
+    #[must_use]
+    pub fn echanges(mut self, port: u16, echanges: &'static [crate::echanges::Echange]) -> Self {
+        self.echanges = (port, echanges);
+        self
     }
 
     /// Les opérations qui exigent les droits administrateur (fonction `droits`), chacune lancée seule par
@@ -242,6 +257,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         sur_raccourci,
         #[cfg(feature = "droits")]
             operations_elevees: _,
+        #[cfg(feature = "echanges")]
+            echanges: (port_echanges, echanges_proposes),
     } = appli;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer)
@@ -281,6 +298,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     {
         constructeur = constructeur.manage(raccourcis::Raccourcis::new(raccourcis_declares, sur_raccourci));
     }
+    #[cfg(feature = "echanges")]
+    {
+        constructeur = constructeur.manage(echanges::Echanges::new(port_echanges, echanges_proposes));
+    }
     if let Some(preparation) = preparation {
         constructeur = preparation(constructeur);
     }
@@ -307,6 +328,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 ouvrir_principale(app.handle(), !silencieux)?;
                 #[cfg(feature = "raccourcis")]
                 raccourcis::appliquer(app.handle());
+                #[cfg(feature = "echanges")]
+                echanges::demarrer(app.handle());
             }
             Ok(())
         })
@@ -316,6 +339,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             if let RunEvent::Exit = evenement {
                 let etat = app.state::<Etat>();
                 journal::consigner(&etat.dossier, "arrêt", "appli fermée");
+                #[cfg(feature = "echanges")]
+                echanges::arreter(app);
                 desinstallation::a_la_sortie(&etat);
             }
         });
@@ -366,6 +391,8 @@ fn commandes_des_modules() -> Vec<Module> {
         ),
         #[cfg(feature = "raccourcis")]
         (liste::COMMANDES_RACCOURCIS, Box::new(raccourcis::commandes())),
+        #[cfg(feature = "echanges")]
+        (liste::COMMANDES_ECHANGES, Box::new(echanges::commandes())),
     ]
 }
 
@@ -381,12 +408,17 @@ const CAPACITE_NOTIFICATIONS: &str = include_str!("capacite-notifications.json")
 #[cfg_attr(not(feature = "raccourcis"), allow(dead_code))]
 const CAPACITE_RACCOURCIS: &str = include_str!("capacite-raccourcis.json");
 
+/// La capacité du module « Échanges entre applis », ajoutée seulement avec sa fonction.
+#[cfg_attr(not(feature = "echanges"), allow(dead_code))]
+const CAPACITE_ECHANGES: &str = include_str!("capacite-echanges.json");
+
 /// Chaque module, sa liste de commandes et sa capacité (pour les tests).
 #[cfg(test)]
-const MODULES_ET_CAPACITES: [(&[&str], &str); 3] = [
+const MODULES_ET_CAPACITES: [(&[&str], &str); 4] = [
     (liste::COMMANDES_FICHIERS, CAPACITE_FICHIERS),
     (liste::COMMANDES_NOTIFICATIONS, CAPACITE_NOTIFICATIONS),
     (liste::COMMANDES_RACCOURCIS, CAPACITE_RACCOURCIS),
+    (liste::COMMANDES_ECHANGES, CAPACITE_ECHANGES),
 ];
 
 /// Les capacités des fenêtres du socle : la fenêtre principale (commandes du socle, barre de titre), la proposition
@@ -408,6 +440,8 @@ fn autoriser(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(CAPACITE_NOTIFICATIONS)?;
     #[cfg(feature = "raccourcis")]
     app.add_capability(CAPACITE_RACCOURCIS)?;
+    #[cfg(feature = "echanges")]
+    app.add_capability(CAPACITE_ECHANGES)?;
     Ok(())
 }
 

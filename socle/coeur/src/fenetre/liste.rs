@@ -50,6 +50,11 @@ pub const COMMANDES_NOTIFICATIONS: &[&str] = &["notifier"];
 #[allow(dead_code)]
 pub const COMMANDES_RACCOURCIS: &[&str] = &["lire_raccourcis", "regler_raccourci"];
 
+/// Les commandes du module « Échanges entre applis », présentes seulement avec la fonction `echanges`.
+// Lue par build.rs et, avec la fonction, par l'aiguillage des appels.
+#[allow(dead_code)]
+pub const COMMANDES_ECHANGES: &[&str] = &["lire_echanges", "repondre_echange"];
+
 /// Les modules en option et leurs commandes : la variable `CARGO_FEATURE_*` de la fonction, puis la liste. build.rs
 /// publie les commandes d'un module seulement si sa fonction est activée.
 // Lue par build.rs et par les tests.
@@ -58,4 +63,5 @@ pub const MODULES: &[(&str, &[&str])] = &[
     ("CARGO_FEATURE_FICHIERS", COMMANDES_FICHIERS),
     ("CARGO_FEATURE_NOTIFICATIONS", COMMANDES_NOTIFICATIONS),
     ("CARGO_FEATURE_RACCOURCIS", COMMANDES_RACCOURCIS),
+    ("CARGO_FEATURE_ECHANGES", COMMANDES_ECHANGES),
 ];
