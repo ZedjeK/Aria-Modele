@@ -30,3 +30,28 @@ pub fn mesurer_disque(app: AppHandle, etat: State<'_, Etat>) -> Result<Espace, S
     tache.finir(Ok(bilan));
     Ok(espace)
 }
+
+/// Exemple à retirer de l'appli réelle : une tâche de 10 secondes en 50 pas, pour vérifier pendant la recette la
+/// progression, l'annulation et une fenêtre qui ne fige pas. Elle n'écrit rien, sauf sa ligne au journal.
+#[tauri::command(async)]
+pub fn essayer_tache_longue(app: AppHandle, etat: State<'_, Etat>) -> Result<String, String> {
+    const PAS: u32 = 50;
+    let tache = taches::commencer(&app, "Essai de tâche longue");
+    for pas in 1..=PAS {
+        if tache.annulee() {
+            let bilan = format!("essai de tâche longue : annulé au pas {pas} sur {PAS}");
+            journal::consigner(&etat.dossier, "essai", &bilan);
+            tache.finir(Err("annulée".to_owned()));
+            return Err(bilan);
+        }
+        tache.avancer(
+            Some(f64::from(pas - 1) / f64::from(PAS)),
+            &format!("pas {pas} sur {PAS}"),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let bilan = format!("essai de tâche longue : {PAS} pas faits");
+    journal::consigner(&etat.dossier, "essai", &bilan);
+    tache.finir(Ok(bilan.clone()));
+    Ok(bilan)
+}

@@ -10,3 +10,6 @@ export interface Espace {
 }
 
 export const mesurerDisque = (): Promise<Espace> => invoke<Espace>('mesurer_disque');
+
+/** Exemple à retirer : une tâche de 10 secondes, pour vérifier la progression et l'annulation pendant la recette. */
+export const essayerTacheLongue = (): Promise<string> => invoke<string>('essayer_tache_longue');

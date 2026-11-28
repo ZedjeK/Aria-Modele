@@ -57,6 +57,35 @@ pub struct Taches {
 }
 
 impl Taches {
+    /// Inscrit une tâche en cours ; rend son identifiant et son drapeau d'annulation.
+    fn inscrire(&self, libelle: &str) -> (u64, Arc<AtomicBool>) {
+        let id = self.suivante.fetch_add(1, Ordering::SeqCst) + 1;
+        let annulee = Arc::new(AtomicBool::new(false));
+        self.en_cours
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, (libelle.to_owned(), Arc::clone(&annulee)));
+        (id, annulee)
+    }
+
+    /// Lève le drapeau d'annulation d'une tâche en cours ; `false` si elle n'est pas (ou plus) en cours.
+    fn annuler(&self, id: u64) -> bool {
+        self.en_cours
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+            .map(|(_, annulee)| annulee.store(true, Ordering::SeqCst))
+            .is_some()
+    }
+
+    /// Retire une tâche finie.
+    fn retirer(&self, id: u64) {
+        self.en_cours
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
+
     fn libelles(&self) -> Vec<String> {
         self.en_cours
             .lock()
@@ -86,14 +115,7 @@ fn montrer_dans_l_icone(app: &AppHandle) {
 
 /// Commence une tâche et la montre.
 pub fn commencer(app: &AppHandle, libelle: &str) -> Tache {
-    let taches = app.state::<Taches>();
-    let id = taches.suivante.fetch_add(1, Ordering::SeqCst) + 1;
-    let annulee = Arc::new(AtomicBool::new(false));
-    taches
-        .en_cours
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(id, (libelle.to_owned(), Arc::clone(&annulee)));
+    let (id, annulee) = app.state::<Taches>().inscrire(libelle);
     let tache = Tache {
         app: app.clone(),
         id,
@@ -145,12 +167,7 @@ impl Tache {
             return;
         }
         self.finie = true;
-        self.app
-            .state::<Taches>()
-            .en_cours
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.id);
+        self.app.state::<Taches>().retirer(self.id);
         let (etape, detail) = match issue {
             Ok(bilan) => (Etape::Finie, bilan),
             Err(_) if self.annulee() => (Etape::Annulee, "annulée".to_owned()),
@@ -170,11 +187,33 @@ impl Drop for Tache {
 /// Demande l'annulation d'une tâche ; le travail s'arrête à son prochain pas.
 #[tauri::command]
 pub fn annuler_tache(taches: State<'_, Taches>, id: u64) -> bool {
-    taches
-        .en_cours
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&id)
-        .map(|(_, annulee)| annulee.store(true, Ordering::SeqCst))
-        .is_some()
+    taches.annuler(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn annuler_leve_le_drapeau_de_cette_tache_seulement() {
+        let taches = Taches::default();
+        let (a, drapeau_a) = taches.inscrire("A");
+        let (b, drapeau_b) = taches.inscrire("B");
+        assert_ne!(a, b);
+        assert_eq!(taches.libelles(), ["A", "B"]);
+        assert!(taches.annuler(a));
+        assert!(drapeau_a.load(Ordering::SeqCst));
+        assert!(!drapeau_b.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn une_tache_finie_ou_inconnue_ne_s_annule_plus() {
+        let taches = Taches::default();
+        let (id, drapeau) = taches.inscrire("A");
+        taches.retirer(id);
+        assert!(!taches.annuler(id));
+        assert!(!drapeau.load(Ordering::SeqCst));
+        assert!(!taches.annuler(999));
+        assert!(taches.libelles().is_empty());
+    }
 }
