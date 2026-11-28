@@ -35,6 +35,9 @@ notifications = []
 raccourcis = []
 # Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC).
 droits = []
+# Échanges entre applis : service sur la boucle locale, jeton tiré à chaque lancement, port fixe ou libre annoncé
+# dans le dossier commun ; une action qui modifie passe par l'accord de l'utilisateur dans l'appli.
+echanges = []
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }

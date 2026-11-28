@@ -305,6 +305,33 @@ export const reglerRaccourci = (
 ): Promise<{ raccourcis: EtatRaccourci[]; reglages: Reglages }> =>
   invoke<{ raccourcis: EtatRaccourci[]; reglages: Reglages }>('regler_raccourci', { id, combinaison });
 
+/** Une action demandée par une autre appli (module « echanges »), à accepter ou refuser. */
+export interface DemandeAccord {
+  numero: number;
+  /** Le nom que l'appli appelante annonce ; rien ne le prouve. */
+  appelant: string;
+  description: string;
+  /** La demande, en JSON lisible. */
+  details: string;
+}
+
+/** Le service d'échanges de l'appli : son adresse s'il tourne, et ce qu'il propose (nom, description, genre). */
+export interface EtatEchanges {
+  adresse: string | null;
+  proposes: [string, string, 'lecture' | 'action'][];
+}
+
+export const lireEchanges = (): Promise<EtatEchanges> => invoke<EtatEchanges>('lire_echanges');
+
+export const repondreEchange = (numero: number, accepte: boolean): Promise<void> =>
+  invoke<void>('repondre_echange', { numero, accepte });
+
+export function ecouterEchanges(genre: 'echange-a-accepter', rappel: (d: DemandeAccord) => void): Promise<UnlistenFn>;
+export function ecouterEchanges(genre: 'echange-traite', rappel: (numero: number) => void): Promise<UnlistenFn>;
+export function ecouterEchanges(genre: string, rappel: (charge: never) => void): Promise<UnlistenFn> {
+  return listen<never>(genre, (e) => rappel(e.payload));
+}
+
 export const ecouter = <T>(
   evenement: 'etat-icone' | 'aller-a' | 'mise-a-jour' | 'tache' | 'restauree' | 'raccourci',
   rappel: (charge: T) => void,

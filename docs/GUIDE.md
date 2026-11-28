@@ -85,6 +85,13 @@ Une appli Aria tourne avec tes droits. Si une opération précise exige ceux d'a
 exemple), Windows te demande ton accord dans sa propre fenêtre, pour cette seule opération ; refuser ne casse rien,
 l'opération n'est simplement pas faite. Le Journal note chaque demande.
 
+## Échanges entre applis
+
+Des applis Aria peuvent travailler ensemble sur ton PC, sans rien envoyer ailleurs : une appli en interroge une autre
+sur la boucle locale (`127.0.0.1`), avec un jeton tiré à chaque lancement. Une simple lecture passe sans te déranger ;
+une action qui modifie quelque chose ouvre un dialogue « Une autre appli demande une action » : rien n'est fait sans
+« Accepter », et sans réponse en une minute, c'est refusé. Le Journal note chaque demande.
+
 ## Désinstaller
 
 Paramètres, « Désinstaller » : l'appli retire le démarrage avec Windows (s'il existe), le raccourci du Bureau s'il

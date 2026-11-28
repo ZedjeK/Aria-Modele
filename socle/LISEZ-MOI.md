@@ -30,7 +30,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
 | `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
 | `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
-| échanges entre applis | voir le contrat, « Modules en option » | à venir |
+| `echanges` | service sur la boucle locale pour les autres applis Aria, appel du service d'une autre appli, accord de l'utilisateur pour une action | disponible |
 
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
@@ -94,6 +94,21 @@ aria-coeur = { …, features = ["fenetre", "droits"] }
 - **Limite** : l'exe élevé est celui du dossier de l'utilisateur. Son empreinte prise au lancement est vérifiée, et
   aucun `.dll` ne doit être à côté, mais un programme lancé sous le même compte reste le risque, comme pour DPAPI
   (décision 0011) ; le README le dit dans « Limites à connaître ».
+
+### Échanges entre applis
+
+```toml
+aria-coeur = { …, features = ["fenetre", "echanges"] }
+```
+
+- **Proposer** : `Appli::new(…).echanges(8500, &[Echange { nom: "ajouter-note", description: "Ajouter une note",
+  genre: Genre::Action, faire: ajouter_note }])`. Le port est celui de l'appli dans `docs/PORTS.md` ; s'il est pris,
+  un port libre, annoncé de la même façon. `Genre::Lecture` répond sans accord ; `Genre::Action` attend l'accord de
+  l'utilisateur (dialogue du socle). La demande reçue par `faire` est une entrée non fiable.
+- **Appeler** : `echanges::appeler(commun.racine(), "Notes", "ajouter-note", &demande, "Atlas")`, depuis une
+  commande `async` (une action attend l'accord de l'autre côté, une minute au plus).
+- **Protocole** : `POST /v1/<échange>`, `Host: 127.0.0.1:<port>`, `Authorization: Bearer <jeton>`,
+  `X-Aria-Appli: <Nom>`, corps JSON d'un mégaoctet au plus ; réponse `{"ok": …}` ou `{"erreur": "…"}`.
 
 ### Les commandes du socle
 
