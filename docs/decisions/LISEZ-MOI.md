@@ -25,3 +25,5 @@ Une décision ne se réécrit pas : une nouvelle page la remplace, et l'ancienne
 | [0009](0009-modeles-et-moteurs-partages.md) | Les modèles et les moteurs locaux partagés entre les applis |
 | [0010](0010-windows-x64-seul.md) | Windows x64 seulement |
 | [0011](0011-modules-par-windows.md) | Les modules en option passent par Windows, sans greffon Tauri |
+| [0012](0012-sauvegarde-hors-du-pc.md) | Sauvegarde hors du PC par un export chiffré, à la main |
+| [0013](0013-fin-de-vie-d-une-appli.md) | La fin de vie d'une appli passe par une version d'adieu |
