@@ -31,7 +31,7 @@ fn main() {
         IDENTITE,
         Appli::new(
             tauri::generate_context!(),
-            tauri::generate_handler![commandes::mesurer_disque],
+            tauri::generate_handler![commandes::mesurer_disque, commandes::essayer_tache_longue],
         ),
     );
 }

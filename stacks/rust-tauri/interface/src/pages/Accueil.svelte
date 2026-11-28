@@ -3,8 +3,19 @@
   ce qu'elle produit, puis le dossier de données.
 -->
 <script lang="ts">
-  import { ASavoir, Bouton, Jauge, Panneau, SousOnglets, messageErreur, octetsLisibles, type Identite } from 'aria-interface';
-  import { mesurerDisque } from '../api';
+  import {
+    ASavoir,
+    Bouton,
+    Jauge,
+    Panneau,
+    SousOnglets,
+    TacheEnCours,
+    messageErreur,
+    octetsLisibles,
+    taches,
+    type Identite,
+  } from 'aria-interface';
+  import { essayerTacheLongue, mesurerDisque } from '../api';
 
   interface Props {
     identite: Identite | null;
@@ -26,6 +37,20 @@
   };
   let onglet = $state('apercu');
   let enCours = $state(false);
+  let essaiEnCours = $state(false);
+  /** Les tâches de l'essai, en cours ou finies depuis peu (le socle les garde affichées quelques secondes). */
+  const essais = $derived(Object.values(taches).filter((t) => t.libelle === 'Essai de tâche longue'));
+
+  async function essayer() {
+    essaiEnCours = true;
+    try {
+      signaler(await essayerTacheLongue());
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    } finally {
+      essaiEnCours = false;
+    }
+  }
 
   async function mesurer() {
     enCours = true;
@@ -56,6 +81,19 @@
     <Jauge etiquette="Disque" {fraction} mesure={mesure || undefined} />
     <div class="actions">
       <Bouton genre="principal" desactive={enCours} onclick={mesurer}>Mesurer le disque</Bouton>
+    </div>
+  </Panneau>
+
+  <Panneau titre="Essai de tâche longue">
+    <p class="discret">
+      Exemple à retirer : dix secondes de travail, pour vérifier la progression, « Annuler » et une fenêtre qui reste
+      utilisable pendant ce temps. Rien n'est écrit, sauf une ligne au journal.
+    </p>
+    {#each essais as tache (tache.id)}
+      <TacheEnCours {tache} {signaler} />
+    {/each}
+    <div class="actions">
+      <Bouton desactive={essaiEnCours} onclick={essayer}>Lancer une tâche de 10 s</Bouton>
     </div>
   </Panneau>
 {:else}

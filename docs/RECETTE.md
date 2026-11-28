@@ -26,7 +26,9 @@ virtuelle.
 ## Promesse
 
 - [ ] Le critère de réussite de la fiche (ou l'objectif de la version) se vérifie, sur des données réelles.
-- [ ] Une tâche longue montre sa progression et s'annule ; la fenêtre ne fige pas.
+- [ ] Une tâche longue montre sa progression et s'annule ; la fenêtre ne fige pas. Dans une appli fraîchement créée :
+  Accueil, « Lancer une tâche de 10 s », changer de page pendant qu'elle tourne, revenir, « Annuler » ; le Journal
+  dit à quel pas elle s'est arrêtée.
 
 ## Mise à jour
 
