@@ -6,6 +6,44 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.2.0
+
+Les cinq modules en option du contrat, par l'API de Windows et sans greffon Tauri (décision 0011), et l'annulation
+des tâches longues rendue testable. Rien ne casse : une appli passe de la v2.1.0 à la v2.2.0 par la PR « Monter le
+socle », et n'active un module que si elle le veut.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #95 | Module « Fichiers et dossiers » (`fichiers`) : fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, chemins accordés, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers dans `HKCU`, retirées à la désinstallation ; décision 0011 |
+| #96 | Module « Notifications » (`notifications`) : notifications de Windows, réglage `notifications`, aucune quand la fenêtre est devant, un clic ramène la fenêtre, inscription retirée à la désinstallation |
+| #97 | Module « Raccourcis clavier globaux » (`raccourcis`) : déclarés par l'appli, modifiables et coupables dans les Paramètres (réglage `raccourcis`), conflits signalés, jamais forcés |
+| #98 | Module « Droits administrateur » (`droits`) : une opération déclarée, lancée seule par une copie élevée de l'exe après l'accord de Windows ; empreinte de l'exe et absence de `.dll` vérifiées |
+| #99 | Module « Échanges entre applis » (`echanges`) : service sur `127.0.0.1`, port fixe ou libre annoncé dans `.Aria\echanges\`, jeton, `POST` seulement, accord de l'utilisateur pour une action ; `echanges::appeler` |
+| #100 | Tâches longues : annulation testée dans le socle ; essai de 10 s dans le squelette (exemple à retirer d'une appli réelle) |
+| #101 | Décisions 0012 (sauvegarde hors du PC par un export chiffré) et 0013 (fin de vie par une version d'adieu) |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.2.0. `reglages.json` gagne
+`notifications` et `raccourcis`, lus avec leur valeur par défaut : pas de changement de format. Un module s'active par
+sa fonction dans `appli/Cargo.toml` (`features = ["fenetre", "fichiers", …]`) ; son mode d'emploi est dans
+`socle/LISEZ-MOI.md`, et la fiche de l'appli le déclare.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : nouveaux
+`docs/decisions/0011-modules-par-windows.md`, `0012-sauvegarde-hors-du-pc.md`, `0013-fin-de-vie-d-une-appli.md` ;
+modifiés `docs/CONTRAT.md` (modules en option), `docs/GUIDE.md` (fichiers, notifications, raccourcis, droits,
+échanges), `docs/RECETTE.md` (modules en option, tâche longue), `docs/decisions/LISEZ-MOI.md`, `tools/socle.txt`.
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+| Fichier | Ce qui change |
+| --- | --- |
+| `docs/FICHE.md` | « Droits administrateur » nomme les opérations élevées ; « Écritures hors du dossier de données » cite les associations, l'inscription aux notifications et l'annonce des échanges |
+
+**Recette** : la section « Modules en option » de `docs/RECETTE.md`, pour chaque module activé.
+
 ## v2.1.0
 
 Deux retours de la recette de la v2.0.0 et une protection de la chaîne d'outils. Rien ne casse : une appli passe de
