@@ -27,6 +27,8 @@ pub mod mise_a_jour;
 #[cfg(feature = "notifications")]
 pub mod notifications;
 pub mod raccourci;
+#[cfg(feature = "raccourcis")]
+pub mod raccourcis;
 pub mod taches;
 
 use std::path::{Path, PathBuf};
@@ -75,6 +77,10 @@ pub struct Appli {
     reprise: Option<Reprise>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
+    #[cfg(feature = "raccourcis")]
+    raccourcis: &'static [crate::raccourcis::RaccourciDeclare],
+    #[cfg(feature = "raccourcis")]
+    sur_raccourci: Option<raccourcis::Rappel>,
 }
 
 impl Appli {
@@ -91,7 +97,28 @@ impl Appli {
             reprise: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
+            #[cfg(feature = "raccourcis")]
+            raccourcis: &[],
+            #[cfg(feature = "raccourcis")]
+            sur_raccourci: None,
         }
+    }
+
+    /// Les raccourcis clavier globaux de l'appli (fonction `raccourcis`) : modifiables et désactivables dans les
+    /// Paramètres. Un appui envoie l'événement `raccourci` à la fenêtre et appelle [`Appli::sur_raccourci`].
+    #[cfg(feature = "raccourcis")]
+    #[must_use]
+    pub fn raccourcis(mut self, raccourcis: &'static [crate::raccourcis::RaccourciDeclare]) -> Self {
+        self.raccourcis = raccourcis;
+        self
+    }
+
+    /// Ce que l'appli fait d'un raccourci, côté Rust (avec son identifiant), même fenêtre cachée.
+    #[cfg(feature = "raccourcis")]
+    #[must_use]
+    pub fn sur_raccourci(mut self, rappel: impl Fn(&AppHandle, &str) + Send + Sync + 'static) -> Self {
+        self.sur_raccourci = Some(std::sync::Arc::new(rappel));
+        self
     }
 
     /// Les types de fichiers que l'appli sait ouvrir (fonction `fichiers`) : proposés dans les Paramètres, associés
@@ -185,6 +212,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         reprise: a_reprendre,
         #[cfg(feature = "fichiers")]
         types_fichiers,
+        #[cfg(feature = "raccourcis")]
+            raccourcis: raccourcis_declares,
+        #[cfg(feature = "raccourcis")]
+        sur_raccourci,
     } = appli;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer)
@@ -220,6 +251,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     {
         constructeur = constructeur.manage(fichiers::Fichiers::new(types_fichiers, &arguments));
     }
+    #[cfg(feature = "raccourcis")]
+    {
+        constructeur = constructeur.manage(raccourcis::Raccourcis::new(raccourcis_declares, sur_raccourci));
+    }
     if let Some(preparation) = preparation {
         constructeur = preparation(constructeur);
     }
@@ -244,6 +279,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 installation::ouvrir_fenetre(app.handle())?;
             } else {
                 ouvrir_principale(app.handle(), !silencieux)?;
+                #[cfg(feature = "raccourcis")]
+                raccourcis::appliquer(app.handle());
             }
             Ok(())
         })
@@ -301,6 +338,8 @@ fn commandes_des_modules() -> Vec<Module> {
             liste::COMMANDES_NOTIFICATIONS,
             Box::new(notifications::commandes()),
         ),
+        #[cfg(feature = "raccourcis")]
+        (liste::COMMANDES_RACCOURCIS, Box::new(raccourcis::commandes())),
     ]
 }
 
@@ -312,11 +351,16 @@ const CAPACITE_FICHIERS: &str = include_str!("capacite-fichiers.json");
 #[cfg_attr(not(feature = "notifications"), allow(dead_code))]
 const CAPACITE_NOTIFICATIONS: &str = include_str!("capacite-notifications.json");
 
+/// La capacité du module « Raccourcis clavier globaux », ajoutée seulement avec sa fonction.
+#[cfg_attr(not(feature = "raccourcis"), allow(dead_code))]
+const CAPACITE_RACCOURCIS: &str = include_str!("capacite-raccourcis.json");
+
 /// Chaque module, sa liste de commandes et sa capacité (pour les tests).
 #[cfg(test)]
-const MODULES_ET_CAPACITES: [(&[&str], &str); 2] = [
+const MODULES_ET_CAPACITES: [(&[&str], &str); 3] = [
     (liste::COMMANDES_FICHIERS, CAPACITE_FICHIERS),
     (liste::COMMANDES_NOTIFICATIONS, CAPACITE_NOTIFICATIONS),
+    (liste::COMMANDES_RACCOURCIS, CAPACITE_RACCOURCIS),
 ];
 
 /// Les capacités des fenêtres du socle : la fenêtre principale (commandes du socle, barre de titre), la proposition
@@ -336,6 +380,8 @@ fn autoriser(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(CAPACITE_FICHIERS)?;
     #[cfg(feature = "notifications")]
     app.add_capability(CAPACITE_NOTIFICATIONS)?;
+    #[cfg(feature = "raccourcis")]
+    app.add_capability(CAPACITE_RACCOURCIS)?;
     Ok(())
 }
 

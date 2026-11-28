@@ -23,6 +23,8 @@ export interface Reglages {
   assistantVu: boolean;
   /** Les notifications de Windows (module « notifications ») : décochées, aucune n'est montrée. */
   notifications: boolean;
+  /** Les raccourcis globaux choisis (module « raccourcis ») : identifiant → combinaison, vide si désactivé. */
+  raccourcis: Record<string, string>;
   /** Les réglages propres à l'appli, sous la clé « appli » du fichier. */
   appli: Record<string, unknown>;
 }
@@ -277,8 +279,34 @@ export const ecouterFichiers = (
 export const notifier = (titre: string, texte: string): Promise<boolean> =>
   invoke<boolean>('notifier', { titre, texte });
 
+/** Un raccourci clavier global de l'appli (module « raccourcis »), tel que les Paramètres le montrent. */
+export interface EtatRaccourci {
+  id: string;
+  description: string;
+  /** La combinaison choisie (`Ctrl+Alt+K`) ; vide si le raccourci est coupé. */
+  combinaison: string;
+  /** Celle que l'appli propose ; vide si elle n'en propose pas. */
+  parDefaut: string;
+  /** Windows l'a accepté : il marche en ce moment. */
+  actif: boolean;
+  /** Pourquoi il ne marche pas (combinaison illisible, prise ailleurs, en double). */
+  probleme: string | null;
+}
+
+export const lireRaccourcis = (): Promise<EtatRaccourci[]> => invoke<EtatRaccourci[]>('lire_raccourcis');
+
+/**
+ * Change un raccourci (`Ctrl+Alt+K`), ou le coupe avec un texte vide. Rend l'état des raccourcis et les réglages tels
+ * qu'écrits : l'appelant remplace sa copie des réglages.
+ */
+export const reglerRaccourci = (
+  id: string,
+  combinaison: string,
+): Promise<{ raccourcis: EtatRaccourci[]; reglages: Reglages }> =>
+  invoke<{ raccourcis: EtatRaccourci[]; reglages: Reglages }>('regler_raccourci', { id, combinaison });
+
 export const ecouter = <T>(
-  evenement: 'etat-icone' | 'aller-a' | 'mise-a-jour' | 'tache' | 'restauree',
+  evenement: 'etat-icone' | 'aller-a' | 'mise-a-jour' | 'tache' | 'restauree' | 'raccourci',
   rappel: (charge: T) => void,
 ): Promise<UnlistenFn> =>
   listen<T>(evenement, (e) => rappel(e.payload));

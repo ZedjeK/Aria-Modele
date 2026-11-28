@@ -4,8 +4,17 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { lireAssociations, lireDemarrageAuto, messageErreur, reglerAssociation, reglerDemarrageAuto } from '../api';
-  import type { EtatAssociation, Identite, Reglages } from '../api';
+  import {
+    lireAssociations,
+    lireDemarrageAuto,
+    lireRaccourcis,
+    messageErreur,
+    reglerAssociation,
+    reglerDemarrageAuto,
+    reglerRaccourci,
+  } from '../api';
+  import type { EtatAssociation, EtatRaccourci, Identite, Reglages } from '../api';
+  import { combinaisonDe } from '../raccourcis';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
@@ -34,6 +43,44 @@
     } catch (e) {
       signaler(messageErreur(e), true);
     }
+  }
+
+  let raccourcis = $state<EtatRaccourci[]>([]);
+  /** Le raccourci qui attend sa nouvelle combinaison. */
+  let enCapture = $state<string | null>(null);
+
+  async function relireRaccourcis() {
+    if (!identite.modules.includes('raccourcis')) return;
+    try {
+      raccourcis = await lireRaccourcis();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  async function changerRaccourci(r: EtatRaccourci, combinaison: string) {
+    enCapture = null;
+    try {
+      const fait = await reglerRaccourci(r.id, combinaison);
+      raccourcis = fait.raccourcis;
+      reglages = fait.reglages;
+      const vu = fait.raccourcis.find((x) => x.id === r.id);
+      if (vu?.probleme) signaler(`${r.description} : ${vu.probleme}`, true);
+      else signaler(combinaison ? `${r.description} : ${vu?.combinaison ?? combinaison}.` : `${r.description} : coupé.`);
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  /** Pendant la capture : Échap annule, une combinaison complète est enregistrée. */
+  function capturer(r: EtatRaccourci, evenement: KeyboardEvent) {
+    evenement.preventDefault();
+    if (evenement.code === 'Escape') {
+      enCapture = null;
+      return;
+    }
+    const combinaison = combinaisonDe(evenement);
+    if (combinaison) void changerRaccourci(r, combinaison);
   }
 
   async function changerAssociation(type: EtatAssociation, evenement: Event) {
@@ -86,6 +133,7 @@
   onMount(() => {
     void relireDemarrageAuto();
     void relireAssociations();
+    void relireRaccourcis();
     // « Démarrer avec Windows » se change aussi dans Windows et dans le menu de l'icône : relu au retour.
     const auRetour = () => void relireDemarrageAuto();
     window.addEventListener('focus', auRetour);
@@ -145,6 +193,40 @@
       <input type="checkbox" bind:checked={reglages.notifications} onchange={enregistrer} />
       Montrer une notification de Windows quand quelque chose demande ton attention et que la fenêtre n'est pas devant
     </label>
+  </Panneau>
+{/if}
+
+{#if raccourcis.length > 0}
+  <Panneau titre="Raccourcis clavier">
+    {#each raccourcis as r (r.id)}
+      <div class="ligne raccourci">
+        <span class="nom">{r.description}</span>
+        {#if enCapture === r.id}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="capture"
+            readonly
+            autofocus
+            value="Appuie sur la combinaison (Échap : annuler)"
+            onkeydown={(e) => capturer(r, e)}
+            onblur={() => (enCapture = null)}
+          />
+        {:else}
+          <span class="code" class:coupe={!r.combinaison}>{r.combinaison || 'coupé'}</span>
+          <Bouton onclick={() => (enCapture = r.id)}>Changer</Bouton>
+          {#if r.combinaison}
+            <Bouton genre="discret" onclick={() => changerRaccourci(r, '')}>Couper</Bouton>
+          {:else if r.parDefaut}
+            <Bouton genre="discret" onclick={() => changerRaccourci(r, r.parDefaut)}>Remettre {r.parDefaut}</Bouton>
+          {/if}
+        {/if}
+        {#if r.probleme}<span class="probleme">{r.probleme}</span>{/if}
+      </div>
+    {/each}
+    <p class="aide note">
+      Ils marchent même fenêtre cachée. Un raccourci déjà pris par un autre programme n'est jamais forcé : choisis-en
+      un autre.
+    </p>
   </Panneau>
 {/if}
 
@@ -242,6 +324,30 @@
 
   .note {
     margin: 10px 0 0;
+  }
+
+  .raccourci + .raccourci {
+    margin-top: 8px;
+  }
+
+  .raccourci .nom {
+    min-width: 220px;
+  }
+
+  .coupe {
+    color: var(--texte-2);
+  }
+
+  .capture {
+    min-width: 320px;
+    border: 1px solid var(--cyan);
+    background: var(--panneau);
+    color: var(--cyan);
+    padding: 4px 8px;
+  }
+
+  .probleme {
+    color: var(--rouge);
   }
 
   .code {

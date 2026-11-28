@@ -103,6 +103,10 @@ pub struct Reglages {
     /// Les notifications de Windows (module `notifications`) : décochées, l'appli n'en montre plus aucune.
     pub notifications: bool,
 
+    /// Les raccourcis globaux choisis par l'utilisateur (module `raccourcis`) : identifiant → combinaison
+    /// (`Ctrl+Alt+K`), ou texte vide pour un raccourci désactivé. Un identifiant absent garde celui de l'appli.
+    pub raccourcis: std::collections::BTreeMap<String, String>,
+
     /// Les réglages propres à l'appli, gardés tels quels : un objet JSON.
     pub appli: serde_json::Map<String, Value>,
 }
@@ -115,6 +119,7 @@ impl Default for Reglages {
             chercher_mises_a_jour: true,
             assistant_vu: false,
             notifications: true,
+            raccourcis: std::collections::BTreeMap::new(),
             appli: serde_json::Map::new(),
         }
     }
@@ -203,6 +208,7 @@ impl Reglages {
             ),
             assistant_vu: champ(objet, "assistantVu", defaut.assistant_vu, &mut intacte),
             notifications: champ(objet, "notifications", defaut.notifications, &mut intacte),
+            raccourcis: champ(objet, "raccourcis", defaut.raccourcis, &mut intacte),
             appli: champ(objet, "appli", defaut.appli, &mut intacte),
         };
         Lecture {
