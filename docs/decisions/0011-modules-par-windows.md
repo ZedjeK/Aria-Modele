@@ -31,9 +31,15 @@ Les échanges entre applis demandent aussi de savoir comment une appli en trouve
 - Un port fixe se retrouve facilement en cas de problème ; le port de secours évite qu'un port pris bloque l'appli.
 - Le jeton annoncé dans le dossier commun est lisible par tout programme lancé sous le même compte : la même limite
   que DPAPI (décision 0003), que le README de l'appli dit dans « Limites à connaître ».
+- **Droits administrateur** : une opération élevée est lancée par l'exe installé dans le dossier de l'utilisateur,
+  qu'un programme lancé sous le même compte peut modifier. Le socle vérifie que l'exe est celui du lancement
+  (empreinte SHA-256) et refuse l'élévation si un `.dll` est posé à côté, mais ne peut pas protéger l'exe lui-même :
+  l'accord de Windows (UAC) reste le dernier garde-fou, et le README de l'appli le dit.
 
 ## À revoir si
 
 - Tauri sait lire les autorisations d'un greffon venu d'une dépendance indirecte ;
 - une API de Windows utilisée par un module est retirée ou change de comportement ;
 - un programme tiers lit le jeton d'échange pour piloter une appli.
+- une appli a besoin des droits administrateur souvent : elle doit alors s'installer dans un dossier que seuls les
+  administrateurs modifient, ce qui sort de la décision 0008.

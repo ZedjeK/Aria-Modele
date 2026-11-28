@@ -126,5 +126,7 @@ fn modules() -> Vec<&'static str> {
         "notifications",
         #[cfg(feature = "raccourcis")]
         "raccourcis",
+        #[cfg(feature = "droits")]
+        "droits",
     ]
 }

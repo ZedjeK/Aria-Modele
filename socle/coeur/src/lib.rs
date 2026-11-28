@@ -12,6 +12,8 @@ pub mod desinstallation;
 pub mod diagnostic;
 pub mod differences;
 pub mod donnees;
+#[cfg(feature = "droits")]
+pub mod droits;
 #[cfg(feature = "fenetre")]
 pub mod fenetre;
 #[cfg(feature = "fichiers")]

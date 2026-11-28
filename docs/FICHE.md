@@ -13,7 +13,7 @@ jour quand l'appli change.
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
 | Modules en option | aucun, sauf mention ici : à renseigner (fonctions de `aria-coeur` activées) |
 | Moteurs et modèles | aucun, sauf mention ici : à renseigner (moteur, plage de versions acceptée, modèles) |
-| Droits administrateur | non, sauf mention ici : à renseigner |
+| Droits administrateur | non, sauf mention ici : à renseigner (avec le module `droits`, le nom de chaque opération élevée et pourquoi elle les exige) |
 | Démarrage automatique | {{DEMARRAGE_AUTO}} |
 | Installation | dans `%USERPROFILE%\.Aria-{{NOM}}\programme`, comme toute appli Aria (décision 0008) |
 | Port local (interface web) | {{PORT}} |
