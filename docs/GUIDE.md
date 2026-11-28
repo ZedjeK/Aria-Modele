@@ -79,6 +79,12 @@ montrent dans « Raccourcis clavier » : « Changer » attend la nouvelle combin
 annule), « Couper » le désactive. Si un autre programme utilise déjà la combinaison, l'appli le dit et ne la prend
 pas : choisis-en une autre.
 
+## Droits administrateur
+
+Une appli Aria tourne avec tes droits. Si une opération précise exige ceux d'administrateur (régler le pare-feu, par
+exemple), Windows te demande ton accord dans sa propre fenêtre, pour cette seule opération ; refuser ne casse rien,
+l'opération n'est simplement pas faite. Le Journal note chaque demande.
+
 ## Désinstaller
 
 Paramètres, « Désinstaller » : l'appli retire le démarrage avec Windows (s'il existe), le raccourci du Bureau s'il

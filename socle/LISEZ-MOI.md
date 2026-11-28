@@ -29,7 +29,8 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `fichiers` | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers réglées dans les Paramètres | disponible |
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
 | `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
-| échanges entre applis, droits administrateur | voir le contrat, « Modules en option » | à venir |
+| `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
+| échanges entre applis | voir le contrat, « Modules en option » | à venir |
 
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
@@ -77,6 +78,22 @@ aria-coeur = { …, features = ["fenetre", "raccourcis"] }
   l'interface ; les deux marchent fenêtre cachée.
 - **Écriture** : `Ctrl+Alt+Maj+Win+Touche` (lettres, chiffres, F1 à F24, Espace, flèches, Début, Fin, PagePréc,
   PageSuiv, Inser, Suppr), avec Ctrl, Alt ou Win. `combinaisonDe(évènement)` l'écrit depuis une touche appuyée.
+
+### Droits administrateur
+
+```toml
+aria-coeur = { …, features = ["fenetre", "droits"] }
+```
+
+- **Déclaration** : `Appli::new(…).operations_elevees(&[("regler-pare-feu", regler_pare_feu)])`, où
+  `regler_pare_feu(&serde_json::Value) -> Result<serde_json::Value, String>`. Nom : minuscules, chiffres, tirets.
+- **Lancement** : `fenetre::droits::executer_eleve(&app, "regler-pare-feu", &demande)`, depuis une commande `async`
+  de l'appli : Windows demande l'accord, une copie élevée de l'exe fait l'opération et rien d'autre, sans fenêtre.
+- **Dans l'opération** : rien ne se charge du dossier de données ni du dossier commun ; la demande est une entrée non
+  fiable, à valider champ par champ.
+- **Limite** : l'exe élevé est celui du dossier de l'utilisateur. Son empreinte prise au lancement est vérifiée, et
+  aucun `.dll` ne doit être à côté, mais un programme lancé sous le même compte reste le risque, comme pour DPAPI
+  (décision 0011) ; le README le dit dans « Limites à connaître ».
 
 ### Les commandes du socle
 

@@ -17,6 +17,8 @@
 mod commandes;
 pub mod demarrage_auto;
 pub mod desinstallation;
+#[cfg(feature = "droits")]
+pub mod droits;
 pub mod erreur_fatale;
 #[cfg(feature = "fichiers")]
 pub mod fichiers;
@@ -81,6 +83,8 @@ pub struct Appli {
     raccourcis: &'static [crate::raccourcis::RaccourciDeclare],
     #[cfg(feature = "raccourcis")]
     sur_raccourci: Option<raccourcis::Rappel>,
+    #[cfg(feature = "droits")]
+    operations_elevees: &'static [(&'static str, droits::Operation)],
 }
 
 impl Appli {
@@ -101,7 +105,18 @@ impl Appli {
             raccourcis: &[],
             #[cfg(feature = "raccourcis")]
             sur_raccourci: None,
+            #[cfg(feature = "droits")]
+            operations_elevees: &[],
         }
+    }
+
+    /// Les opérations qui exigent les droits administrateur (fonction `droits`), chacune lancée seule par
+    /// [`droits::executer_eleve`], avec l'accord de Windows. La fiche projet les nomme une par une.
+    #[cfg(feature = "droits")]
+    #[must_use]
+    pub fn operations_elevees(mut self, operations: &'static [(&'static str, droits::Operation)]) -> Self {
+        self.operations_elevees = operations;
+        self
     }
 
     /// Les raccourcis clavier globaux de l'appli (fonction `raccourcis`) : modifiables et désactivables dans les
@@ -169,6 +184,15 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         desinstallation::finir(&dossier, processus, effacer);
         return Ok(());
     }
+    // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
+    #[cfg(feature = "droits")]
+    {
+        droits::retenir(appli.operations_elevees);
+        if let Some(lancement) = crate::droits::lancement(&arguments, identite::dossier_donnees()) {
+            std::process::exit(droits::executer_dans_la_copie(lancement));
+        }
+        droits::prendre_empreinte();
+    }
     dossier.preparer().map_err(|e| e.to_string())?;
     journal::consigner(
         &dossier,
@@ -216,6 +240,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             raccourcis: raccourcis_declares,
         #[cfg(feature = "raccourcis")]
         sur_raccourci,
+        #[cfg(feature = "droits")]
+            operations_elevees: _,
     } = appli;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer)
