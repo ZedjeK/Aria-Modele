@@ -7,6 +7,7 @@ export type { Famille, Outils } from './fenetre';
 export * from './api';
 export { NON_MESURE, octetsLisibles, segmentsRemplis, texteJauge } from './jauge';
 export { dateLisible } from './journal';
+export { combinaisonDe, nomDeTouche } from './raccourcis';
 export { couleurTon, type Pastille } from './menu';
 
 export { default as Fenetre } from './Fenetre.svelte';

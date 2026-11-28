@@ -72,6 +72,13 @@ Une appli qui en a besoin peut te prévenir par une notification de Windows : un
 t'attend. Elle ne le fait que si sa fenêtre n'est pas devant toi, sans son, et jamais pour te faire revenir. Un clic
 sur la notification ramène la fenêtre ; la case « Notifications » des Paramètres les coupe toutes.
 
+## Raccourcis clavier
+
+Une appli peut proposer des raccourcis qui marchent partout dans Windows, même sa fenêtre cachée. Les Paramètres les
+montrent dans « Raccourcis clavier » : « Changer » attend la nouvelle combinaison (avec Ctrl, Alt ou Win ; Échap
+annule), « Couper » le désactive. Si un autre programme utilise déjà la combinaison, l'appli le dit et ne la prend
+pas : choisis-en une autre.
+
 ## Désinstaller
 
 Paramètres, « Désinstaller » : l'appli retire le démarrage avec Windows (s'il existe), le raccourci du Bureau s'il

@@ -25,6 +25,8 @@ pub mod moteurs;
 #[cfg(feature = "notifications")]
 pub mod notifications;
 pub mod presence;
+#[cfg(feature = "raccourcis")]
+pub mod raccourcis;
 pub mod reglages;
 pub mod reprise;
 pub mod sauvegardes;

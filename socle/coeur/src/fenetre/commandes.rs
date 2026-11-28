@@ -43,11 +43,18 @@ pub fn lire_reglages(etat: State<'_, Etat>) -> Reglages {
 
 /// Enregistre les réglages et renvoie ceux qui ont vraiment été écrits (bornes ramenées).
 #[tauri::command]
-pub fn enregistrer_reglages(etat: State<'_, Etat>, reglages: Reglages) -> Result<Reglages, String> {
+pub fn enregistrer_reglages(
+    #[allow(unused_variables)] app: tauri::AppHandle,
+    etat: State<'_, Etat>,
+    reglages: Reglages,
+) -> Result<Reglages, String> {
     let reglages = reglages.assaini();
     reglages
         .enregistrer(&etat.dossier)
         .map_err(|e| format!("réglages non enregistrés : {e}"))?;
+    // Les raccourcis suivent les réglages, même changés autrement que par leur panneau.
+    #[cfg(feature = "raccourcis")]
+    super::raccourcis::appliquer(&app);
     // Le journal dit déjà quels réglages ont changé (Reglages::enregistrer).
     Ok(reglages)
 }
@@ -117,5 +124,7 @@ fn modules() -> Vec<&'static str> {
         "fichiers",
         #[cfg(feature = "notifications")]
         "notifications",
+        #[cfg(feature = "raccourcis")]
+        "raccourcis",
     ]
 }

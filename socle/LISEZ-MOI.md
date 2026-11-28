@@ -28,7 +28,8 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `carte-graphique` | mémoire vidéo occupée, déclarée dans le dossier commun | disponible |
 | `fichiers` | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers réglées dans les Paramètres | disponible |
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
-| raccourcis globaux, échanges entre applis, droits administrateur | voir le contrat, « Modules en option » | à venir |
+| `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
+| échanges entre applis, droits administrateur | voir le contrat, « Modules en option » | à venir |
 
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
@@ -63,6 +64,19 @@ aria-coeur = { …, features = ["fenetre", "notifications"] }
   la fenêtre est devant : la ligne d'état suffit alors.
 - Titre coupé à 80 caractères, texte à 300, sans son. Une notification dit un événement que l'utilisateur doit voir
   (une tâche longue finie, une erreur qui l'attend), jamais une invitation à revenir dans l'appli.
+
+### Raccourcis clavier globaux
+
+```toml
+aria-coeur = { …, features = ["fenetre", "raccourcis"] }
+```
+
+- **Déclaration** : `Appli::new(…).raccourcis(&[RaccourciDeclare { id: "capturer", description: "Capturer l'écran",
+  par_defaut: Some("Ctrl+Alt+K") }])`. `par_defaut: None` : coupé tant que l'utilisateur n'en choisit pas un.
+- **Réaction** : `Appli::sur_raccourci(|app, id| …)` côté Rust, ou `ecouter('raccourci', (id) => …)` dans
+  l'interface ; les deux marchent fenêtre cachée.
+- **Écriture** : `Ctrl+Alt+Maj+Win+Touche` (lettres, chiffres, F1 à F24, Espace, flèches, Début, Fin, PagePréc,
+  PageSuiv, Inser, Suppr), avec Ctrl, Alt ou Win. `combinaisonDe(évènement)` l'écrit depuis une touche appuyée.
 
 ### Les commandes du socle
 
