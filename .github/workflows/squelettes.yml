@@ -56,3 +56,13 @@ jobs:
 
       - name: Squelettes
         run: ./tools/tester-squelettes.ps1
+
+      # Les photos du banc de rendu du socle (cinq tailles de fenêtre), à regarder quand un contrôle de rendu échoue.
+      - name: Photos du rendu
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rendu-du-socle
+          path: socle/interface/rendu/captures/
+          if-no-files-found: ignore
+          retention-days: 14

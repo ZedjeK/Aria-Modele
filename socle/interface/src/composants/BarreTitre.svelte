@@ -1,7 +1,8 @@
 <!--
-  La barre de titre de la fenêtre, sans cadre de Windows : une bande qu'on attrape pour déplacer la fenêtre (double
-  clic : agrandir), et les boutons réduire, agrandir, fermer, seuls en haut à droite. Fermer suit l'appli : une appli
-  en arrière-plan se range dans son icône.
+  La barre de titre de la fenêtre, sans cadre de Windows : une bande qu'on attrape n'importe où pour déplacer la
+  fenêtre, chemin et pastilles compris (double clic : agrandir), et les boutons réduire, agrandir, fermer, seuls en
+  haut à droite (Tauri ne déplace jamais la fenêtre depuis un bouton). Fermer suit l'appli : une appli en
+  arrière-plan se range dans son icône.
 -->
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -15,8 +16,8 @@
   const fenetre = getCurrentWindow();
 </script>
 
-<div class="barre" data-tauri-drag-region>
-  <div class="contenu" data-tauri-drag-region>{@render children?.()}</div>
+<div class="barre" data-tauri-drag-region="deep">
+  <div class="contenu">{@render children?.()}</div>
   <div class="boutons">
     <button type="button" title="Réduire" aria-label="Réduire" onclick={() => void fenetre.minimize()}>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 5h8" /></svg>
@@ -44,6 +45,8 @@
     display: flex;
     flex: 1;
     align-items: center;
+    gap: 16px;
+    min-width: 0;
     height: 100%;
   }
 

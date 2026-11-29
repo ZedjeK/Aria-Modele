@@ -124,6 +124,13 @@ Le thème, les polices, les composants (`Bouton`, `Panneau`, `SousOnglets`, `Car
 Journal (avec les sauvegardes à restaurer), les Paramètres, la proposition d'installation et le menu de l'icône.
 L'appli monte sa vue par `demarrer(App)`.
 
+Le banc de rendu, `npm run rendu` dans `socle/interface`, monte la fenêtre avec des données factices dans Edge (Chrome
+hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 × 600 à 2560 × 1440, sur l'Accueil, le
+Journal et les Paramètres. Il échoue si quelque chose déborde sur le côté, si le chemin ou une pastille passe sur deux
+lignes, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si un point de la bande du
+haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
+dossier `rendu/` ne fait pas partie du paquet.
+
 ## Changer le socle
 
 Une PR dans le dépôt modèle, jamais dans une appli : une appli ne recopie ni ne modifie le code du socle. Une

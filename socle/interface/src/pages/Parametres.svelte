@@ -164,9 +164,9 @@
 
 {#if identite.enFond}
   <Panneau titre="Démarrage">
-    <label class="ligne">
+    <label class="case">
       <input type="checkbox" bind:checked={demarrageAuto} onchange={changerDemarrageAuto} />
-      Démarrer avec Windows (dans l'icône de notification, sans ouvrir la fenêtre)
+      <span>Démarrer avec Windows (dans l'icône de notification, sans ouvrir la fenêtre)</span>
     </label>
   </Panneau>
 {/if}
@@ -174,12 +174,14 @@
 {#if associations.length > 0}
   <Panneau titre="Fichiers associés">
     {#each associations as type (type.extension)}
-      <label class="ligne">
+      <label class="case">
         <input type="checkbox" checked={type.associee} onchange={(e) => changerAssociation(type, e)} />
-        Ouvrir les fichiers <span class="code">.{type.extension}</span> ({type.description}) avec {identite.nom}
-        {#if type.associee}
-          <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par « Ouvrir avec »'}</span>
-        {/if}
+        <span>
+          Ouvrir les fichiers <span class="code">.{type.extension}</span> ({type.description}) avec {identite.nom}
+          {#if type.associee}
+            <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par « Ouvrir avec »'}</span>
+          {/if}
+        </span>
       </label>
     {/each}
     <p class="aide note">
@@ -202,40 +204,44 @@
 
 {#if identite.modules.includes('notifications')}
   <Panneau titre="Notifications">
-    <label class="ligne">
+    <label class="case">
       <input type="checkbox" bind:checked={reglages.notifications} onchange={enregistrer} />
-      Montrer une notification de Windows quand quelque chose demande ton attention et que la fenêtre n'est pas devant
+      <span>
+        Montrer une notification de Windows quand quelque chose demande ton attention et que la fenêtre n'est pas devant
+      </span>
     </label>
   </Panneau>
 {/if}
 
 {#if raccourcis.length > 0}
   <Panneau titre="Raccourcis clavier">
-    {#each raccourcis as r (r.id)}
-      <div class="ligne raccourci">
-        <span class="nom">{r.description}</span>
-        {#if enCapture === r.id}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input
-            class="capture"
-            readonly
-            autofocus
-            value="Appuie sur la combinaison (Échap : annuler)"
-            onkeydown={(e) => capturer(r, e)}
-            onblur={() => (enCapture = null)}
-          />
-        {:else}
-          <span class="code" class:coupe={!r.combinaison}>{r.combinaison || 'coupé'}</span>
-          <Bouton onclick={() => (enCapture = r.id)}>Changer</Bouton>
-          {#if r.combinaison}
-            <Bouton genre="discret" onclick={() => changerRaccourci(r, '')}>Couper</Bouton>
-          {:else if r.parDefaut}
-            <Bouton genre="discret" onclick={() => changerRaccourci(r, r.parDefaut)}>Remettre {r.parDefaut}</Bouton>
+    <div class="raccourcis">
+      {#each raccourcis as r (r.id)}
+        <div class="raccourci">
+          <span class="nom">{r.description}</span>
+          {#if enCapture === r.id}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="capture"
+              readonly
+              autofocus
+              value="Appuie sur la combinaison (Échap : annuler)"
+              onkeydown={(e) => capturer(r, e)}
+              onblur={() => (enCapture = null)}
+            />
+          {:else}
+            <span class="code" class:coupe={!r.combinaison}>{r.combinaison || 'coupé'}</span>
+            <Bouton petit onclick={() => (enCapture = r.id)}>Changer</Bouton>
+            {#if r.combinaison}
+              <Bouton genre="discret" petit onclick={() => changerRaccourci(r, '')}>Couper</Bouton>
+            {:else if r.parDefaut}
+              <Bouton genre="discret" petit onclick={() => changerRaccourci(r, r.parDefaut)}>Remettre {r.parDefaut}</Bouton>
+            {/if}
           {/if}
-        {/if}
-        {#if r.probleme}<span class="probleme">{r.probleme}</span>{/if}
-      </div>
-    {/each}
+          {#if r.probleme}<span class="probleme">{r.probleme}</span>{/if}
+        </div>
+      {/each}
+    </div>
     <p class="aide note">
       Ils marchent même fenêtre cachée. Un raccourci déjà pris par un autre programme n'est jamais forcé : choisis-en
       un autre.
@@ -262,16 +268,16 @@
 {/if}
 
 <Panneau titre="Mises à jour">
-  <label class="ligne">
+  <label class="case">
     <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={enregistrer} />
-    Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)
+    <span>Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)</span>
   </label>
 </Panneau>
 
 <Panneau titre="Fond animé">
-  <label class="ligne">
+  <label class="case">
     <input type="checkbox" bind:checked={reglages.fond.actif} onchange={enregistrer} />
-    Afficher le fond animé (jamais si Windows demande moins d'animations)
+    <span>Afficher le fond animé (jamais si Windows demande moins d'animations)</span>
   </label>
 
   <p class="etiquette">Vitesse</p>
@@ -345,6 +351,27 @@
     gap: 10px 16px;
   }
 
+  /* Le texte d'un bouton ou d'une ligne reste à côté de lui tant qu'il a la place d'une phrase courte. */
+  .ligne > .aide {
+    flex: 1 1 16em;
+  }
+
+  /* Une case et son texte : le texte se replie à côté de la case, jamais dessous. */
+  .case {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .case > input {
+    flex: none;
+    margin-top: 0.2em;
+  }
+
+  .case + .case {
+    margin-top: 8px;
+  }
+
   .desinstaller {
     margin-top: 14px;
   }
@@ -357,12 +384,25 @@
     margin: 10px 0 0;
   }
 
-  .raccourci + .raccourci {
-    margin-top: 8px;
+  /* Une seule grille pour tous les raccourcis : nom, combinaison, puis les boutons, alignés d'une ligne à l'autre. */
+  .raccourcis {
+    display: grid;
+    grid-template-columns: minmax(10em, 1fr) auto auto auto;
+    align-items: center;
+    gap: 10px 16px;
   }
 
+  .raccourci {
+    display: contents;
+  }
+
+  /* Chaque raccourci commence une ligne de la grille, même si la précédente a un bouton de moins. */
   .raccourci .nom {
-    min-width: 220px;
+    grid-column: 1;
+  }
+
+  .raccourci .probleme {
+    grid-column: 1 / -1;
   }
 
   .coupe {
@@ -370,7 +410,8 @@
   }
 
   .capture {
-    min-width: 320px;
+    grid-column: 2 / -1;
+    min-width: 0;
     border: 1px solid var(--cyan);
     background: var(--panneau);
     color: var(--cyan);

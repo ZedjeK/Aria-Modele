@@ -167,7 +167,7 @@
     {/if}
 
     <BarreTitre>
-      <span class="chemin" data-tauri-drag-region>{famille?.titre ?? ''} <b>/ {titrePage}</b></span>
+      <span class="chemin">{famille?.titre ?? ''} <b>/ {titrePage}</b></span>
       <EtatDirect pastilles={toutesPastilles} />
     </BarreTitre>
 
@@ -238,6 +238,10 @@
 
   .chemin {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--texte-2);
     font-size: 11px;
     font-weight: 500;

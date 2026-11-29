@@ -18,6 +18,12 @@ Si Windows affiche « Windows a protégé votre ordinateur », l'exe n'est pas e
 complémentaires », puis « Exécuter quand même ». L'empreinte du zip (`Get-FileHash`) doit être celle du fichier
 `.sha256` publié avec la version.
 
+## La fenêtre
+
+Pour la déplacer, attrape-la n'importe où en haut : la barre du titre, ses pastilles ou le logo en haut du menu ; un
+double clic l'agrandit ou la rend à sa taille. Elle se réduit jusqu'à 900 × 600 et reste lisible jusqu'au plein
+écran ; en fenêtre étroite, le détail des pastilles s'affiche en passant la souris dessus.
+
 ## Mettre à jour
 
 Au lancement, l'appli regarde s'il existe une nouvelle version, si la case des Paramètres le permet. Un bandeau le dit ;

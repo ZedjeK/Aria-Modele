@@ -1,0 +1,76 @@
+// Banc de rendu : simule les réponses de Tauri, puis monte l'appli d'essai. Les données ressemblent à celles d'une
+// vraie appli, longues de préférence : c'est ce qui casse une mise en page.
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { demarrer } from '../src/demarrer';
+import App from './App.svelte';
+
+mockWindows('principale');
+
+const reglages = {
+  format: 2,
+  fond: { actif: true, vitesse: 'normale', minimum: 6, maximum: 14 },
+  chercherMisesAJour: true,
+  assistantVu: true,
+  notifications: true,
+  raccourcis: {},
+  appli: {},
+};
+
+const reponses: Record<string, unknown> = {
+  identite: {
+    nom: 'Aria Essai',
+    version: '0.1.0',
+    promesse: "Vérifie ce que fait le socle, de l'installation aux mises à jour.",
+    enFond: true,
+    dossier: 'C:\\Users\\zeman\\.Aria-Essai',
+    modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
+  },
+  lire_reglages: reglages,
+  enregistrer_reglages: reglages,
+  mise_a_jour_disponible: { nom: 'Aria Essai', actuelle: '0.1.0', version: '0.2.0', taille: 18_400_000 },
+  lire_journal: Array.from({ length: 12 }, (_, i) => ({
+    date: '2026-11-29T18:07:09+01:00',
+    type: ['réglages', 'sauvegarde', 'mise à jour', 'échanges'][i % 4],
+    bilan:
+      i % 3 === 0
+        ? 'fond.vitesse : normale → rapide ; fond.maximum : 12 → 14 ; une ligne assez longue pour se replier dans sa colonne'
+        : 'service sur 127.0.0.1:8500, annoncé dans le dossier commun',
+  })),
+  lister_sauvegardes: [{ nom: '2026-11-29 07-30-12 reglages.json', origine: 'reglages.json', taille: 812 }],
+  lire_demarrage_auto: false,
+  lire_associations: [
+    { extension: 'md', description: 'Document Markdown', associee: true, parDefaut: false },
+    { extension: 'jdr', description: 'Partie de jeu de rôle', associee: false, parDefaut: false },
+  ],
+  lire_raccourcis: [
+    {
+      id: 'capturer',
+      description: "Capturer l'écran",
+      combinaison: 'Ctrl+Alt+Maj+K',
+      parDefaut: 'Ctrl+Alt+K',
+      actif: true,
+      probleme: null,
+    },
+    {
+      id: 'noter',
+      description: 'Noter une idée sans ouvrir la fenêtre',
+      combinaison: '',
+      parDefaut: 'Ctrl+Maj+N',
+      actif: false,
+      probleme: 'déjà pris par un autre programme',
+    },
+  ],
+  lire_echanges: {
+    adresse: '127.0.0.1:8500',
+    proposes: [
+      ['lire-note', 'Lire une note', 'lecture'],
+      ['ajouter-note', 'Ajouter une note', 'action'],
+    ],
+  },
+  fichiers_ouverts: [],
+};
+
+mockIPC((commande) => reponses[commande] ?? null, { shouldMockEvents: true });
+
+// Comme une vraie appli : polices, thème, puis la vue de la fenêtre « principale ».
+demarrer(App);

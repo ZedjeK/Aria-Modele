@@ -26,11 +26,12 @@
 </script>
 
 <aside class="menu">
-  <div class="marque" data-tauri-drag-region>
+  <!-- Le haut du menu prolonge la barre de titre : on y attrape la fenêtre, sur toute la hauteur du bloc. -->
+  <div class="marque" data-tauri-drag-region="deep">
     <Logo {logo} />
-    <div class="noms" data-tauri-drag-region>
-      <strong data-tauri-drag-region>Aria</strong>
-      <span data-tauri-drag-region>{nom}</span>
+    <div class="noms">
+      <strong>Aria</strong>
+      <span>{nom}</span>
     </div>
   </div>
 
@@ -70,7 +71,7 @@
     flex-direction: column;
     height: 100%;
     overflow-y: auto;
-    padding: 20px 0 16px;
+    padding: 0 0 16px;
     background: var(--panneau);
     border-right: 1px solid var(--ligne);
   }
@@ -79,7 +80,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 18px 10px;
+    padding: 20px 18px 10px;
   }
 
   .noms {
