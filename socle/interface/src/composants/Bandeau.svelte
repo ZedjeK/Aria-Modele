@@ -40,10 +40,15 @@
     text-transform: uppercase;
   }
 
+  /* Fenêtre étroite : la phrase se replie sur deux lignes plutôt que d'être coupée. */
   .texte {
     flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .etiquette,
+  .actions {
+    flex: none;
     white-space: nowrap;
   }
 

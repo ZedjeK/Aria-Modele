@@ -251,8 +251,15 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 
 - **Référence** : le paquet `aria-interface` du socle (`socle/interface/` dans le dépôt modèle). Une forme ou une
   disposition nouvelle part de ce qu'il a déjà posé, et y entre si une deuxième appli en a besoin.
-- **Fenêtre** : sans cadre de Windows ; la barre de titre est celle de l'appli (bande à attraper pour déplacer la
-  fenêtre, réduire, agrandir et fermer seuls en haut à droite).
+- **Fenêtre** : sans cadre de Windows ; la barre de titre est celle de l'appli. Toute la bande du haut attrape la
+  fenêtre pour la déplacer, sur toute la largeur : barre de titre (chemin et pastilles compris) et bloc du logo en
+  haut du menu latéral ; un double clic l'agrandit. Seuls les boutons réduire, agrandir et fermer, en haut à droite,
+  restent à part.
+- **Taille** : de la plus petite fenêtre (900 × 600) au plein écran, rien ne déborde sur le côté et rien ne se casse :
+  le chemin et chaque pastille de la barre de titre tiennent sur une ligne (fenêtre étroite, le détail des pastilles
+  passe dans leur infobulle), le texte d'une case reste à côté d'elle, les boutons d'une même ligne restent alignés, la
+  phrase d'un bandeau se replie au lieu d'être coupée. Au-delà de 1100 px, les pages restent centrées à cette largeur.
+  `npm run rendu`, dans `socle/interface`, le vérifie à cinq tailles, de 900 × 600 à 2560 × 1440.
 - **Menu latéral**, à gauche, opaque : le logo de la famille (A néon, élément orange de l'appli), ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active
   marquée d'une barre cyan à gauche ; pour une appli en arrière-plan, « Quitter » en rouge sous un filet ; la version

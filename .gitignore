@@ -11,6 +11,7 @@ dist/
 stacks/*/target/
 stacks/*/appli/gen/
 socle/*/target/
+socle/interface/rendu/captures/
 # <!-- MODELE:fin -->
 
 # <<STACK:gitignore>>

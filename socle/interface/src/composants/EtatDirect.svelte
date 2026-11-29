@@ -1,6 +1,7 @@
 <!--
   L'état en direct, en haut à droite de chaque page : une pastille par élément suivi (rectangle, point lumineux, nom,
-  détail). Le point prend la couleur de son état.
+  détail). Le point prend la couleur de son état. Fenêtre étroite (moins de 1060 px), le détail se cache : il reste
+  dans l'infobulle.
 -->
 <script lang="ts">
   import { couleurTon, type Pastille } from '../menu';
@@ -14,7 +15,7 @@
 
 <ul class="etat-direct" aria-label="État en direct">
   {#each pastilles as pastille (pastille.nom)}
-    <li>
+    <li title={`${pastille.nom} : ${pastille.detail}`}>
       <span class="point" style:background={couleurTon(pastille.ton)} style:color={couleurTon(pastille.ton)}></span>
       <span class="nom">{pastille.nom}</span>
       <span class="detail code">{pastille.detail}</span>
@@ -25,7 +26,8 @@
 <style>
   .etat-direct {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex: none;
     gap: 8px;
     margin: 0;
     padding: 0;
@@ -57,5 +59,16 @@
 
   .detail {
     color: var(--texte-2);
+    white-space: nowrap;
+  }
+
+  .nom {
+    white-space: nowrap;
+  }
+
+  @media (max-width: 1060px) {
+    .detail {
+      display: none;
+    }
   }
 </style>

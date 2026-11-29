@@ -65,6 +65,13 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
 - [ ] **Échanges** : une lecture répond sans accord ; une action ouvre le dialogue, « Refuser » et une minute sans
   réponse refusent ; le port pris au lancement donne un port libre annoncé ; l'annonce disparaît à la fermeture.
 
+## Fenêtre
+
+- [ ] La fenêtre se déplace en l'attrapant n'importe où dans la bande du haut, chemin, pastilles et logo du menu
+  compris ; un double clic l'agrandit, un autre la rend à sa taille.
+- [ ] Réduite au plus petit (900 × 600) puis en plein écran : rien ne déborde, aucune case n'est séparée de son texte,
+  aucune rangée de boutons ne se casse, sur l'Accueil, le Journal et les Paramètres.
+
 ## Accessibilité
 
 - [ ] Le parcours principal se fait entièrement au clavier, et le focus se voit partout.

@@ -7,7 +7,7 @@ Fichier du dépôt modèle seulement : init.ps1 le supprime dans l'appli créée
 
 D'abord le socle partagé : la crate aria-coeur (socle\coeur : rustfmt, clippy et ses tests, avec sa fenêtre Tauri ;
 ses fichiers de réglage de Rust sont ceux de chaque stack Rust) et le paquet aria-interface (socle\interface :
-svelte-check et ses tests), à la même version.
+svelte-check, ses tests et son rendu à cinq tailles), à la même version.
 
 Puis, pour chaque dossier de stacks\ qui a un _socle\stack.json (ou seulement celui donné par -Stack) :
   1. init.ps1 crée une appli « Essai » dans une copie jetable du dépôt, sur le socle de ce clone (-Socle), et lance
@@ -138,6 +138,9 @@ if (-not $Stack -or $Stack -eq 'rust-tauri') {
         Verifier (Reussit { npm ci --no-audit --no-fund }) 'socle : paquets de l''interface'
         Verifier (Reussit { npm run check }) 'socle : types et composants de l''interface (svelte-check)'
         Verifier (Reussit { npm test }) 'socle : tests de l''interface (vitest)'
+        # La fenêtre à cinq tailles, de 900 × 600 au plein écran, dans Edge (installé avec Windows) : rien ne déborde,
+        # rien ne se casse, et toute la bande du haut déplace la fenêtre.
+        Verifier (Reussit { npm run rendu }) 'socle : rendu de la fenêtre à cinq tailles (Edge)'
     }
     finally { Pop-Location }
 }
