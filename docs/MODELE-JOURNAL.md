@@ -6,6 +6,31 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.2.1
+
+La fenêtre se déplace par toute la bande du haut, et sa mise en page tient de la plus petite taille (900 × 600) au
+plein écran. Rien ne casse : une appli passe de la v2.2.0 à la v2.2.1 par la PR « Monter le socle ».
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #103 | Bande du haut : la barre de titre entière (chemin et pastilles compris) et le bloc du logo du menu latéral déplacent la fenêtre ; seuls réduire, agrandir et fermer restent à part. Fenêtre étroite : le chemin et chaque pastille tiennent sur une ligne (sous 1060 px, le détail d'une pastille passe dans son infobulle), le texte d'une case reste à côté d'elle, les boutons des raccourcis restent alignés, la phrase du bandeau se replie au lieu d'être coupée. Banc de rendu `npm run rendu` dans `socle/interface` : cinq tailles, de 900 × 600 à 2560 × 1440, contrôlées à chaque PR du modèle |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.2.1. `aria-coeur` ne change pas
+de contenu ; `aria-interface` porte les corrections. Pas de changement de format de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : modifiés `docs/CONTRAT.md`
+(Fenêtre, nouvelle règle Taille), `docs/GUIDE.md` (nouvelle section « La fenêtre ») et `docs/RECETTE.md` (nouvelle
+section « Fenêtre »).
+
+**Code de l'appli** : une page de l'appli qui pose ses propres cases ou rangées de boutons suit la règle Taille du
+contrat ; la vérifier à 900 × 600.
+
+**Recette** : la section « Fenêtre » de `docs/RECETTE.md`.
+
 ## v2.2.0
 
 Les cinq modules en option du contrat, par l'API de Windows et sans greffon Tauri (décision 0011), et l'annulation
