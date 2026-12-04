@@ -12,24 +12,28 @@ Les versions d'essai (`X.Y.Z-essai.N`), publiées en préversion : le socle lit 
 publiée qu'elles préparent, et la chaîne de release les accepte (décision 0014). La recette sait aussi mesurer le budget
 de la fiche. Rien ne casse : une appli passe de la
 v2.2.x à la v2.3.0 par la PR « Monter le socle », et n'a rien d'autre à faire si elle ne publie pas de version d'essai.
+Cette version reprend aussi la v2.2.1 (fenêtre déplaçable par toute la bande du haut, mise en page tenue de 900 × 600),
+qui n'a jamais été publiée à part : une appli en v2.2.0 reçoit les deux d'un coup.
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
-| cette PR | Socle : `mises_a_jour::{SUFFIXE_ESSAI, Actuelle, lire_actuelle}` ; `analyser` prend une `impl Into<Actuelle>` (un `Version` passe encore tel quel) ; `identite::est_essai()` ; la fenêtre cherche sa mise à jour par `lire_actuelle` : une version d'essai ne la cherchait jamais, faute de pouvoir lire sa propre version |
-| cette PR | Chaîne de release : `version.ps1` de la stack rust-tauri et `verifier-release.ps1` acceptent `X.Y.Z-essai.N` et le tag `vX.Y.Z-essai.N` ; `release.yml` crée la release d'une version d'essai en préversion (`--prerelease`) |
-| cette PR | `tools\tester.ps1` : tags d'essai acceptés ou refusés, `version.ps1` de la stack sur quatre versions ; décision 0014, contrat, recette, guide |
+| #103, #104 | Reprise de la v2.2.1 (voir sa section plus bas) : bande du haut qui déplace la fenêtre, mise en page de 900 × 600 au plein écran, banc de rendu `npm run rendu` |
+| #108 | Socle : `mises_a_jour::{SUFFIXE_ESSAI, Actuelle, lire_actuelle}` ; `analyser` prend une `impl Into<Actuelle>` (un `Version` passe encore tel quel) ; `identite::est_essai()` ; la fenêtre cherche sa mise à jour par `lire_actuelle` : une version d'essai ne la cherchait jamais, faute de pouvoir lire sa propre version |
+| #108 | Chaîne de release : `version.ps1` de la stack rust-tauri et `verifier-release.ps1` acceptent `X.Y.Z-essai.N` et le tag `vX.Y.Z-essai.N` ; `release.yml` crée la release d'une version d'essai en préversion (`--prerelease`) |
+| #108 | `tools\tester.ps1` : tags d'essai acceptés ou refusés, `version.ps1` de la stack sur quatre versions ; décision 0014, contrat, recette, guide |
 | #109 | Recette : nouvelle section « Budget », deux cases à cocher sur la prerelease. Mémoire au repos : l'appli sur l'Accueil, sans tâche ni action pendant deux minutes, processus WebView2 compris, relevée dans le Gestionnaire des tâches. Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable, sur trois lancements, le plus lent retenu. La taille de l'exe vient toujours de `BUILDINFO.txt` |
 
 ### À reporter dans les applis
 
-**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.3.0. `aria-interface` ne change pas
-de contenu. Pas de changement de format de `reglages.json`.
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.3.0. `aria-interface` porte les
+corrections de la v2.2.1 (bande du haut, mise en page). Pas de changement de format de `reglages.json`.
 
 **Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : nouveau
 `docs/decisions/0014-versions-d-essai.md` ; modifiés `docs/CONTRAT.md`, `docs/GUIDE.md`, `docs/RECETTE.md`,
-`docs/decisions/LISEZ-MOI.md`, `docs/releases/LISEZ-MOI.md`, `tools/verifier-release.ps1`, `tools/socle.txt`.
+`docs/decisions/LISEZ-MOI.md`, `docs/releases/LISEZ-MOI.md`, `tools/verifier-release.ps1`, `tools/socle.txt`. Une appli
+encore en v2.2.0 reprend aussi ceux de la v2.2.1 (`docs/CONTRAT.md`, `docs/GUIDE.md`, `docs/RECETTE.md`, voir plus bas).
 
 **Fichiers à marqueurs, à reporter à la main** :
 
@@ -40,7 +44,9 @@ de contenu. Pas de changement de format de `reglages.json`.
 
 **Recette** : la section « Budget » de `docs/RECETTE.md` : les deux valeurs relevées se comparent à la ligne « Budget »
 de la fiche de l'appli, et un budget dépassé se dit dans les notes de la version (`docs/CONTRAT.md`, Cap). Et la nouvelle
-ligne de la section « Mise à jour », pour une appli qui publie des versions d'essai.
+ligne de la section « Mise à jour », pour une appli qui publie des versions d'essai. Une appli encore en v2.2.0 fait aussi
+la section « Fenêtre », et vérifie à 900 × 600 ses pages qui posent leurs propres cases ou rangées de boutons (règle
+Taille du contrat).
 
 **Gestes à la main** : aucun pour une appli qui ne publie pas de version d'essai. Une appli qui avait porté ces fonctions
 chez elle (version d'essai, lecture de sa version, préversion) reprend les fichiers du socle commun tels quels, retire
