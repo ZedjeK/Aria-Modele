@@ -10,7 +10,8 @@ pub struct Identite {
     pub nom: &'static str,
     /// La promesse de l'appli, en une phrase.
     pub promesse: &'static str,
-    /// La version X.Y.Z de l'appli : `env!("CARGO_PKG_VERSION")` dans l'appli, jamais celle du socle.
+    /// La version de l'appli, X.Y.Z (ou X.Y.Z-essai.N pour une version d'essai) : `env!("CARGO_PKG_VERSION")` dans
+    /// l'appli, jamais celle du socle.
     pub version: &'static str,
     /// L'appli sert-elle en arrière-plan (icône de notification, démarrage avec Windows) ?
     pub en_fond: bool,
@@ -95,9 +96,22 @@ pub fn promesse() -> &'static str {
     retenue().identite.promesse
 }
 
-/// La version X.Y.Z de l'appli.
+/// La version de l'appli : X.Y.Z, ou X.Y.Z-essai.N pour une version d'essai.
 pub fn version() -> &'static str {
     retenue().identite.version
+}
+
+/// Cet exe est-il une version d'essai (`X.Y.Z-essai.N`, décision 0014) ? Une version d'essai est publiée en
+/// préversion : elle ne reçoit pas d'autre mise à jour que la version publiée qu'elle prépare, et n'est jamais
+/// proposée à une version publiée.
+pub fn est_essai() -> bool {
+    est_essai_la(version())
+}
+
+/// [`est_essai`] pour une version donnée : « X.Y.Z-essai.N » est un essai, « X.Y.Z » ne l'est pas, ni un texte qui
+/// n'est pas une version.
+pub fn est_essai_la(version: &str) -> bool {
+    crate::mises_a_jour::lire_actuelle(version).is_some_and(|actuelle| actuelle.essai.is_some())
 }
 
 /// L'appli sert-elle en arrière-plan ?
@@ -119,6 +133,19 @@ mod tests {
             assert_eq!(morceaux.len(), 3, "{version}");
             assert!(morceaux.iter().all(|m| m.parse::<u32>().is_ok()), "{version}");
         }
+    }
+
+    #[test]
+    fn seule_une_version_d_essai_en_est_une() {
+        assert!(est_essai_la("3.0.0-essai.1"));
+        assert!(est_essai_la("3.1.0-essai.12"));
+        assert!(!est_essai_la("3.0.0"));
+        assert!(!est_essai_la("3.0.0-essai.0"), "le numéro d'essai commence à 1");
+        assert!(!est_essai_la("3.0.0-beta.1"));
+        assert!(!est_essai_la("essai"));
+        assert!(!est_essai_la(""));
+        // L'identité des tests (« 0.0.0 ») n'est pas un essai.
+        assert!(!est_essai());
     }
 
     #[test]

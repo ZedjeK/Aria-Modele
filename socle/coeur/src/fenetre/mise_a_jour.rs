@@ -49,7 +49,8 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
     if !Reglages::charger(dossier).chercher_mises_a_jour {
         return;
     }
-    let Some(actuelle) = mises_a_jour::lire_version(identite::version()) else {
+    // X.Y.Z, ou X.Y.Z-essai.N : une version d'essai se voit proposer la version publiée qu'elle prépare.
+    let Some(actuelle) = mises_a_jour::lire_actuelle(identite::version()) else {
         return;
     };
     let app = app.clone();
