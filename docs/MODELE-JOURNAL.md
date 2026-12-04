@@ -6,6 +6,44 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.3.0 (proposée, pas encore taguée)
+
+Les versions d'essai (`X.Y.Z-essai.N`), publiées en préversion : le socle lit leur version et leur propose la version
+publiée qu'elles préparent, et la chaîne de release les accepte (décision 0014). Rien ne casse : une appli passe de la
+v2.2.x à la v2.3.0 par la PR « Monter le socle », et n'a rien d'autre à faire si elle ne publie pas de version d'essai.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| cette PR | Socle : `mises_a_jour::{SUFFIXE_ESSAI, Actuelle, lire_actuelle}` ; `analyser` prend une `impl Into<Actuelle>` (un `Version` passe encore tel quel) ; `identite::est_essai()` ; la fenêtre cherche sa mise à jour par `lire_actuelle` : une version d'essai ne la cherchait jamais, faute de pouvoir lire sa propre version |
+| cette PR | Chaîne de release : `version.ps1` de la stack rust-tauri et `verifier-release.ps1` acceptent `X.Y.Z-essai.N` et le tag `vX.Y.Z-essai.N` ; `release.yml` crée la release d'une version d'essai en préversion (`--prerelease`) |
+| cette PR | `tools\tester.ps1` : tags d'essai acceptés ou refusés, `version.ps1` de la stack sur quatre versions ; décision 0014, contrat, recette, guide |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.3.0. `aria-interface` ne change pas
+de contenu. Pas de changement de format de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : nouveau
+`docs/decisions/0014-versions-d-essai.md` ; modifiés `docs/CONTRAT.md`, `docs/GUIDE.md`, `docs/RECETTE.md`,
+`docs/decisions/LISEZ-MOI.md`, `docs/releases/LISEZ-MOI.md`, `tools/verifier-release.ps1`, `tools/socle.txt`.
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+| Fichier | Ce qui change |
+| --- | --- |
+| `.github/workflows/release.yml` | étape « Release en brouillon » : `$options = @('--draft', '--verify-tag')`, plus `--prerelease` quand le tag finit par `-essai.N` |
+| `tools/version.ps1` | copié de `stacks/rust-tauri/tools/version.ps1` : le motif de version devient `X.Y.Z` ou `X.Y.Z-essai.N` |
+
+**Recette** : la nouvelle ligne de la section « Mise à jour » de `docs/RECETTE.md`, pour une appli qui publie des versions
+d'essai.
+
+**Gestes à la main** : aucun pour une appli qui ne publie pas de version d'essai. Une appli qui avait porté ces fonctions
+chez elle (version d'essai, lecture de sa version, préversion) reprend les fichiers du socle commun tels quels, retire
+ses copies de `Actuelle` et de `lire_actuelle` au profit de celles du socle, et garde dans sa fiche, comme écarts, ce que
+le contrat écarte encore pour ses versions d'essai.
+
 ## v2.2.1
 
 La fenêtre se déplace par toute la bande du haut, et sa mise en page tient de la plus petite taille (900 × 600) au

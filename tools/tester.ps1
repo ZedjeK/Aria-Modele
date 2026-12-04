@@ -13,7 +13,8 @@ Neuf scénarios, les six premiers et le dernier chacun dans sa propre copie du d
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
-     Rust à jour de Cargo.lock ;
+     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; le version.ps1 de la stack rust-tauri
+     lit une version d'essai ;
   7. les actions recopiées dans les _socle\outils.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
      version exacte de Node.js dans le .node-version de la stack ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
@@ -228,6 +229,36 @@ try {
     [IO.File]::WriteAllText((Join-Path $c 'LICENCES-TIERS.txt'), $licences)
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
     Verifier ($LASTEXITCODE -eq 0) "notes, fiche et licences complètes : accepté"
+
+    # Une version d'essai (vX.Y.Z-essai.N, décision 0014) a ses propres notes et le même contrôle ; un autre suffixe, ou
+    # un numéro d'essai nul, n'est pas un tag de version.
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3-essai.1 | Out-Host
+    Verifier ($LASTEXITCODE -ne 0) "une version d'essai sans notes : refusée"
+    [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3-essai.1.md'), $notes)
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3-essai.1 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "une version d'essai avec notes, fiche et licences complètes : acceptée"
+    foreach ($tagRefuse in 'v1.2.3-essai.0', 'v1.2.3-essai.', 'v1.2.3-beta.1', 'v1.2-essai.1') {
+        & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag $tagRefuse | Out-Host
+        Verifier ($LASTEXITCODE -ne 0) "le tag $tagRefuse n'est pas un tag de version : refusé"
+    }
+
+    # Le version.ps1 de la stack rust-tauri lit une version d'essai, sur un Cargo.toml jetable (aucun build).
+    $dossierVersion = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-version-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($dossierVersion)
+    New-Item -ItemType Directory -Path (Join-Path $dossierVersion 'tools') -Force | Out-Null
+    $scriptVersion = Join-Path $dossierVersion 'tools\version.ps1'
+    Copy-Item -LiteralPath (Join-Path $racine 'stacks\rust-tauri\tools\version.ps1') -Destination $scriptVersion
+    foreach ($cas in @(@('1.2.3', $true), @('1.2.3-essai.2', $true), @('1.2.3-essai.0', $false), @('1.2.3-beta.1', $false))) {
+        [IO.File]::WriteAllText((Join-Path $dossierVersion 'Cargo.toml'), "[workspace.package]`nversion = `"$($cas[0])`"`n")
+        if ($cas[1]) {
+            $lue = "$(& $hote -NoProfile -ExecutionPolicy Bypass -File $scriptVersion | Select-Object -Last 1)".Trim()
+            Verifier ($lue -eq $cas[0]) "version.ps1 de la stack rust-tauri lit $($cas[0])"
+        }
+        else {
+            & $hote -NoProfile -ExecutionPolicy Bypass -File $scriptVersion | Out-Host
+            Verifier ($LASTEXITCODE -ne 0) "version.ps1 de la stack rust-tauri refuse $($cas[0])"
+        }
+    }
 
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes.Replace("Décompresse d'abord", 'Décompresse'))
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
