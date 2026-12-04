@@ -35,6 +35,8 @@ virtuelle.
 - [ ] Depuis la version courante précédente, réellement installée : la mise à jour est proposée, s'installe et
   garde l'ancienne version dans `sauvegardes\versions\`.
 - [ ] Réglages, journal et secrets sont retrouvés après la mise à jour.
+- [ ] Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la version publiée `X.Y.Z`, et aucune version publiée ne
+  se voit proposer une version d'essai.
 - [ ] Pour la première version sur le socle : les données de l'ancienne version sont reprises, l'ancien dossier
   n'a pas changé, et ce qui n'a pas pu être repris est dit.
 

@@ -189,4 +189,8 @@ jobs:
           $zip = "release/Aria-{{NOM}}-$version.zip"
           $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
           if (-not (Test-Path $notes)) { throw "$notes est introuvable : aucune release sans notes de version." }
-          gh release create $env:GITHUB_REF_NAME $zip "$zip.sha256" --draft --verify-tag --title "Aria {{NOM}} $version" --notes-file $notes
+          $options = @('--draft', '--verify-tag')
+          # Une version d'essai (vX.Y.Z-essai.N, décision 0014) est une préversion : jamais « latest », jamais proposée
+          # en mise à jour à une version publiée.
+          if ($env:GITHUB_REF_NAME -match '-essai\.[1-9]\d*$') { $options += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME $zip "$zip.sha256" @options --title "Aria {{NOM}} $version" --notes-file $notes
