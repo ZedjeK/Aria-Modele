@@ -6,6 +6,28 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.2.2
+
+La recette sait mesurer le budget de la fiche : mémoire au repos et délai d'ouverture. Rien ne casse : une appli passe
+de la v2.2.1 à la v2.2.2 par la PR « Monter le socle ».
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #109 | Recette : nouvelle section « Budget », deux cases à cocher sur la prerelease. Mémoire au repos : l'appli sur l'Accueil, sans tâche ni action pendant deux minutes, processus WebView2 compris, relevée dans le Gestionnaire des tâches. Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable, sur trois lancements, le plus lent retenu. La taille de l'exe vient toujours de `BUILDINFO.txt` |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.2.2. Ni l'un ni l'autre ne change
+de contenu. Pas de changement de format de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` le signale ; à recopier tel quel) : modifié `docs/RECETTE.md` (nouvelle
+section « Budget »).
+
+**Recette** : la section « Budget » de `docs/RECETTE.md`. Les deux valeurs relevées se comparent à la ligne « Budget »
+de la fiche de l'appli ; un budget dépassé se dit dans les notes de la version (`docs/CONTRAT.md`, Cap).
+
 ## v2.2.1
 
 La fenêtre se déplace par toute la bande du haut, et sa mise en page tient de la plus petite taille (900 × 600) au
