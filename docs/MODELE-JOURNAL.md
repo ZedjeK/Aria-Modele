@@ -6,10 +6,11 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
-## v2.3.0 (proposée, pas encore taguée)
+## v2.3.0
 
 Les versions d'essai (`X.Y.Z-essai.N`), publiées en préversion : le socle lit leur version et leur propose la version
-publiée qu'elles préparent, et la chaîne de release les accepte (décision 0014). Rien ne casse : une appli passe de la
+publiée qu'elles préparent, et la chaîne de release les accepte (décision 0014). La recette sait aussi mesurer le budget
+de la fiche. Rien ne casse : une appli passe de la
 v2.2.x à la v2.3.0 par la PR « Monter le socle », et n'a rien d'autre à faire si elle ne publie pas de version d'essai.
 
 ### Ce qui change
@@ -19,6 +20,7 @@ v2.2.x à la v2.3.0 par la PR « Monter le socle », et n'a rien d'autre à fair
 | cette PR | Socle : `mises_a_jour::{SUFFIXE_ESSAI, Actuelle, lire_actuelle}` ; `analyser` prend une `impl Into<Actuelle>` (un `Version` passe encore tel quel) ; `identite::est_essai()` ; la fenêtre cherche sa mise à jour par `lire_actuelle` : une version d'essai ne la cherchait jamais, faute de pouvoir lire sa propre version |
 | cette PR | Chaîne de release : `version.ps1` de la stack rust-tauri et `verifier-release.ps1` acceptent `X.Y.Z-essai.N` et le tag `vX.Y.Z-essai.N` ; `release.yml` crée la release d'une version d'essai en préversion (`--prerelease`) |
 | cette PR | `tools\tester.ps1` : tags d'essai acceptés ou refusés, `version.ps1` de la stack sur quatre versions ; décision 0014, contrat, recette, guide |
+| #109 | Recette : nouvelle section « Budget », deux cases à cocher sur la prerelease. Mémoire au repos : l'appli sur l'Accueil, sans tâche ni action pendant deux minutes, processus WebView2 compris, relevée dans le Gestionnaire des tâches. Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable, sur trois lancements, le plus lent retenu. La taille de l'exe vient toujours de `BUILDINFO.txt` |
 
 ### À reporter dans les applis
 
@@ -36,8 +38,9 @@ de contenu. Pas de changement de format de `reglages.json`.
 | `.github/workflows/release.yml` | étape « Release en brouillon » : `$options = @('--draft', '--verify-tag')`, plus `--prerelease` quand le tag finit par `-essai.N` |
 | `tools/version.ps1` | copié de `stacks/rust-tauri/tools/version.ps1` : le motif de version devient `X.Y.Z` ou `X.Y.Z-essai.N` |
 
-**Recette** : la nouvelle ligne de la section « Mise à jour » de `docs/RECETTE.md`, pour une appli qui publie des versions
-d'essai.
+**Recette** : la section « Budget » de `docs/RECETTE.md` : les deux valeurs relevées se comparent à la ligne « Budget »
+de la fiche de l'appli, et un budget dépassé se dit dans les notes de la version (`docs/CONTRAT.md`, Cap). Et la nouvelle
+ligne de la section « Mise à jour », pour une appli qui publie des versions d'essai.
 
 **Gestes à la main** : aucun pour une appli qui ne publie pas de version d'essai. Une appli qui avait porté ces fonctions
 chez elle (version d'essai, lecture de sa version, préversion) reprend les fichiers du socle commun tels quels, retire
