@@ -30,6 +30,17 @@ virtuelle.
   Accueil, « Lancer une tâche de 10 s », changer de page pendant qu'elle tourne, revenir, « Annuler » ; le Journal
   dit à quel pas elle s'est arrêtée.
 
+## Budget
+
+Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerelease. La taille de l'exe vient déjà de
+`BUILDINFO.txt`.
+
+- [ ] Mémoire au repos : l'appli lancée, sur l'Accueil, sans tâche en cours et sans y toucher pendant deux minutes ; la
+  mémoire de l'appli, processus WebView2 compris, relevée dans le Gestionnaire des tâches, est sous le budget de la
+  fiche.
+- [ ] Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable (l'Accueil affiché, un clic qui répond),
+  sur trois lancements ; le plus lent est sous le budget de la fiche.
+
 ## Mise à jour
 
 - [ ] Depuis la version courante précédente, réellement installée : la mise à jour est proposée, s'installe et
