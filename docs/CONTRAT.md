@@ -279,7 +279,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Taille** : de la plus petite fenêtre (900 × 600) au plein écran, rien ne déborde sur le côté et rien ne se casse :
   le chemin et chaque pastille de la barre de titre tiennent sur une ligne (fenêtre étroite, le détail des pastilles
   passe dans leur infobulle), le texte d'une case reste à côté d'elle, les boutons d'une même ligne restent alignés, la
-  phrase d'un bandeau se replie au lieu d'être coupée. Au-delà de 1100 px, les pages restent centrées à cette largeur.
+  phrase d'un bandeau se replie au lieu d'être coupée. Au-delà de 1100 px, les pages restent centrées à cette largeur, sauf une page de travail que
+  l'appli déclare large (un éditeur et son aperçu côte à côte), qui va jusqu'à 1760 px.
   `npm run rendu`, dans `socle/interface`, le vérifie à cinq tailles, de 900 × 600 à 2560 × 1440.
 - **Menu latéral**, à gauche, opaque : le logo de la famille (A néon, élément orange de l'appli), ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active

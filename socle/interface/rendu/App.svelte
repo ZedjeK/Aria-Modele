@@ -11,7 +11,15 @@
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
 
-  const familles: Famille[] = [{ titre: 'Travail', pages: [{ id: 'accueil', titre: 'Accueil' }] }];
+  const familles: Famille[] = [
+    {
+      titre: 'Travail',
+      pages: [
+        { id: 'accueil', titre: 'Accueil' },
+        { id: 'atelier', titre: 'Atelier', large: true },
+      ],
+    },
+  ];
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
@@ -31,6 +39,12 @@
           <Bouton genre="principal">Mesurer le disque</Bouton>
         </div>
       </Panneau>
+    {:else if page === 'atelier'}
+      <h1>Atelier</h1>
+      <div class="deux">
+        <Panneau titre="Texte"><p>Une page de travail déclarée large.</p></Panneau>
+        <Panneau titre="Aperçu"><p>Ses deux panneaux tiennent côte à côte.</p></Panneau>
+      </div>
     {/if}
   {/snippet}
 </Fenetre>
@@ -42,5 +56,11 @@
     justify-content: flex-end;
     gap: 10px;
     margin-top: 12px;
+  }
+
+  .deux {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
   }
 </style>

@@ -4,7 +4,20 @@ import type { Identite, Reglages } from './api';
 /** Une famille de pages du menu latéral : son titre, puis ses pages. */
 export interface Famille {
   titre: string;
-  pages: { id: string; titre: string }[];
+  pages: {
+    id: string;
+    titre: string;
+    /**
+     * Une page de travail qui a besoin de largeur (un éditeur et son aperçu côte à côte) : elle dépasse les 1100 px
+     * des autres pages, jusqu'à 1760 px.
+     */
+    large?: boolean;
+  }[];
+}
+
+/** La page demandée est-elle déclarée large ? Une page inconnue ne l'est pas. */
+export function pageLarge(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id && page.large === true));
 }
 
 /** Ce que reçoit chaque page de l'appli. */
