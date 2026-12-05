@@ -141,7 +141,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
 - **Mises à jour** : lire `releases/latest` du dépôt de l'appli, proposer, ne télécharger que depuis cette release
   sur `github.com` en HTTPS, vérifier la taille (plafonnée) et le SHA-256, plafonner aussi la taille décompressée,
   garder l'ancienne version, ne rien installer sans accord. Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la
-  version publiée qu'elle prépare, et jamais une autre version d'essai. Elles remplacent l'exe dans `programme\`. L'empreinte
+  version publiée qu'elle prépare, et jamais une autre version d'essai. Une appli occupée (une partie, un calcul) peut
+  refuser de se mettre à jour : le socle lui demande avant le téléchargement, puis juste avant d'installer
+  (`Appli::empecher_mise_a_jour`), et le dialogue montre sa raison. Elles remplacent l'exe dans `programme\`. L'empreinte
   prouve que le téléchargement est intact, pas d'où il vient : la provenance repose sur le compte de l'auteur, les
   releases immuables et l'attestation jointe, et le README le dit dans « Limites à connaître ».
 - **Désinstallation** : un bouton « Désinstaller » dans les Paramètres retire tout ce que l'appli a écrit hors de
@@ -244,6 +246,9 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 
 - **Il dit ce que fait l'appli.** Zone principale seulement, jamais sous le menu latéral ; panneaux opaques ; couleurs
   de la palette ; éléments tirés au hasard à chaque passage. Le fond de chaque appli est décrit dans sa fiche projet.
+- **Motif** : l'appli le donne à la fenêtre du socle (prop `motif` de `Fenetre`, type `MotifFond`) : une fonction qui
+  dessine un élément à un instant donné. Sans lui, des points traversent la zone. Les règles du fond (coupé, en pause,
+  vitesse, nombre d'éléments, tirage au hasard) restent celles du socle, les mêmes pour tous les motifs.
 - **Réglages obligatoires**, enregistrés dans `reglages.json` : `fond.actif`, `fond.vitesse` (lente, normale,
   rapide), `fond.minimum` et `fond.maximum`.
 - **En pause** quand la fenêtre est cachée, **image fixe** si Windows demande moins d'animations.

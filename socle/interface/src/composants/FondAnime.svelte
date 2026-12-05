@@ -1,31 +1,35 @@
 <!--
   Fond animé : la zone principale seulement, jamais sous le menu latéral ; les panneaux, opaques, passent dessus.
-  Les règles (coupé, en pause, durée, nombre d'éléments) sont dans lib\fond.ts ; ce composant ne fait que dessiner
-  le motif par défaut : des points qui traversent la zone. Chaque appli remplace ce motif par celui qui dit ce
-  qu'elle fait.
+  Les règles (coupé, en pause, durée, nombre d'éléments, tirages, trajet) sont dans fond.ts, les mêmes pour tous les
+  motifs. Ce composant tient la boucle d'animation et appelle le motif pour chaque élément : celui de l'appli (prop
+  `motif`), qui dit ce qu'elle fait, ou à défaut des points qui traversent la zone.
 -->
 <script lang="ts">
   import type { ReglagesFond } from '../api';
-  import { dureePassage, modeFond, tirage } from '../fond';
+  import {
+    dessinerPassage,
+    dureePassage,
+    modeFond,
+    motifParDefaut,
+    tirage,
+    tirerElement,
+    type ElementTire,
+    type MotifFond,
+  } from '../fond';
 
   interface Props {
     reglages: ReglagesFond;
+    /** Le motif de l'appli ; sans lui, le motif par défaut. */
+    motif?: MotifFond | undefined;
   }
 
-  let { reglages }: Props = $props();
+  let { reglages, motif }: Props = $props();
 
   const moinsAnimations = matchMedia('(prefers-reduced-motion: reduce)');
   let toile = $state<HTMLCanvasElement | undefined>();
   let visible = $state(!document.hidden);
   let animations = $state(!moinsAnimations.matches);
   const mode = $derived(modeFond(reglages, visible, animations));
-
-  interface Point {
-    y: number;
-    taille: number;
-    retard: number;
-    cyan: boolean;
-  }
 
   // Windows qui change de réglage, fenêtre cachée ou réduite : le fond suit, sans redémarrer l'appli.
   $effect(() => {
@@ -49,20 +53,17 @@
     }
 
     const style = getComputedStyle(canvas);
-    const cyan = style.getPropertyValue('--cyan').trim();
-    const bleu = style.getPropertyValue('--bleu').trim();
+    const couleurs = {
+      cyan: style.getPropertyValue('--cyan').trim(),
+      bleu: style.getPropertyValue('--bleu').trim(),
+    };
     const duree = dureePassage(reglages.vitesse);
     const fond = { ...reglages };
+    const dessinerElement = motif ?? motifParDefaut;
 
-    const nouveauPassage = (): Point[] =>
-      Array.from({ length: tirage(fond) }, () => ({
-        y: 0.08 + Math.random() * 0.84,
-        taille: 1.5 + Math.random() * 1.5,
-        retard: Math.random() * 0.3,
-        cyan: Math.random() < 0.7,
-      }));
+    const nouveauPassage = (): ElementTire[] => Array.from({ length: tirage(fond) }, () => tirerElement());
 
-    let points = nouveauPassage();
+    let elements = nouveauPassage();
     let debut = performance.now();
     let image = 0;
 
@@ -76,32 +77,18 @@
       }
       let t = (maintenant - debut) / duree;
       if (t >= 1) {
-        points = nouveauPassage();
+        elements = nouveauPassage();
         debut = maintenant;
         t = 0;
       }
       contexte.clearRect(0, 0, largeur, hauteur);
-      for (const p of points) {
-        const avance = (t - p.retard) / (1 - p.retard);
-        if (avance <= 0) continue;
-        const x = avance * (largeur + 120 * ratio) - 60 * ratio;
-        const y = p.y * hauteur;
-        const traine = 60 * ratio;
-        const degrade = contexte.createLinearGradient(x - traine, y, x, y);
-        degrade.addColorStop(0, 'transparent');
-        degrade.addColorStop(1, p.cyan ? cyan : bleu);
-        contexte.globalAlpha = 0.35;
-        contexte.strokeStyle = degrade;
-        contexte.lineWidth = p.taille * ratio * 0.6;
-        contexte.beginPath();
-        contexte.moveTo(x - traine, y);
-        contexte.lineTo(x, y);
-        contexte.stroke();
-        contexte.globalAlpha = 0.6;
-        contexte.fillStyle = p.cyan ? cyan : bleu;
-        contexte.beginPath();
-        contexte.arc(x, y, p.taille * ratio, 0, Math.PI * 2);
-        contexte.fill();
+      try {
+        dessinerPassage(contexte, elements, t, { largeur, hauteur, ratio }, couleurs, dessinerElement);
+      } catch (e) {
+        // Un motif qui échoue échouerait à chaque image : le fond s'arrête et le dit une fois.
+        console.error("Fond animé : le motif a échoué, le fond s'arrête.", e);
+        contexte.clearRect(0, 0, largeur, hauteur);
+        return;
       }
       image = requestAnimationFrame(dessiner);
     };

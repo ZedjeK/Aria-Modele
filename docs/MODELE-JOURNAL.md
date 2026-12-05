@@ -6,6 +6,35 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.4.0 (proposée, pas encore taguée)
+
+Deux ajouts au socle, demandés par Aria JDR : le motif du fond animé fourni par l'appli, et une mise à jour refusée
+quand l'appli est occupée. Rien ne casse : une appli passe de la v2.3.x à la v2.4.0 par la PR « Monter le socle », et
+garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| cette PR | Interface : prop facultative `motif` de `Fenetre` (et de `FondAnime`), de type `MotifFond` : une fonction qui dessine un élément à un instant donné (contexte du canvas, position, taille, avancée de 0 à 1, couleur, ratio de l'écran, zone, et `HasardElement` : ligne, retard, angle de départ, sens, trois valeurs libres). Types `MotifFond`, `ElementFond` et `HasardElement` exportés. Les règles du fond restent dans `fond.ts`, qui gagne `tirerElement`, `placer` et `dessinerPassage`, testés. Un motif qui lève une erreur arrête le fond au lieu d'échouer à chaque image |
+| cette PR | Cœur : `Appli::empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend la raison quand l'appli est occupée ; `installer_mise_a_jour` la demande avant le téléchargement et juste avant d'installer, et rend « mise à jour impossible pour l'instant : <raison> », que le dialogue affiche tel quel |
+| cette PR | Contrat (« Fond animé », « Mises à jour »), guide, recette et `socle/LISEZ-MOI.md` |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.4.0. Pas de changement de format
+de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : modifiés `docs/CONTRAT.md`,
+`docs/GUIDE.md` et `docs/RECETTE.md`.
+
+**Code de l'appli** : rien d'obligatoire. Une appli dont la fiche décrit un motif le passe à `Fenetre` (`motif`), et
+retire sa propre copie du fond animé si elle en avait une. Une appli qui ne doit pas se mettre à jour pendant un
+travail en cours appelle `Appli::empecher_mise_a_jour` dans son `main.rs`, et le dit dans sa fiche.
+
+**Recette** : la nouvelle ligne de la section « Mise à jour » de `docs/RECETTE.md`, pour une appli qui refuse la mise à
+jour quand elle est occupée.
+
 ## v2.3.0
 
 Les versions d'essai (`X.Y.Z-essai.N`), publiées en préversion : le socle lit leur version et leur propose la version

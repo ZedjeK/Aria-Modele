@@ -79,6 +79,7 @@ pub struct Appli {
     commandes: Commandes,
     preparation: Option<Preparation>,
     reprise: Option<Reprise>,
+    empechement: Option<mise_a_jour::Empechement>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
     #[cfg(feature = "raccourcis")]
@@ -103,6 +104,7 @@ impl Appli {
             commandes: Box::new(commandes),
             preparation: None,
             reprise: None,
+            empechement: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
             #[cfg(feature = "raccourcis")]
@@ -178,6 +180,20 @@ impl Appli {
         self.reprise = Some((ancien.into(), Box::new(reprendre)));
         self
     }
+
+    /// Empêche la mise à jour intégrée tant que l'appli est occupée (une partie, un calcul, un banc d'essai).
+    /// `occupee` rend `Some(raison)` quand la mise à jour doit attendre, `None` sinon ; le dialogue de mise à jour
+    /// montre « mise à jour impossible pour l'instant : » suivi de la raison, telle quelle. Elle est demandée avant
+    /// le téléchargement, puis de nouveau juste avant de remplacer l'exe. Sans elle, la mise à jour s'installe dès
+    /// que l'utilisateur la demande.
+    #[must_use]
+    pub fn empecher_mise_a_jour(
+        mut self,
+        occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.empechement = Some(Box::new(occupee));
+        self
+    }
 }
 
 /// Lance l'appli et ne rend la main qu'à sa fermeture. Une erreur de démarrage est montrée dans une boîte de
@@ -249,6 +265,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         commandes,
         preparation,
         reprise: a_reprendre,
+        empechement,
         #[cfg(feature = "fichiers")]
         types_fichiers,
         #[cfg(feature = "raccourcis")]
@@ -289,7 +306,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         })
         .manage(icone::Presence::default())
         .manage(taches::Taches::default())
-        .manage(mise_a_jour::Disponible::default());
+        .manage(mise_a_jour::Disponible::default())
+        .manage(mise_a_jour::Occupation::new(empechement));
     #[cfg(feature = "fichiers")]
     {
         constructeur = constructeur.manage(fichiers::Fichiers::new(types_fichiers, &arguments));
