@@ -116,6 +116,21 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
 - **Tâches longues** : une opération qui peut durer montre sa progression, s'annule, et ne fige jamais la fenêtre.
   Son état apparaît dans les pastilles du haut de la page, et dans l'icône de notification si l'appli en a une.
 
+### Sobriété
+
+Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne regarde (décision 0015).
+
+- **Fenêtre cachée** : ce qui ne sert qu'à l'affichage (animation, interrogation, rendu) s'arrête, dans l'interface
+  comme dans le cœur. Les tâches demandées par l'utilisateur, et le métier d'une appli qui travaille en arrière-plan,
+  continuent. L'arrêt se vérifie sur l'exe (recette, « Budget »), il ne se suppose pas.
+- **Événements plutôt que boucle** : l'appli s'abonne à la source (fichier, réseau, fenêtre) au lieu de la relire à
+  intervalle fixe. Une relecture périodique ne sert que si la source n'annonce rien, à l'intervalle le plus long qui
+  suffit. Un flux dense vers l'interface passe par un canal (`Channel` de Tauri), pas par une rafale d'événements.
+- **Écritures groupées** : une donnée qui change sans cesse ne s'écrit pas à chaque changement.
+- **Un réglage de performance** se mesure avant et après, un à la fois, sur une charge réaliste. Un gain non mesuré ne
+  se livre pas.
+- **README** : « léger » ou « rapide » ne s'écrit qu'avec la mesure à l'appui (principe 4).
+
 ### Installation et mises à jour
 
 - **Installation** (décision 0008) :

@@ -40,6 +40,9 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
   fiche.
 - [ ] Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable (l'Accueil affiché, un clic qui répond),
   sur trois lancements ; le plus lent est sous le budget de la fiche.
+- [ ] Fenêtre cachée : fond animé actif, la fenêtre réduite puis, pour une appli en arrière-plan, fermée vers la zone
+  de notification ; sans tâche en cours, le processeur utilisé par l'appli, processus WebView2 compris, retombe près de
+  zéro dans le Gestionnaire des tâches, sauf métier d'arrière-plan annoncé par la fiche.
 
 ## Mise à jour
 
