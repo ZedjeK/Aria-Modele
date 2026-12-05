@@ -1,5 +1,7 @@
 //! Sauvegardes : une copie datée de chaque fichier de l'utilisateur, faite avant de le modifier, dans
-//! `sauvegardes\` du dossier de données. Rien n'est jamais supprimé ni écrasé ici ; restaurer, c'est recopier.
+//! `sauvegardes\` du dossier de données. Rien n'est jamais écrasé ici ; restaurer, c'est recopier. Une seule suppression
+//! existe, à la demande de l'appli : [`elaguer`], qui ne garde que les copies les plus récentes d'un fichier qu'elle
+//! réécrit souvent.
 //!
 //! `sauvegardes\index.json` note d'où vient chaque copie : c'est ce qui permet de la restaurer. Une restauration
 //! commence par sauvegarder l'état actuel, puis remet l'ancien : elle ne supprime rien.
@@ -7,8 +9,10 @@
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use serde::Serialize;
 
@@ -36,6 +40,61 @@ pub fn sauvegarder(dossier: &Dossier, fichier: &Path) -> Result<PathBuf, Erreur>
     let copie = sauvegarder_a(&dossier.sauvegardes(), fichier, crate::maintenant())?;
     noter_origine(&dossier.sauvegardes(), &copie, fichier);
     Ok(copie)
+}
+
+/// Ne garde que les `garder` copies les plus récentes d'un fichier de l'utilisateur : les autres sont supprimées, avec
+/// leur ligne du registre. Pour une appli qui réécrit souvent le même fichier ; sans cet appel, rien n'est supprimé. Seules
+/// les copies que le registre rattache à ce fichier sont concernées : une copie d'origine inconnue ou d'un autre fichier
+/// reste. Renvoie le nombre de copies retirées. Une suppression qui échoue n'est pas une erreur : la copie sera reprise la
+/// fois suivante.
+pub fn elaguer(dossier: &Dossier, origine: &Path, garder: NonZeroUsize) -> usize {
+    let racine = dossier.sauvegardes();
+    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut index = lire_index(&racine);
+    let complet = fs::canonicalize(origine).unwrap_or_else(|_| origine.to_path_buf());
+    // Deux chemins canonisés, comparés sans tenir compte de la casse, comme Windows.
+    let cle = |chemin: &Path| chemin.to_string_lossy().to_lowercase();
+    let voulu = cle(&complet);
+    let mut copies: Vec<(String, SystemTime)> = index
+        .iter()
+        .filter(|(nom, chemin)| cle(chemin) == voulu && nom_de_copie(nom))
+        .filter_map(|(nom, _)| {
+            let infos = fs::metadata(racine.join(nom)).ok()?;
+            let ecrite = infos.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            infos.is_file().then(|| (nom.clone(), ecrite))
+        })
+        .collect();
+    // La plus récente d'abord : le nom commence par la date à la seconde, l'heure d'écriture départage la même seconde.
+    copies.sort_by(|(a, ecrite_a), (b, ecrite_b)| {
+        horodatage_de(b)
+            .cmp(horodatage_de(a))
+            .then(ecrite_b.cmp(ecrite_a))
+    });
+    let mut retirees = 0;
+    for (nom, _) in copies.into_iter().skip(garder.get()) {
+        if fs::remove_file(racine.join(&nom)).is_ok() {
+            index.remove(&nom);
+            retirees += 1;
+        }
+    }
+    if retirees > 0
+        && let Ok(texte) = serde_json::to_string_pretty(&index)
+    {
+        // Un registre qui ne s'écrit pas garde des lignes de copies disparues : `lister` part des fichiers, elles ne se
+        // voient pas.
+        let _ = donnees::ecrire_entier(&racine.join(INDEX), texte.as_bytes());
+    }
+    retirees
+}
+
+/// Un nom simple de `sauvegardes\`, jamais un chemin ni le registre lui-même.
+fn nom_de_copie(nom: &str) -> bool {
+    nom != INDEX && Path::new(nom).file_name().is_some_and(|n| n == nom)
+}
+
+/// La date en tête du nom d'une copie (`2026-11-21_19-05-00`).
+fn horodatage_de(nom: &str) -> &str {
+    nom.get(..19).unwrap_or(nom)
 }
 
 /// Le registre des copies ; vide s'il manque ou ne se lit pas.
@@ -239,6 +298,50 @@ mod tests {
             copie.display()
         );
         assert_eq!(fs::read(&copie).unwrap(), fs::read(&fichier).unwrap());
+    }
+
+    /// Une copie à la date donnée, notée au registre comme le fait [`sauvegarder`].
+    fn copie_au(dossier: &Dossier, fichier: &Path, jour: u8) -> PathBuf {
+        let quand = date().replace_day(jour).unwrap();
+        let copie = sauvegarder_a(&dossier.sauvegardes(), fichier, quand).unwrap();
+        noter_origine(&dossier.sauvegardes(), &copie, fichier);
+        copie
+    }
+
+    #[test]
+    fn elaguer_garde_les_plus_recentes_de_ce_fichier_seulement() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let notes = temp.path().join("notes.md");
+        let autre = temp.path().join("autre.md");
+        fs::write(&notes, "n").unwrap();
+        fs::write(&autre, "a").unwrap();
+        let copies: Vec<PathBuf> = (1..=5).map(|jour| copie_au(&dossier, &notes, jour)).collect();
+        let voisine = copie_au(&dossier, &autre, 1);
+        let inconnue = dossier.sauvegardes().join("2026-11-01_00-00-00_notes.md");
+        fs::write(&inconnue, "copie d'une ancienne version").unwrap();
+
+        assert_eq!(elaguer(&dossier, &notes, NonZeroUsize::new(2).unwrap()), 3);
+        assert!(copies[..3].iter().all(|c| !c.exists()));
+        assert!(copies[3..].iter().all(|c| c.exists()));
+        assert!(voisine.exists());
+        assert!(inconnue.exists());
+        // Le registre ne garde pas de ligne pour une copie retirée.
+        assert_eq!(lire_index(&dossier.sauvegardes()).len(), 3);
+        assert_eq!(elaguer(&dossier, &notes, NonZeroUsize::new(2).unwrap()), 0);
+    }
+
+    #[test]
+    fn elaguer_sans_registre_ne_supprime_rien() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let notes = temp.path().join("notes.md");
+        fs::write(&notes, "n").unwrap();
+        let copie = sauvegarder_a(&dossier.sauvegardes(), &notes, date()).unwrap();
+        assert_eq!(elaguer(&dossier, &notes, NonZeroUsize::MIN), 0);
+        assert!(copie.exists());
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //!
 //! Les fenêtres « Ouvrir » et « Enregistrer » et le glisser-déposer sont dans `fenetre::fichiers`.
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -49,6 +50,31 @@ pub fn reecrire(dossier: &Dossier, chemin: &Path, contenu: &[u8]) -> Result<Opti
         None => format!("{} créé", chemin.display()),
     };
     journal::consigner(dossier, GENRE, &bilan);
+    Ok(copie)
+}
+
+/// [`reecrire`], puis ne garde que les `garder` copies les plus récentes de ce fichier (voir [`sauvegardes::elaguer`]). Pour
+/// une appli qui réécrit souvent le même fichier, un éditeur par exemple ; sa fiche projet dit combien elle en garde.
+///
+/// # Errors
+/// Les mêmes que [`reecrire`]. Les anciennes copies ne sont retirées qu'après une écriture réussie.
+pub fn reecrire_en_gardant(
+    dossier: &Dossier,
+    chemin: &Path,
+    contenu: &[u8],
+    garder: NonZeroUsize,
+) -> Result<Option<PathBuf>, Erreur> {
+    let copie = reecrire(dossier, chemin, contenu)?;
+    if copie.is_some() {
+        let retirees = sauvegardes::elaguer(dossier, chemin, garder);
+        if retirees > 0 {
+            let bilan = format!(
+                "{} : {retirees} ancienne(s) copie(s) retirée(s), {garder} gardée(s)",
+                chemin.display()
+            );
+            journal::consigner(dossier, GENRE, &bilan);
+        }
+    }
     Ok(copie)
 }
 
@@ -462,6 +488,20 @@ mod tests {
                 .as_deref()
                 .is_some_and(|o| o.ends_with("notes.md"))
         );
+    }
+
+    #[test]
+    fn reecrire_en_gardant_borne_les_copies() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let fichier = temp.path().join("notes.md");
+        let deux = NonZeroUsize::new(2).unwrap();
+        for version in ["1", "2", "3", "4", "5"] {
+            reecrire_en_gardant(&dossier, &fichier, version.as_bytes(), deux).unwrap();
+        }
+        assert_eq!(std::fs::read(&fichier).unwrap(), b"5");
+        assert_eq!(sauvegardes::lister(&dossier).len(), 2);
     }
 
     #[test]
