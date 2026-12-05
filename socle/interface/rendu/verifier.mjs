@@ -1,6 +1,8 @@
 // Banc de rendu du socle : compile l'appli d'essai (rendu/), la montre dans un navigateur à cinq tailles, de la plus
-// petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, le Journal et les Paramètres, et vérifie :
+// petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, une page large (Atelier),
+// le Journal et les Paramètres, et vérifie :
 // - rien ne déborde sur le côté ;
+// - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
@@ -28,6 +30,7 @@ const TAILLES = [
 ];
 const PAGES = [
   ['accueil', null],
+  ['atelier', 'Atelier'],
   ['journal', 'Journal'],
   ['parametres', 'Paramètres'],
 ];
@@ -44,6 +47,16 @@ function mesurer() {
       problemes.push(`déborde à droite de ${Math.round(r.right - largeur)} px : ${nom(e)}`);
       break;
     }
+  }
+
+  const contenu = document.querySelector('.page');
+  if (!contenu) problemes.push('page introuvable');
+  else {
+    const l = contenu.getBoundingClientRect().width;
+    const large = contenu.classList.contains('large');
+    if (!large && l > 1101) problemes.push(`page de ${Math.round(l)} px, au-delà de 1100`);
+    if (large && largeur >= 1900 && l <= 1101) problemes.push(`page large restée à ${Math.round(l)} px sur un écran de ${largeur}`);
+    if (large && l > 1761) problemes.push(`page large de ${Math.round(l)} px, au-delà de 1760`);
   }
 
   const barre = document.querySelector('.barre');

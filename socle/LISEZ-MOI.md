@@ -150,6 +150,12 @@ lignes, si une case se sépare de son texte, si les boutons d'un raccourci se d�
 haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
 dossier `rendu/` ne fait pas partie du paquet.
 
+### Page large
+
+Les pages tiennent dans 1100 px. Une page de travail qui a besoin de largeur le dit dans sa famille,
+`{ id: 'editeur', titre: 'Éditeur', large: true }` : elle va jusqu'à 1760 px. La largeur utile reste à vérifier par
+l'appli à 900 × 600, où la page large est aussi étroite que les autres.
+
 ### Motif du fond animé
 
 Le fond animé dit ce que fait l'appli (contrat, « Fond animé ») : l'appli donne son motif à `Fenetre` par la prop
