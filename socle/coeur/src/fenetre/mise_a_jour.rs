@@ -1,6 +1,9 @@
 //! Mise à jour intégrée, côté appli : une requête vers GitHub au lancement (si le réglage le permet), la pastille
 //! bleue, le bandeau et « Voir la mise à jour » quand une version plus récente existe, puis le dialogue de la
 //! fenêtre de l'appli (`dialogues/MiseAJour.svelte`), qui télécharge, vérifie et installe seulement sur demande.
+//!
+//! Une appli occupée (une partie, un calcul) peut refuser la mise à jour : voir
+//! [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -23,6 +26,33 @@ pub struct Disponible(Mutex<Option<MiseAJour>>);
 impl Disponible {
     fn lire(&self) -> Option<MiseAJour> {
         self.0.lock().ok().and_then(|m| m.clone())
+    }
+}
+
+/// La fonction de l'appli qui dit si elle est occupée : `Some(raison)` quand une mise à jour doit attendre.
+pub(super) type Empechement<A = AppHandle> = Box<dyn Fn(&A) -> Option<String> + Send + Sync>;
+
+/// Ce que dit l'appli quand elle est occupée sans dire pourquoi.
+const OCCUPEE: &str = "l'appli est occupée";
+
+/// La fonction enregistrée par [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour), s'il y en a une.
+/// Générique pour se tester sans fenêtre ; l'appli la reçoit avec son `AppHandle`.
+pub(super) struct Occupation<A = AppHandle>(Option<Empechement<A>>);
+
+impl<A> Occupation<A> {
+    pub(super) fn new(empechement: Option<Empechement<A>>) -> Self {
+        Self(empechement)
+    }
+
+    /// `Ok` si l'appli peut se mettre à jour maintenant (ou si elle n'a rien enregistré) ; sinon le message que le
+    /// dialogue de mise à jour affiche tel quel, avec la raison donnée par l'appli.
+    fn verifier(&self, app: &A) -> Result<(), String> {
+        let Some(raison) = self.0.as_ref().and_then(|occupee| occupee(app)) else {
+            return Ok(());
+        };
+        let raison = raison.trim();
+        let raison = if raison.is_empty() { OCCUPEE } else { raison };
+        Err(format!("mise à jour impossible pour l'instant : {raison}"))
     }
 }
 
@@ -118,7 +148,9 @@ pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
 }
 
 /// Télécharge, vérifie et installe la mise à jour là où tourne l'exe, puis relance l'appli. À la moindre erreur,
-/// rien n'a changé et le message dit pourquoi.
+/// rien n'a changé et le message dit pourquoi. Une appli occupée (voir
+/// [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour)) refuse avant le téléchargement, et de
+/// nouveau juste avant l'installation.
 #[tauri::command]
 pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
     let maj = app
@@ -127,13 +159,25 @@ pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
         .ok_or_else(|| "aucune mise à jour connue".to_owned())?;
     let dossier = app.state::<Etat>().dossier.clone();
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
-    let installe = tauri::async_runtime::spawn_blocking(move || installer(&maj, &dossier, &exe))
-        .await
-        .map_err(|e| format!("mise à jour interrompue : {e}"))??;
+    let appli = app.clone();
+    let installe = tauri::async_runtime::spawn_blocking(move || {
+        let libre = || appli.state::<Occupation>().verifier(&appli);
+        installer(&maj, &dossier, &exe, &libre)
+    })
+    .await
+    .map_err(|e| format!("mise à jour interrompue : {e}"))??;
     installation::relancer(&app, &installe)
 }
 
-fn installer(maj: &MiseAJour, dossier: &Dossier, exe: &std::path::Path) -> Result<PathBuf, String> {
+/// `libre` : l'appli peut-elle se mettre à jour maintenant ? Demandé avant le téléchargement, puis juste avant de
+/// remplacer l'exe (une partie a pu commencer pendant le téléchargement).
+fn installer(
+    maj: &MiseAJour,
+    dossier: &Dossier,
+    exe: &std::path::Path,
+    libre: &dyn Fn() -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    libre()?;
     if !maj
         .paquet
         .adresse
@@ -157,6 +201,12 @@ fn installer(maj: &MiseAJour, dossier: &Dossier, exe: &std::path::Path) -> Resul
         &zip,
     )
     .map_err(|e| format!("téléchargement refusé : {e}"))?;
+    // Refusée après le téléchargement : le zip ne sert plus (le dossier de travail est vidé au lancement, de toute
+    // façon).
+    if let Err(raison) = libre() {
+        let _ = std::fs::remove_file(&zip);
+        return Err(raison);
+    }
     let versions = dossier.sauvegardes().join(crate::installation::DOSSIER_VERSIONS);
     let installe = mises_a_jour::installer_zip(&zip, dossier_exe, &versions, &travail).map_err(|e| e.0)?;
     journal::consigner(
@@ -169,4 +219,100 @@ fn installer(maj: &MiseAJour, dossier: &Dossier, exe: &std::path::Path) -> Resul
         ),
     );
     Ok(installe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    /// Une appli d'essai, sans fenêtre : occupée ou non, et combien de fois on le lui a demandé.
+    #[derive(Default)]
+    struct AppliEssai {
+        en_partie: AtomicBool,
+        demandes: AtomicUsize,
+    }
+
+    fn occupation_essai() -> Occupation<AppliEssai> {
+        Occupation::new(Some(Box::new(|app: &AppliEssai| {
+            app.demandes.fetch_add(1, Ordering::SeqCst);
+            app.en_partie
+                .load(Ordering::SeqCst)
+                .then(|| "une partie est en cours".to_owned())
+        })))
+    }
+
+    #[test]
+    fn sans_fonction_rien_ne_change() {
+        assert_eq!(
+            Occupation::<AppliEssai>::new(None).verifier(&AppliEssai::default()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn une_appli_libre_se_met_a_jour() {
+        let app = AppliEssai::default();
+        assert_eq!(occupation_essai().verifier(&app), Ok(()));
+        assert_eq!(app.demandes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn une_appli_occupee_refuse_avec_sa_raison() {
+        let app = AppliEssai::default();
+        app.en_partie.store(true, Ordering::SeqCst);
+        assert_eq!(
+            occupation_essai().verifier(&app),
+            Err("mise à jour impossible pour l'instant : une partie est en cours".to_owned())
+        );
+    }
+
+    #[test]
+    fn la_fonction_est_redemandee_a_chaque_fois() {
+        let occupation = occupation_essai();
+        let app = AppliEssai::default();
+        assert!(occupation.verifier(&app).is_ok());
+        app.en_partie.store(true, Ordering::SeqCst);
+        assert!(occupation.verifier(&app).is_err());
+        assert_eq!(app.demandes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn une_raison_vide_est_remplacee() {
+        let occupation: Occupation<()> = Occupation::new(Some(Box::new(|()| Some("  ".to_owned()))));
+        assert_eq!(
+            occupation.verifier(&()),
+            Err(format!("mise à jour impossible pour l'instant : {OCCUPEE}"))
+        );
+    }
+
+    #[test]
+    fn occupee_l_installation_s_arrete_avant_le_telechargement() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join("donnees"));
+        let exe = temp.path().join("programme").join("Aria-Essai.exe");
+        let maj = MiseAJour {
+            version: (9, 9, 9),
+            page: String::new(),
+            paquet: mises_a_jour::Paquet {
+                nom: "Aria-Essai-9.9.9.zip".to_owned(),
+                // Jamais appelée : le refus vient avant toute requête.
+                adresse: "https://exemple.invalid/Aria-Essai-9.9.9.zip".to_owned(),
+                taille: 1,
+                sha256: String::new(),
+            },
+        };
+        let demandes = AtomicUsize::new(0);
+        let occupee = || {
+            demandes.fetch_add(1, Ordering::SeqCst);
+            Err("mise à jour impossible pour l'instant : un banc tourne".to_owned())
+        };
+        assert_eq!(
+            installer(&maj, &dossier, &exe, &occupee),
+            Err("mise à jour impossible pour l'instant : un banc tourne".to_owned())
+        );
+        assert_eq!(demandes.load(Ordering::SeqCst), 1);
+        // Rien n'a été écrit : ni dossier de travail, ni sauvegarde.
+        assert!(!dossier.racine().exists());
+    }
 }
