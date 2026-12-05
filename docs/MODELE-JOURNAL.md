@@ -6,7 +6,7 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
-## v2.4.0 (proposée, pas encore taguée)
+## v2.4.0
 
 Deux ajouts au socle, demandés par Aria JDR : le motif du fond animé fourni par l'appli, et une mise à jour refusée
 quand l'appli est occupée. Rien ne casse : une appli passe de la v2.3.x à la v2.4.0 par la PR « Monter le socle », et
@@ -16,9 +16,9 @@ garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
 
 | PR | Sujet |
 | --- | --- |
-| cette PR | Interface : prop facultative `motif` de `Fenetre` (et de `FondAnime`), de type `MotifFond` : une fonction qui dessine un élément à un instant donné (contexte du canvas, position, taille, avancée de 0 à 1, couleur, ratio de l'écran, zone, et `HasardElement` : ligne, retard, angle de départ, sens, trois valeurs libres). Types `MotifFond`, `ElementFond` et `HasardElement` exportés. Les règles du fond restent dans `fond.ts`, qui gagne `tirerElement`, `placer` et `dessinerPassage`, testés. Un motif qui lève une erreur arrête le fond au lieu d'échouer à chaque image |
-| cette PR | Cœur : `Appli::empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend la raison quand l'appli est occupée ; `installer_mise_a_jour` la demande avant le téléchargement et juste avant d'installer, et rend « mise à jour impossible pour l'instant : <raison> », que le dialogue affiche tel quel |
-| cette PR | Contrat (« Fond animé », « Mises à jour »), guide, recette et `socle/LISEZ-MOI.md` |
+| #112 | Interface : prop facultative `motif` de `Fenetre` (et de `FondAnime`), de type `MotifFond` : une fonction qui dessine un élément à un instant donné (contexte du canvas, position, taille, avancée de 0 à 1, couleur, ratio de l'écran, zone, et `HasardElement` : ligne, retard, angle de départ, sens, trois valeurs libres). Types `MotifFond`, `ElementFond` et `HasardElement` exportés. Les règles du fond restent dans `fond.ts`, qui gagne `tirerElement`, `placer` et `dessinerPassage`, testés. Un motif qui lève une erreur arrête le fond au lieu d'échouer à chaque image |
+| #112 | Cœur : `Appli::empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend la raison quand l'appli est occupée ; `installer_mise_a_jour` la demande avant le téléchargement et juste avant d'installer, et rend « mise à jour impossible pour l'instant : <raison> », que le dialogue affiche tel quel |
+| #112 | Contrat (« Fond animé », « Mises à jour »), guide, recette et `socle/LISEZ-MOI.md` |
 
 ### À reporter dans les applis
 
