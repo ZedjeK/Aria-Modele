@@ -48,6 +48,8 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
 - [ ] Réglages, journal et secrets sont retrouvés après la mise à jour.
 - [ ] Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la version publiée `X.Y.Z`, et aucune version publiée ne
   se voit proposer une version d'essai.
+- [ ] Pour une appli qui refuse la mise à jour quand elle est occupée (`Appli::empecher_mise_a_jour`) : pendant ce qui
+  l'occupe, « Installer la mise à jour » montre sa raison et rien ne change ; une fois fini, la mise à jour s'installe.
 - [ ] Pour la première version sur le socle : les données de l'ancienne version sont reprises, l'ancien dossier
   n'a pas changé, et ce qui n'a pas pu être repris est dit.
 

@@ -110,6 +110,25 @@ aria-coeur = { …, features = ["fenetre", "echanges"] }
 - **Protocole** : `POST /v1/<échange>`, `Host: 127.0.0.1:<port>`, `Authorization: Bearer <jeton>`,
   `X-Aria-Appli: <Nom>`, corps JSON d'un mégaoctet au plus ; réponse `{"ok": …}` ou `{"erreur": "…"}`.
 
+### Mise à jour refusée quand l'appli est occupée
+
+Toujours là, avec la fonction `fenetre`. Une appli qui ne doit pas se mettre à jour pendant une partie, un calcul ou un
+banc d'essai le dit au socle :
+
+```rust
+Appli::new(…).empecher_mise_a_jour(|app| {
+    let partie = app.state::<Partie>();
+    partie.en_cours().then(|| "une partie est en cours : termine-la ou sauvegarde-la d'abord".to_owned())
+})
+```
+
+- `empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend
+  `Some(raison)` quand la mise à jour doit attendre, `None` sinon.
+- `installer_mise_a_jour` la demande avant le téléchargement, puis de nouveau juste avant de remplacer l'exe (le zip
+  téléchargé est alors effacé). Le dialogue de mise à jour montre « mise à jour impossible pour l'instant :
+  <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
+- Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
+
 ### Les commandes du socle
 
 `src/fenetre/liste.rs` les liste. `build.rs` les publie à l'appli (`DEP_ARIA_COEUR_COMMANDES`), qui les autorise avec
@@ -130,6 +149,49 @@ Journal et les Paramètres. Il échoue si quelque chose déborde sur le côté, 
 lignes, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si un point de la bande du
 haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
 dossier `rendu/` ne fait pas partie du paquet.
+
+### Motif du fond animé
+
+Le fond animé dit ce que fait l'appli (contrat, « Fond animé ») : l'appli donne son motif à `Fenetre` par la prop
+facultative `motif`, de type `MotifFond`. C'est une fonction qui dessine **un élément à un instant donné** ; elle ne
+garde rien d'un appel à l'autre. Sans elle, des points traversent la zone, comme avant.
+
+```svelte
+<script lang="ts">
+  import { Fenetre, type MotifFond } from 'aria-interface';
+
+  // Un dé qui roule à travers la zone.
+  const motif: MotifFond = ({ contexte, x, y, taille, avance, couleur, ratio, hasard }) => {
+    const cote = taille * 4;
+    contexte.translate(x, y);
+    contexte.rotate(hasard.angle + hasard.sens * avance * Math.PI * 4);
+    contexte.globalAlpha = 0.5;
+    contexte.strokeStyle = couleur;
+    contexte.lineWidth = ratio;
+    contexte.strokeRect(-cote / 2, -cote / 2, cote, cote);
+  };
+</script>
+
+<Fenetre {logo} {familles} {pastilles} {motif}>…</Fenetre>
+```
+
+Ce que reçoit le motif (`ElementFond`) :
+
+| Champ | Ce que c'est |
+| --- | --- |
+| `contexte` | le contexte 2D du canvas, sauvé avant l'appel et restauré après |
+| `x`, `y` | la position de l'élément, en pixels du canvas, sur sa traversée de gauche à droite |
+| `taille` | la taille de l'élément, en pixels du canvas (de 1,5 à 3 pixels CSS, multipliés par `ratio`) |
+| `avance` | son avancée dans le passage, de 0 (il part) à 1 (il sort) |
+| `couleur` | cyan ou bleu de la palette (cyan sept fois sur dix) |
+| `ratio` | pixels du canvas par pixel CSS (`devicePixelRatio`) |
+| `largeur`, `hauteur` | la taille de la zone, en pixels du canvas, pour un motif qui trace son propre chemin |
+| `hasard` | ce qui est tiré pour l'élément à chaque passage (`HasardElement`) : `ligne`, `retard`, `angle` (angle de départ, de 0 à 2π), `sens` (1 ou -1), et trois `valeurs` libres de 0 à 1 |
+
+Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs : coupé si `fond.actif` est faux ou si
+Windows demande moins d'animations, en pause fenêtre cachée, durée d'un passage selon `fond.vitesse`, nombre
+d'éléments entre `fond.minimum` et `fond.maximum`. Un motif qui lève une erreur arrête le fond, qui le dit une fois dans
+la console.
 
 ## Changer le socle
 
