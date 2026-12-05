@@ -2,7 +2,8 @@
   La fenêtre principale d'une appli Aria : menu latéral à gauche (marque, familles de pages, Quitter, version), et à
   droite la zone des pages sur son décor (nuit profonde, grille fine, halos, fond animé) : barre de titre avec le
   chemin et l'état en direct, bandeau de mise à jour, la page, puis la ligne d'état. L'appli donne son logo, ses
-  familles de pages, ses pastilles et le contenu de ses pages ; le Journal et les Paramètres viennent du socle.
+  familles de pages, ses pastilles, le contenu de ses pages et le motif de son fond animé ; le Journal et les
+  Paramètres viennent du socle.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
@@ -19,6 +20,7 @@
     type Reglages,
   } from './api';
   import type { Famille, Outils } from './fenetre';
+  import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
   import Bandeau from './composants/Bandeau.svelte';
   import BarreTitre from './composants/BarreTitre.svelte';
@@ -42,9 +44,14 @@
     pastilles?: Pastille[];
     /** La page de l'appli à montrer, d'après son identifiant. */
     contenu: Snippet<[string, Outils]>;
+    /**
+     * Le motif du fond animé, qui dit ce que fait l'appli : il dessine un élément à un instant donné (voir
+     * `MotifFond`). Sans lui, des points traversent la zone. Les règles du fond restent celles du socle.
+     */
+    motif?: MotifFond;
   }
 
-  let { logo, familles, pastilles = [], contenu }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif }: Props = $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -163,7 +170,7 @@
     <!-- Décor : nuit profonde, grille fine, halo bleu au centre, halo orange en bas à droite. -->
     <div class="decor" aria-hidden="true"></div>
     {#if reglages}
-      <FondAnime reglages={reglages.fond} />
+      <FondAnime reglages={reglages.fond} {motif} />
     {/if}
 
     <BarreTitre>

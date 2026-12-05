@@ -9,6 +9,7 @@ export { NON_MESURE, octetsLisibles, segmentsRemplis, texteJauge } from './jauge
 export { dateLisible } from './journal';
 export { combinaisonDe, nomDeTouche } from './raccourcis';
 export { couleurTon, type Pastille } from './menu';
+export type { ElementFond, HasardElement, MotifFond } from './fond';
 
 export { default as Fenetre } from './Fenetre.svelte';
 export { default as ASavoir } from './composants/ASavoir.svelte';
