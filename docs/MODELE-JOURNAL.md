@@ -20,7 +20,7 @@ garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
 | #112 | Cœur : `Appli::empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend la raison quand l'appli est occupée ; `installer_mise_a_jour` la demande avant le téléchargement et juste avant d'installer, et rend « mise à jour impossible pour l'instant : <raison> », que le dialogue affiche tel quel |
 | #112 | Contrat (« Fond animé », « Mises à jour »), guide, recette et `socle/LISEZ-MOI.md` |
 | #118 | Interface : une page peut se déclarer `large` dans sa famille et va jusqu'à 1760 px (`pageLarge`, testé ; le banc de rendu mesure la largeur des pages). Contrat, « Taille ». Demandé par Aria MD |
-| à numéroter | Cœur : `fichiers::reecrire_en_gardant` et `sauvegardes::elaguer`, pour une appli qui ne garde que les copies les plus récentes d'un fichier qu'elle réécrit souvent. Sans ces appels, rien n'est supprimé. Contrat, « Fichiers et dossiers ». Demandé par Aria MD |
+| #119 | Cœur : `fichiers::reecrire_en_gardant` et `sauvegardes::elaguer`, pour une appli qui ne garde que les copies les plus récentes d'un fichier qu'elle réécrit souvent. Sans ces appels, rien n'est supprimé. Contrat, « Fichiers et dossiers ». Demandé par Aria MD |
 
 ### À reporter dans les applis
 
