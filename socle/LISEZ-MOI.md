@@ -145,6 +145,17 @@ Le thème, les polices, les composants (`Bouton`, `Panneau`, `SousOnglets`, `Car
 Journal (avec les sauvegardes à restaurer), les Paramètres, la proposition d'installation et le menu de l'icône.
 L'appli monte sa vue par `demarrer(App)`.
 
+### Ce que reçoit une page
+
+Le snippet `contenu(page, outils)` de `Fenetre` donne à chaque page de l'appli ses `Outils` : `identite`,
+`reglages`, `signaler(texte, erreur?)` pour la ligne d'état, et `ouvrir(page)`, qui ouvre une autre page du menu
+comme un clic dans le menu latéral (une carte de l'accueil qui mène à sa page, un lien vers « parametres »). `ouvrir`
+rend `false` sans rien changer si la page n'est pas dans le menu.
+
+```svelte
+<Bouton onclick={() => outils.ouvrir('https')}>Régler le HTTPS</Bouton>
+```
+
 Le banc de rendu, `npm run rendu` dans `socle/interface`, monte la fenêtre avec des données factices dans Edge (Chrome
 hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 × 600 à 2560 × 1440, sur l'Accueil, le
 Journal et les Paramètres. Il échoue si quelque chose déborde sur le côté, si le chemin ou une pastille passe sur deux

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageLarge, type Famille } from './fenetre';
+import { pageExiste, pageLarge, type Famille } from './fenetre';
 
 const familles: Famille[] = [
   { titre: 'Travail', pages: [{ id: 'editeur', titre: 'Éditeur', large: true }, { id: 'accueil', titre: 'Accueil' }] },
@@ -16,5 +16,14 @@ describe('pageLarge', () => {
   it('est fausse pour une page inconnue ou sans familles', () => {
     expect(pageLarge(familles, 'absente')).toBe(false);
     expect(pageLarge([], 'editeur')).toBe(false);
+  });
+});
+
+describe('pageExiste', () => {
+  it('dit si une page est dans le menu, quelle que soit sa famille', () => {
+    expect(pageExiste(familles, 'accueil')).toBe(true);
+    expect(pageExiste(familles, 'journal')).toBe(true);
+    expect(pageExiste(familles, 'absente')).toBe(false);
+    expect(pageExiste([], 'accueil')).toBe(false);
   });
 });

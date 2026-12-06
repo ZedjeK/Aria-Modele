@@ -19,7 +19,7 @@
     type InfosMiseAJour,
     type Reglages,
   } from './api';
-  import { pageLarge, type Famille, type Outils } from './fenetre';
+  import { pageExiste, pageLarge, type Famille, type Outils } from './fenetre';
   import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
   import Bandeau from './composants/Bandeau.svelte';
@@ -104,6 +104,13 @@
     erreur = estErreur;
   }
 
+  /** Ouvre une page du menu, comme un clic dans le menu latéral ; rien si elle n'existe pas. */
+  function ouvrir(id: string): boolean {
+    if (!pageExiste(toutes, id)) return false;
+    page = id;
+    return true;
+  }
+
   const outils: Outils = {
     get identite() {
       return identite;
@@ -112,6 +119,7 @@
       return reglages;
     },
     signaler,
+    ouvrir,
   };
 
   onMount(() => {
