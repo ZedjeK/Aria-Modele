@@ -23,6 +23,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | Fonction | Ce qu'elle apporte | État |
 | --- | --- | --- |
 | `fenetre` | la fenêtre Tauri, le lancement, les commandes du socle, l'icône, les tâches longues ; toute appli l'active | disponible |
+| `http` | le client HTTPS partagé (`aria_coeur::http`) : TLS, certificats et proxy de Windows ; activé par `fenetre` et `telechargement` | disponible |
 | `telechargement` | téléchargement vérifié : HTTPS, taille et SHA-256 contrôlés, reprise d'un téléchargement coupé | disponible |
 | `moteur` | moteurs locaux partagés : versions côte à côte, plage acceptée, essai après mise à jour, registre d'usage, effacement sur demande | disponible |
 | `carte-graphique` | mémoire vidéo occupée, déclarée dans le dossier commun | disponible |
@@ -38,6 +39,30 @@ l'identité de l'appli.
 Les modules passent par l'API de Windows, sans greffon Tauri (décision 0011) : une appli n'ajoute que la fonction
 dans `appli/Cargo.toml`. Les commandes et la capacité d'un module ne sont publiées que si sa fonction est activée
 (`MODULES` dans `src/fenetre/liste.rs`).
+
+### Client HTTPS
+
+Toujours là, avec la fonction `fenetre`. Toute requête de l'appli vers Internet part du client du socle :
+
+```rust
+use std::time::Duration;
+use aria_coeur::http;
+
+let reponse = http::client(Duration::from_secs(30)).get("https://api.exemple.fr/etat").call();
+// Réglages en plus (en-têtes, délai de connexion seul…) : partir de la configuration du socle.
+let agent: http::ureq::Agent = http::configuration().timeout_connect(Some(Duration::from_secs(10))).build().into();
+```
+
+- HTTPS seulement, TLS de Windows (SChannel) avec ses certificats, proxy de Windows, `User-Agent` « Aria-Nom/version ».
+- Un service de la boucle locale en HTTP (un moteur local sur `127.0.0.1`) : `http::configuration().https_only(false)`,
+  pour lui seul ; tout le reste de la configuration est gardé.
+- `http::ureq` donne les types de `ureq` (erreurs, réponses) à la version du socle : l'appli n'ajoute pas sa propre
+  dépendance à `ureq`.
+- **Pourquoi c'est obligatoire** : `ureq` est compilé avec le TLS de Windows seul, mais son TLS par défaut est
+  `rustls`. Un client construit sans le choisir panique à sa première requête HTTPS, et l'appli se ferme. La règle
+  `disallowed-methods` de `clippy.toml` refuse de construire un client `ureq` ailleurs que dans le socle.
+- Les tests de l'appli passent souvent par un faux client : ils ne jouent pas le TLS. Chaque connexion sortante est
+  essayée en vrai avant la release (recette).
 
 ### Fichiers et dossiers
 

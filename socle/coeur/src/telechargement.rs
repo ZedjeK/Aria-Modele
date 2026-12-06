@@ -9,9 +9,8 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-use crate::identite;
+use crate::http;
 
 /// Ce qu'on attend d'un téléchargement : d'où, combien d'octets, et quelle empreinte.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,18 +65,10 @@ fn hexa(octets: &[u8]) -> String {
     octets.iter().map(|o| format!("{o:02x}")).collect()
 }
 
-/// Le client HTTPS : HTTPS seulement, certificats et proxy de Windows.
+/// Le client HTTPS du socle ; la connexion seule est bornée, un gros fichier pouvant prendre longtemps.
 fn client() -> Agent {
-    Agent::config_builder()
-        .https_only(true)
+    http::configuration()
         .timeout_connect(Some(Duration::from_secs(30)))
-        .user_agent(format!("{}/{}", identite::nom_exe(), identite::version()))
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
         .build()
         .into()
 }

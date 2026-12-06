@@ -15,7 +15,6 @@ use crate::{Dossier, Reglages, identite, journal};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use super::{Etat, FENETRE, icone, installation};
 
@@ -56,20 +55,9 @@ impl<A> Occupation<A> {
     }
 }
 
-/// Le client HTTPS : HTTPS seulement, certificats et proxy de Windows, délais bornés.
+/// Le client HTTPS du socle (`crate::http`), délais bornés.
 fn client(delai: Duration) -> Agent {
-    Agent::config_builder()
-        .https_only(true)
-        .timeout_global(Some(delai))
-        .user_agent(format!("{}/{}", identite::nom_exe(), identite::version()))
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .build()
-        .into()
+    crate::http::client(delai)
 }
 
 /// Au lancement : vide le dossier de travail, puis, si le réglage le permet, cherche une mise à jour sans bloquer

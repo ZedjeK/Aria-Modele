@@ -20,6 +20,8 @@ pub mod echanges;
 pub mod fenetre;
 #[cfg(feature = "fichiers")]
 pub mod fichiers;
+#[cfg(feature = "http")]
+pub mod http;
 pub mod identite;
 pub mod installation;
 pub mod journal;
