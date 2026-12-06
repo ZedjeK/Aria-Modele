@@ -42,6 +42,10 @@ aussi s'ils chiffrent avec la vraie DPAPI.
 
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
+L'entrée de `Run` porte le nom de l'exe, et Windows ne distingue pas les majuscules : l'ancienne version d'une
+refonte a pu laisser la sienne sous le même nom (`aria-vault` pour `Aria-Vault`), vers son propre exe. La case n'est
+cochée que si l'entrée lance l'exe en cours (`demarrage::lance`), et l'exe installé la reprend à son lancement
+(`demarrage::windows::suivre`) : le choix de l'utilisateur est gardé, une désactivation faite dans Windows aussi.
 
 Les modules passent par l'API de Windows, sans greffon Tauri (décision 0011) : une appli n'ajoute que la fonction
 dans `appli/Cargo.toml`. Les commandes et la capacité d'un module ne sont publiées que si sa fonction est activée
