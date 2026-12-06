@@ -30,6 +30,18 @@ virtuelle.
   Accueil, « Lancer une tâche de 10 s », changer de page pendant qu'elle tourne, revenir, « Annuler » ; le Journal
   dit à quel pas elle s'est arrêtée.
 
+## Connexions sortantes
+
+Les tests de l'appli passent souvent par un faux client : ils ne jouent ni le TLS, ni le proxy, ni les réponses réelles
+du service. Une connexion jamais essayée en vrai peut fermer l'appli à son premier usage (Aria Vault 0.9.0, demande
+de certificat).
+
+- [ ] Chaque connexion sortante de la fiche projet est essayée en vrai, depuis l'exe de la prerelease, sur le service
+  réel ou son environnement de test : une requête qui aboutit.
+- [ ] Pour chacune, une erreur provoquée (jeton faux, réseau coupé) se dit dans la ligne d'état et au journal, sans
+  fermer l'appli et sans afficher de secret.
+- [ ] À la fin de la recette, le Journal n'a aucune ligne « plantage ».
+
 ## Budget
 
 Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerelease. La taille de l'exe vient déjà de
