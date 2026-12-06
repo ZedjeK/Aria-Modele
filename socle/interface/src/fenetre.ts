@@ -20,6 +20,11 @@ export function pageLarge(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id && page.large === true));
 }
 
+/** La page existe-t-elle dans le menu ? */
+export function pageExiste(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id));
+}
+
 /** Ce que reçoit chaque page de l'appli. */
 export interface Outils {
   /** L'identité de l'appli ; null tant qu'elle n'est pas lue. */
@@ -28,4 +33,10 @@ export interface Outils {
   readonly reglages: Reglages | null;
   /** Écrit dans la ligne d'état, en rouge pour une erreur. */
   signaler: (texte: string, erreur?: boolean) => void;
+  /**
+   * Ouvre une autre page du menu, d'après son identifiant (une carte de l'accueil qui mène à sa page, par exemple),
+   * comme un clic dans le menu latéral : celles de l'appli, « journal » et « parametres ». Rend faux sans rien changer
+   * si la page n'existe pas.
+   */
+  ouvrir: (page: string) => boolean;
 }
