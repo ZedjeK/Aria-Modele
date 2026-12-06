@@ -102,7 +102,8 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   réinstallation de Windows : l'appli le redemande alors, sans planter.
 - **Reprise des données** : la première version d'une appli sur le socle reprend les données de son ancienne version
   (autre dossier, autre format). Elle copie avant de reprendre, ne modifie jamais l'ancien dossier, et dit ce qu'elle
-  n'a pas pu reprendre.
+  n'a pas pu reprendre. Une appli qui garde son dossier `.Aria-<Nom>` reprend sur place : la copie laisse de côté
+  `sauvegardes\`, `cache\` et `programme\`.
 - **Diagnostic** : la page « Journal » a un bouton « Exporter le diagnostic » qui copie dans le presse-papiers la
   version, le build, les versions de Windows et de WebView2, les réglages et les 50 dernières lignes du journal. Aucun
   secret, aucun envoi réseau ; le chemin du profil y devient `%USERPROFILE%`. Le formulaire de bug du dépôt demande ce

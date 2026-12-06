@@ -39,16 +39,19 @@ pub enum Place {
     Ailleurs,
 }
 
+/// Un chemin sous une forme qui se compare : canonisé s'il existe, sans séparateur final, en minuscules (Windows
+/// ignore la casse).
+pub(crate) fn chemin_comparable(p: &Path) -> String {
+    let complet = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    complet
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase()
+}
+
 /// Les deux dossiers sont-ils le même ? Sans tenir compte de la casse, comme Windows.
-fn meme_dossier(a: &Path, b: &Path) -> bool {
-    let normal = |p: &Path| {
-        let complet = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        complet
-            .to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_lowercase()
-    };
-    normal(a) == normal(b)
+pub(crate) fn meme_dossier(a: &Path, b: &Path) -> bool {
+    chemin_comparable(a) == chemin_comparable(b)
 }
 
 /// Où tourne cet exe, par rapport à `programme\`.

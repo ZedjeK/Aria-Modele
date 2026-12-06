@@ -6,6 +6,16 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.5.0
+
+Pas encore publiée. Ce que la refonte d'Aria Vault a appris au socle.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #123 | Cœur : `reprise::une_fois` reprend sur place, quand l'ancien dossier est le dossier de données lui-même. La copie laisse de côté `sauvegardes\`, `cache\` et `programme\`, et ne recopie jamais le dossier où elle s'écrit : avant, elle se recopiait sans fin. Contrat, « Reprise des données » |
+
 ## v2.4.0
 
 Le motif du fond animé fourni par l'appli et une mise à jour refusée quand l'appli est occupée (demandés par Aria
