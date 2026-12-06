@@ -67,6 +67,13 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
   l'occupe, « Installer la mise à jour » montre sa raison et rien ne change ; une fois fini, la mise à jour s'installe.
 - [ ] Pour la première version sur le socle : les données de l'ancienne version sont reprises, l'ancien dossier
   n'a pas changé, et ce qui n'a pas pu être repris est dit.
+- [ ] Pour la première version sur le socle, avant de la rendre courante : la mise à jour de l'ancienne version
+  l'accepte. Son code, lu au tag de la dernière version publiée, dit ce qu'elle attend de la release : le nom du zip,
+  la ligne d'empreinte de l'exe dans les notes, la taille maximale. L'issue de recette note le lien vers ce code et
+  ce qu'il attend. Sinon, les installations de l'ancienne version ne verront jamais la nouvelle, sans un mot.
+- [ ] Pour la première version sur le socle, après son premier lancement installé : aucune entrée de `Run` ne lance
+  encore l'ancien exe (son nom peut différer de celui de l'appli), et aucun processus de l'ancienne version ne tourne
+  après une ouverture de session.
 
 ## Restauration et désinstallation
 
