@@ -8,9 +8,10 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 
 ## v2.4.0
 
-Deux ajouts au socle, demandés par Aria JDR : le motif du fond animé fourni par l'appli, et une mise à jour refusée
-quand l'appli est occupée. Rien ne casse : une appli passe de la v2.3.x à la v2.4.0 par la PR « Monter le socle », et
-garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
+Le motif du fond animé fourni par l'appli et une mise à jour refusée quand l'appli est occupée (demandés par Aria
+JDR), une page large et la limite des copies d'un fichier souvent réécrit (demandés par Aria MD), et la règle de
+sobriété du contrat. Rien ne casse : une appli passe de la v2.3.x à la v2.4.0 par la PR « Monter le socle », et garde
+son comportement tant qu'elle n'utilise pas ces nouveautés.
 
 ### Ce qui change
 
@@ -19,6 +20,9 @@ garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
 | #112 | Interface : prop facultative `motif` de `Fenetre` (et de `FondAnime`), de type `MotifFond` : une fonction qui dessine un élément à un instant donné (contexte du canvas, position, taille, avancée de 0 à 1, couleur, ratio de l'écran, zone, et `HasardElement` : ligne, retard, angle de départ, sens, trois valeurs libres). Types `MotifFond`, `ElementFond` et `HasardElement` exportés. Les règles du fond restent dans `fond.ts`, qui gagne `tirerElement`, `placer` et `dessinerPassage`, testés. Un motif qui lève une erreur arrête le fond au lieu d'échouer à chaque image |
 | #112 | Cœur : `Appli::empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend la raison quand l'appli est occupée ; `installer_mise_a_jour` la demande avant le téléchargement et juste avant d'installer, et rend « mise à jour impossible pour l'instant : <raison> », que le dialogue affiche tel quel |
 | #112 | Contrat (« Fond animé », « Mises à jour »), guide, recette et `socle/LISEZ-MOI.md` |
+| #114 | Contrat : section « Sobriété » (rien ne travaille pour l'affichage fenêtre cachée, événements plutôt que boucle, écritures groupées, réglage de performance mesuré) ; décision 0015 ; recette, case « Fenêtre cachée » dans « Budget » |
+| #115, #116 | Dépendances npm mineures du socle et du squelette |
+| #117 | CI : codeql-action 4.39.5 et install-action 2.90.11, aussi dans `_socle/outils.txt` de la stack |
 | #118 | Interface : une page peut se déclarer `large` dans sa famille et va jusqu'à 1760 px (`pageLarge`, testé ; le banc de rendu mesure la largeur des pages). Contrat, « Taille ». Demandé par Aria MD |
 | #119 | Cœur : `fichiers::reecrire_en_gardant` et `sauvegardes::elaguer`, pour une appli qui ne garde que les copies les plus récentes d'un fichier qu'elle réécrit souvent. Sans ces appels, rien n'est supprimé. Contrat, « Fichiers et dossiers ». Demandé par Aria MD |
 
@@ -27,10 +31,16 @@ garde son comportement tant qu'elle ne donne ni motif ni fonction d'occupation.
 **Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.4.0. Pas de changement de format
 de `reglages.json`.
 
-**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : modifiés `docs/CONTRAT.md`,
-`docs/GUIDE.md` et `docs/RECETTE.md`.
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : nouveau
+`docs/decisions/0015-sobriete.md` ; modifiés `docs/CONTRAT.md`, `docs/GUIDE.md`, `docs/RECETTE.md`,
+`docs/decisions/LISEZ-MOI.md` et `tools/socle.txt`.
 
-**Code de l'appli** : rien d'obligatoire. Une appli dont la fiche décrit un motif le passe à `Fenetre` (`motif`), et
+**Fichiers à marqueurs, à reporter à la main** (Dependabot le propose aussi) : `taiki-e/install-action` en v2.90.11
+dans `.github/workflows/tests.yml` et `release.yml`.
+
+**Code de l'appli** : rien d'obligatoire. Une appli avec une page de travail large la déclare `large` dans sa famille ;
+une appli qui réécrit souvent un même fichier peut passer de `fichiers::reecrire` à `reecrire_en_gardant`, et sa fiche
+dit alors combien de copies elle garde. Une appli vérifie aussi qu'elle respecte « Sobriété ». Une appli dont la fiche décrit un motif le passe à `Fenetre` (`motif`), et
 retire sa propre copie du fond animé si elle en avait une. Une appli qui ne doit pas se mettre à jour pendant un
 travail en cours appelle `Appli::empecher_mise_a_jour` dans son `main.rs`, et le dit dans sa fiche.
 
