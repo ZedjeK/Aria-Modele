@@ -107,6 +107,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   version, le build, les versions de Windows et de WebView2, les réglages et les 50 dernières lignes du journal. Aucun
   secret, aucun envoi réseau ; le chemin du profil y devient `%USERPROFILE%`. Le formulaire de bug du dépôt demande ce
   texte.
+- **Plantage** : une erreur interne (une panique) est notée au journal, avec son message et l'endroit du code, puis
+  une boîte de Windows la dit avant que l'appli s'arrête : jamais une fermeture sans un mot. Un message de panique ne
+  contient pas de secret, comme toute ligne du journal.
 
 ### Lancement et présence
 

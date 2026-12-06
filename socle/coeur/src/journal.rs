@@ -44,6 +44,25 @@ pub fn consigner(dossier: &Dossier, genre: &str, bilan: &str) {
 /// [`consigner`], à une date donnée (tests).
 pub fn consigner_a(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
+    ajouter(dossier, genre, bilan, quand);
+}
+
+/// [`consigner`], sans attendre : rien si le journal est déjà en cours d'écriture. Pour le crochet de panique
+/// (`plantage`), qui peut partir au milieu d'une écriture du journal, sur le même fil : attendre le verrou le
+/// bloquerait pour toujours. Rend `true` si l'opération est écrite (ou du moins tentée).
+pub(crate) fn consigner_si_libre(dossier: &Dossier, genre: &str, bilan: &str) -> bool {
+    let _verrou = match VERROU.try_lock() {
+        Ok(verrou) => verrou,
+        // Un fil a paniqué en écrivant : le journal reste lisible, on écrit quand même.
+        Err(std::sync::TryLockError::Poisoned(empoisonne)) => empoisonne.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    ajouter(dossier, genre, bilan, crate::maintenant());
+    true
+}
+
+/// Ajoute une opération au journal ; le verrou est déjà pris.
+fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     let mut operations = lire(dossier);
     operations.push(Operation {
         // La forme ne demande que des champs qu'une date a toujours : le formatage ne peut pas échouer.
@@ -69,8 +88,34 @@ pub fn lire(dossier: &Dossier) -> Vec<Operation> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn un_journal_en_cours_d_ecriture_n_est_pas_attendu_par_le_crochet_de_panique() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
+        // Avec le verrou déjà pris (une écriture en cours), rien n'attend et rien n'est écrit.
+        assert!(!consigner_si_libre(&dossier, "plantage", "pris"));
+        drop(verrou);
+        assert!(lire(&dossier).is_empty());
+        // Les autres tests du journal tournent en même temps et prennent le même verrou : quelques essais.
+        assert!(ecrire_des_que_libre(&dossier, "libre"));
+        assert_eq!(lire(&dossier).len(), 1);
+    }
+
+    /// [`consigner_si_libre`] répété tant que le verrou est pris par un autre test, dix secondes au plus : le test
+    /// des 500 lignes le reprend sans cesse pendant quelques secondes.
+    pub(crate) fn ecrire_des_que_libre(dossier: &Dossier, bilan: &str) -> bool {
+        (0..1000).any(|_| {
+            consigner_si_libre(dossier, "plantage", bilan) || {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                false
+            }
+        })
+    }
 
     #[test]
     fn consigner_ajoute_a_la_fin() {

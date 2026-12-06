@@ -28,6 +28,7 @@ pub mod mises_a_jour;
 pub mod moteurs;
 #[cfg(feature = "notifications")]
 pub mod notifications;
+pub mod plantage;
 pub mod presence;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;

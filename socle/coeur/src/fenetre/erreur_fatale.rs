@@ -24,6 +24,36 @@ pub fn afficher(message: &str) {
     eprintln!("{} n'a pas pu démarrer : {message}", identite::nom());
 }
 
+/// Dit que l'appli s'arrête sur une erreur interne (une panique), avec la ligne notée au journal.
+#[cfg(windows)]
+pub fn plantage(ligne: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+
+    let titre = HSTRING::from(identite::nom());
+    let texte = HSTRING::from(texte_plantage(ligne));
+    // SAFETY : les deux textes sont des HSTRING valides jusqu'à la fin de l'appel ; aucune fenêtre parente.
+    #[allow(unsafe_code)]
+    unsafe {
+        MessageBoxW(None, &texte, &titre, MB_OK | MB_ICONERROR);
+    }
+}
+
+/// Hors de Windows (tests, outils) : sur la sortie d'erreur.
+#[cfg(not(windows))]
+pub fn plantage(ligne: &str) {
+    eprintln!("{}", texte_plantage(ligne));
+}
+
+/// Le texte de la boîte d'un plantage.
+fn texte_plantage(ligne: &str) -> String {
+    format!(
+        "{} s'est arrêtée sur une erreur interne.\n\n{ligne}\n\nLa page « Journal » la garde : relance l'appli, puis \
+         « Exporter le diagnostic » pour la signaler.",
+        identite::nom()
+    )
+}
+
 /// Prévient d'un problème qui n'empêche pas de continuer (un raccourci non créé, par exemple).
 #[cfg(windows)]
 pub fn avertir(message: &str) {
