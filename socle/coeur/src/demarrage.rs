@@ -3,11 +3,15 @@
 //! relu dans le registre, jamais retenu : l'utilisateur peut le changer ailleurs, notamment dans la page
 //! « Applications de démarrage » de Windows (`StartupApproved`).
 //!
+//! L'entrée compte seulement si elle lance l'exe en cours : le nom de la valeur ne distingue pas les majuscules, et
+//! une copie lancée avant l'installation, ou l'ancienne version d'une refonte (`aria-vault` pour `Aria-Vault`), a pu
+//! l'écrire avec un autre chemin. L'exe installé la reprend à son lancement ([`windows::suivre`]).
+//!
 //! Les règles se testent partout ; l'accès au registre ([`windows`]) seulement sous Windows.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::identite;
+use crate::{identite, installation};
 
 /// Argument du lancement à l'ouverture de session : l'icône seule, la fenêtre reste rangée.
 pub const ARGUMENT_SILENCIEUX: &str = "--silencieux";
@@ -40,6 +44,23 @@ pub fn est_actif(run: Option<&str>, approuve: Option<&[u8]>) -> bool {
     inscrit && autorise
 }
 
+/// L'exe que lance une commande de `Run` : le chemin entre guillemets, ou, sans guillemets, tout jusqu'au premier
+/// « .exe ». Rien si la commande n'en nomme pas.
+pub fn exe_de(commande: &str) -> Option<PathBuf> {
+    let commande = commande.trim();
+    let chemin = match commande.strip_prefix('"') {
+        Some(reste) => reste.get(..reste.find('"')?)?,
+        None => commande.get(..commande.to_ascii_lowercase().find(".exe")? + ".exe".len())?,
+    };
+    (!chemin.trim().is_empty()).then(|| PathBuf::from(chemin))
+}
+
+/// La commande lance-t-elle cet exe ? Sans tenir compte de la casse, comme Windows.
+pub fn lance(commande: &str, exe: &Path) -> bool {
+    exe_de(commande)
+        .is_some_and(|vise| installation::chemin_comparable(&vise) == installation::chemin_comparable(exe))
+}
+
 /// Le lancement a-t-il demandé le mode silencieux (icône seule, fenêtre rangée) ?
 pub fn est_silencieux<I, S>(arguments: I) -> bool
 where
@@ -58,13 +79,24 @@ pub mod windows {
     use std::path::Path;
 
     use winreg::RegKey;
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
-    use super::{CLE_APPROUVES, CLE_RUN, commande_pour, est_actif, nom_valeur};
+    use super::{CLE_APPROUVES, CLE_RUN, commande_pour, est_actif, lance, nom_valeur};
 
-    /// Windows lancera-t-il l'appli à l'ouverture de session ? Relu à chaque fois.
+    /// Windows lancera-t-il cet exe à l'ouverture de session ? Relu à chaque fois. Une entrée qui lance un autre exe
+    /// (copie d'avant l'installation, ancienne version) ne compte pas : ce n'est pas cette appli qui démarrerait.
     pub fn est_inscrit() -> bool {
-        est_inscrit_sous(CLE_RUN, CLE_APPROUVES)
+        std::env::current_exe().is_ok_and(|exe| est_inscrit_sous(CLE_RUN, CLE_APPROUVES, &exe))
+    }
+
+    /// Au lancement de l'exe installé : si l'entrée de l'appli lance un autre exe, elle lance désormais `exe`. Le
+    /// choix de l'utilisateur est gardé, seule la cible suit ; une désactivation faite dans Windows reste. Renvoie
+    /// la commande remplacée, rien s'il n'y avait rien à changer.
+    ///
+    /// # Errors
+    /// L'erreur du registre, ou un chemin d'exe qui n'est pas complet.
+    pub fn suivre(exe: &Path) -> io::Result<Option<String>> {
+        suivre_sous(CLE_RUN, exe)
     }
 
     /// Lance cet exe à l'ouverture de session. Lève aussi une désactivation faite dans Windows : l'utilisateur
@@ -93,7 +125,7 @@ pub mod windows {
         oublier_sous(CLE_RUN, CLE_APPROUVES)
     }
 
-    pub(crate) fn est_inscrit_sous(run: &str, approuves: &str) -> bool {
+    pub(crate) fn est_inscrit_sous(run: &str, approuves: &str, exe: &Path) -> bool {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let commande: Option<String> = hkcu
             .open_subkey(run)
@@ -105,6 +137,32 @@ pub mod windows {
             .and_then(|cle| cle.get_raw_value(nom_valeur()).ok())
             .map(|valeur| valeur.bytes.to_vec());
         est_actif(commande.as_deref(), approuve.as_deref())
+            && commande.as_deref().is_some_and(|commande| lance(commande, exe))
+    }
+
+    pub(crate) fn suivre_sous(run: &str, exe: &Path) -> io::Result<Option<String>> {
+        if !exe.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "chemin de l'exe attendu en entier",
+            ));
+        }
+        let cle =
+            match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(run, KEY_READ | KEY_SET_VALUE) {
+                Ok(cle) => cle,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e),
+            };
+        let commande: String = match cle.get_value(nom_valeur()) {
+            Ok(commande) => commande,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if commande.trim().is_empty() || lance(&commande, exe) {
+            return Ok(None);
+        }
+        cle.set_value(nom_valeur(), &commande_pour(exe))?;
+        Ok(Some(commande))
     }
 
     pub(crate) fn inscrire_sous(run: &str, approuves: &str, exe: &Path) -> io::Result<()> {
@@ -179,9 +237,9 @@ pub mod windows {
         fn inscrire_puis_desinscrire() {
             let cles = ClesDeTest::nouvelles("cycle");
             let exe = Path::new(r"C:\Essai\Aria-Essai.exe");
-            assert!(!est_inscrit_sous(&cles.run, &cles.approuves));
+            assert!(!est_inscrit_sous(&cles.run, &cles.approuves, exe));
             inscrire_sous(&cles.run, &cles.approuves, exe).unwrap();
-            assert!(est_inscrit_sous(&cles.run, &cles.approuves));
+            assert!(est_inscrit_sous(&cles.run, &cles.approuves, exe));
             let lue: String = RegKey::predef(HKEY_CURRENT_USER)
                 .open_subkey(&cles.run)
                 .unwrap()
@@ -190,7 +248,7 @@ pub mod windows {
             assert_eq!(lue, commande_pour(exe));
             desinscrire_sous(&cles.run).unwrap();
             desinscrire_sous(&cles.run).unwrap();
-            assert!(!est_inscrit_sous(&cles.run, &cles.approuves));
+            assert!(!est_inscrit_sous(&cles.run, &cles.approuves, exe));
         }
 
         #[test]
@@ -206,9 +264,9 @@ pub mod windows {
                 bytes: vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].into(),
             };
             approuve.set_raw_value(nom_valeur(), &desactivee).unwrap();
-            assert!(!est_inscrit_sous(&cles.run, &cles.approuves));
+            assert!(!est_inscrit_sous(&cles.run, &cles.approuves, exe));
             inscrire_sous(&cles.run, &cles.approuves, exe).unwrap();
-            assert!(est_inscrit_sous(&cles.run, &cles.approuves));
+            assert!(est_inscrit_sous(&cles.run, &cles.approuves, exe));
         }
 
         #[test]
@@ -237,6 +295,79 @@ pub mod windows {
         fn un_chemin_relatif_est_refuse() {
             let cles = ClesDeTest::nouvelles("relatif");
             assert!(inscrire_sous(&cles.run, &cles.approuves, Path::new("Aria-Essai.exe")).is_err());
+        }
+
+        const INSTALLE: &str = r"C:\Essai\.Aria-Essai\programme\Aria-Essai.exe";
+
+        /// L'entrée qu'aurait laissée l'ancienne version : même nom en minuscules, autre exe.
+        fn entree_de_l_ancienne_version(cles: &ClesDeTest) -> String {
+            let commande = r#""C:\Essai\.Aria-Essai\Aria-Essai.exe" --silencieux"#.to_owned();
+            let (run, _) = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(&cles.run)
+                .unwrap();
+            run.set_value(nom_valeur().to_lowercase(), &commande).unwrap();
+            commande
+        }
+
+        fn desactiver_dans_windows(cles: &ClesDeTest) {
+            let (approuve, _) = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(&cles.approuves)
+                .unwrap();
+            let desactivee = winreg::RegValue {
+                vtype: winreg::enums::RegType::REG_BINARY,
+                bytes: vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].into(),
+            };
+            approuve.set_raw_value(nom_valeur(), &desactivee).unwrap();
+        }
+
+        #[test]
+        fn une_entree_qui_lance_un_autre_exe_n_est_pas_active() {
+            let cles = ClesDeTest::nouvelles("autre-exe");
+            entree_de_l_ancienne_version(&cles);
+            assert!(!est_inscrit_sous(&cles.run, &cles.approuves, Path::new(INSTALLE)));
+            let ancien = Path::new(r"C:\ESSAI\.aria-essai\Aria-Essai.EXE");
+            assert!(est_inscrit_sous(&cles.run, &cles.approuves, ancien));
+        }
+
+        #[test]
+        fn suivre_reprend_l_entree_vers_l_exe_installe() {
+            let cles = ClesDeTest::nouvelles("suivre");
+            let avant = entree_de_l_ancienne_version(&cles);
+            let installe = Path::new(INSTALLE);
+            assert_eq!(suivre_sous(&cles.run, installe).unwrap(), Some(avant));
+            assert!(est_inscrit_sous(&cles.run, &cles.approuves, installe));
+            let lue: String = RegKey::predef(HKEY_CURRENT_USER)
+                .open_subkey(&cles.run)
+                .unwrap()
+                .get_value(nom_valeur())
+                .unwrap();
+            assert_eq!(lue, commande_pour(installe));
+            // Déjà à jour : rien à changer.
+            assert_eq!(suivre_sous(&cles.run, installe).unwrap(), None);
+        }
+
+        #[test]
+        fn suivre_garde_une_desactivation_faite_dans_windows() {
+            let cles = ClesDeTest::nouvelles("suivre-desactive");
+            entree_de_l_ancienne_version(&cles);
+            desactiver_dans_windows(&cles);
+            let installe = Path::new(INSTALLE);
+            assert!(suivre_sous(&cles.run, installe).unwrap().is_some());
+            assert!(!est_inscrit_sous(&cles.run, &cles.approuves, installe));
+        }
+
+        #[test]
+        fn suivre_sans_entree_ne_cree_rien() {
+            let cles = ClesDeTest::nouvelles("suivre-rien");
+            let installe = Path::new(INSTALLE);
+            assert_eq!(suivre_sous(&cles.run, installe).unwrap(), None);
+            RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(&cles.run)
+                .unwrap();
+            assert_eq!(suivre_sous(&cles.run, installe).unwrap(), None);
+            let run = RegKey::predef(HKEY_CURRENT_USER).open_subkey(&cles.run).unwrap();
+            assert!(run.get_raw_value(nom_valeur()).is_err());
+            assert!(suivre_sous(&cles.run, Path::new("Aria-Essai.exe")).is_err());
         }
     }
 }
@@ -270,6 +401,37 @@ mod tests {
     fn startup_approved_impair_desactive() {
         assert!(est_actif(Some("a"), Some(&[2, 0, 0])));
         assert!(!est_actif(Some("a"), Some(&[3, 0, 0])));
+    }
+
+    #[test]
+    fn l_exe_se_lit_dans_la_commande() {
+        assert_eq!(
+            exe_de(r#""C:\Program Files\Aria\Aria-Essai.exe" --silencieux"#),
+            Some(PathBuf::from(r"C:\Program Files\Aria\Aria-Essai.exe"))
+        );
+        assert_eq!(
+            exe_de(r"C:\Aria\Aria-Essai.EXE --silencieux"),
+            Some(PathBuf::from(r"C:\Aria\Aria-Essai.EXE"))
+        );
+        assert_eq!(exe_de("  "), None);
+        assert_eq!(exe_de(r#""" --silencieux"#), None);
+        assert_eq!(exe_de(r#""C:\sans-fin.exe"#), None);
+        assert_eq!(exe_de("rundll32"), None);
+    }
+
+    #[test]
+    fn la_commande_lance_l_exe_sans_tenir_compte_de_la_casse() {
+        let exe = Path::new(r"C:\Users\moi\.Aria-Essai\programme\Aria-Essai.exe");
+        assert!(lance(&commande_pour(exe), exe));
+        assert!(lance(
+            r#""c:\users\MOI\.aria-essai\programme\aria-essai.exe""#,
+            exe
+        ));
+        assert!(!lance(
+            r#""C:\Users\moi\.Aria-Essai\Aria-Essai.exe" --silencieux"#,
+            exe
+        ));
+        assert!(!lance("", exe));
     }
 
     #[test]

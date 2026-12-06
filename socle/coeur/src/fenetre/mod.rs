@@ -264,7 +264,12 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             return Ok(());
         }
         Lancement::AInstaller => !silencieux,
-        Lancement::Installee | Lancement::Developpement => false,
+        Lancement::Installee => {
+            // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
+            demarrage_auto::suivre(&dossier, &exe);
+            false
+        }
+        Lancement::Developpement => false,
     };
     let cache_webview = dossier.cache_webview();
     let Appli {
