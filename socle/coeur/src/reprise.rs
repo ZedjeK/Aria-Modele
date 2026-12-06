@@ -34,7 +34,7 @@ pub fn bilan(dossier: &Dossier) -> Option<Bilan> {
 }
 
 /// `enfant` est-il `parent` lui-même ou rangé dedans ? Chemins comparés comme Windows, sans tenir compte de la casse.
-fn est_dans(enfant: &str, parent: &str) -> bool {
+pub(crate) fn est_dans(enfant: &str, parent: &str) -> bool {
     enfant == parent
         || enfant
             .strip_prefix(parent)
@@ -44,7 +44,7 @@ fn est_dans(enfant: &str, parent: &str) -> bool {
 /// Copie un dossier et tout ce qu'il contient, sauf les dossiers de `exclus` (sous leur forme comparable, voir
 /// `installation::chemin_comparable`) et tout dossier qui contient `vers` : sinon la copie se recopierait sans fin.
 /// Les liens ne sont pas suivis.
-fn copier_dossier(de: &Path, vers: &Path, exclus: &[String]) -> io::Result<()> {
+pub(crate) fn copier_dossier(de: &Path, vers: &Path, exclus: &[String]) -> io::Result<()> {
     fs::create_dir_all(vers)?;
     let destination = installation::chemin_comparable(vers);
     for entree in fs::read_dir(de)? {

@@ -26,6 +26,8 @@ pub const COMMANDES: &[&str] = &[
     "restaurer_sauvegarde",
     "comparer_sauvegarde",
     "bilan_reprise",
+    "apercu_ancienne_version",
+    "ranger_ancienne_version",
     "annuler_tache",
 ];
 

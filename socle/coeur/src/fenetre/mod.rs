@@ -62,6 +62,8 @@ pub struct Etat {
     pub desinstallee: AtomicBool,
     /// L'utilisateur a demandé d'effacer aussi ses données : fait à la fermeture, par la copie de fin.
     pub effacer_donnees: AtomicBool,
+    /// Ce que l'ancienne version a laissé, déclaré par l'appli (`Appli::ancienne_version`).
+    pub ancienne: Option<crate::ancienne_version::Restes>,
 }
 
 /// Le gestionnaire des commandes de l'appli, tel que `tauri::generate_handler!` le rend.
@@ -81,6 +83,7 @@ pub struct Appli {
     reprise: Option<Reprise>,
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
+    ancienne: Option<crate::ancienne_version::Restes>,
     empechement: Option<mise_a_jour::Empechement>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
@@ -108,6 +111,7 @@ impl Appli {
             reprise: None,
             menu_icone: &[],
             sur_menu: None,
+            ancienne: None,
             empechement: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
@@ -199,6 +203,12 @@ impl Appli {
     #[must_use]
     pub fn sur_menu(mut self, rappel: impl Fn(&AppHandle, &str) + Send + Sync + 'static) -> Self {
         self.sur_menu = Some(std::sync::Arc::new(rappel));
+    /// Ce que l'ancienne version a laissé (son exe, ses fichiers, ses dossiers ailleurs, ses entrées de démarrage
+    /// sous un autre nom), à déclarer avec [`Appli::reprendre`] : une fois la reprise faite, les Paramètres
+    /// proposent de le ranger dans `sauvegardesncienne-version-<date>\` (voir [`crate::ancienne_version`]).
+    #[must_use]
+    pub fn ancienne_version(mut self, restes: crate::ancienne_version::Restes) -> Self {
+        self.ancienne = Some(restes);
         self
     }
 
@@ -300,6 +310,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         reprise: a_reprendre,
         menu_icone,
         sur_menu,
+        ancienne,
         empechement,
         #[cfg(feature = "fichiers")]
         types_fichiers,
@@ -340,6 +351,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             cache_webview,
             desinstallee: AtomicBool::new(false),
             effacer_donnees: AtomicBool::new(false),
+            ancienne,
         })
         .manage(icone::Presence::default())
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
@@ -430,6 +442,8 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         commandes::restaurer_sauvegarde,
         commandes::comparer_sauvegarde,
         commandes::bilan_reprise,
+        commandes::apercu_ancienne_version,
+        commandes::ranger_ancienne_version,
         taches::annuler_tache,
     ]
 }

@@ -5,7 +5,7 @@
 
 use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
-use crate::{Reglages, diagnostic, identite, installation, journal, reprise};
+use crate::{Reglages, ancienne_version, diagnostic, identite, installation, journal, reprise};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
@@ -115,6 +115,26 @@ pub fn comparer_sauvegarde(etat: State<'_, Etat>, nom: String) -> Result<sauvega
 #[tauri::command]
 pub fn bilan_reprise(etat: State<'_, Etat>) -> Option<reprise::Bilan> {
     reprise::bilan(&etat.dossier)
+}
+
+/// Ce qui reste de l'ancienne version, si l'appli en déclare (`Appli::ancienne_version`) ; rien sinon. Hors du fil
+/// de l'interface : les tailles et la liste des processus se lisent sur le disque et dans Windows.
+#[tauri::command(async)]
+pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version::Apercu> {
+    etat.ancienne
+        .as_ref()
+        .map(|restes| ancienne_version::apercu(&etat.dossier, restes))
+}
+
+/// Range ce qui reste de l'ancienne version dans `sauvegardesncienne-version-<date>\`, à la demande de
+/// l'utilisateur ; rien n'est supprimé.
+#[tauri::command(async)]
+pub fn ranger_ancienne_version(etat: State<'_, Etat>) -> Result<ancienne_version::Rangement, String> {
+    let restes = etat
+        .ancienne
+        .as_ref()
+        .ok_or_else(|| "cette appli ne déclare pas d'ancienne version".to_owned())?;
+    ancienne_version::ranger(&etat.dossier, restes).map_err(|e| format!("rien n'a été rangé : {e}"))
 }
 
 /// Les modules en option activés, par leur nom.
