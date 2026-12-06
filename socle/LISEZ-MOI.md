@@ -16,7 +16,8 @@ publiée, le workflow « Monter le socle » de chaque appli ouvre la PR qui la m
 
 Toujours là : identité, dossier de données, réglages (format versionné, lecture champ par champ), journal,
 sauvegardes et restauration, secrets (DPAPI), diagnostic, démarrage avec Windows, installation, désinstallation,
-mises à jour, reprise des données d'une ancienne version, dossier commun (`%USERPROFILE%\.Aria`).
+mises à jour, reprise des données d'une ancienne version, dossier commun (`%USERPROFILE%\.Aria`), plantage noté
+(une panique va au journal, puis une boîte de Windows la dit avant l'arrêt de l'exe ; posé par `fenetre::lancer`).
 
 Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 

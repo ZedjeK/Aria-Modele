@@ -225,6 +225,13 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         droits::prendre_empreinte();
     }
     dossier.preparer().map_err(|e| e.to_string())?;
+    // Une panique est notée au journal ; dans l'exe (`panic = "abort"`), une boîte de Windows la dit avant l'arrêt,
+    // au lieu d'une fermeture sans un mot.
+    crate::plantage::noter(dossier.clone(), |ligne| {
+        if cfg!(panic = "abort") {
+            erreur_fatale::plantage(ligne);
+        }
+    });
     journal::consigner(
         &dossier,
         "lancement",
