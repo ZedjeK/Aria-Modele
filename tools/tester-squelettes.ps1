@@ -129,6 +129,8 @@ if (-not $Stack -or $Stack -eq 'rust-tauri') {
     Push-Location -LiteralPath $socle
     try {
         Verifier (Reussit { cargo fmt --check }) 'socle : mise en forme (rustfmt)'
+        # Sans les dev-dépendances, dont les fonctions s'ajouteraient à celles du code livré.
+        Verifier (Reussit { cargo check --all-features --locked }) 'socle : compilation sans les tests (cargo check)'
         Verifier (Reussit { cargo clippy --all-targets --all-features --locked -- -D warnings }) 'socle : contrôles (clippy, fenêtre comprise)'
         Verifier (Reussit { cargo test --all-features --locked }) 'socle : tests, fenêtre comprise'
     }
