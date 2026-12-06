@@ -99,7 +99,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   minimum, ils sont chiffrés par la protection des données de Windows (DPAPI), liée au compte de l'utilisateur, avec
   une entropie propre à l'appli, et restent dans le dossier de données. Le README dit contre quoi cette protection ne
   joue pas : un programme lancé sous le même compte. Un secret chiffré ne se relit pas sur un autre PC ni après une
-  réinstallation de Windows : l'appli le redemande alors, sans planter.
+  réinstallation de Windows : l'appli le redemande alors, sans planter. L'entropie vient du nom de l'appli : rien
+  ne se chiffre avant que l'appli ait défini son identité (`identite::definir`, fait par `fenetre::lancer`). Un
+  outil en ligne de commande de l'appli qui touche aux secrets la définit d'abord.
 - **Reprise des données** : la première version d'une appli sur le socle reprend les données de son ancienne version
   (autre dossier, autre format). Elle copie avant de reprendre, ne modifie jamais l'ancien dossier, et dit ce qu'elle
   n'a pas pu reprendre. Une appli qui garde son dossier `.Aria-<Nom>` reprend sur place : la copie laisse de côté

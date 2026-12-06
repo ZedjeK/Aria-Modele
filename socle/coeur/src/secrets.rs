@@ -117,8 +117,26 @@ impl<'p, P: Protection> Coffre<'p, P> {
     }
 }
 
+/// Le message d'un chiffrement refusé faute d'identité.
+const SANS_IDENTITE: &str = "secret non chiffré : l'identité de l'appli n'est pas encore définie (identite::definir, \
+                             fait par fenetre::lancer) ; chiffré maintenant, il ne se relirait plus ensuite";
+
+/// Refuse de chiffrer tant que l'appli n'a pas défini son identité : la clé de DPAPI dépend du nom de l'exe, et un
+/// secret chiffré sous l'identité « Essai » des tests serait illisible une fois l'appli lancée (piège rencontré par
+/// Aria Vault, dont un outil en ligne de commande chiffrait avant la fenêtre).
+///
+/// # Errors
+/// `definie` est faux.
+pub fn verifier_identite(definie: bool) -> io::Result<()> {
+    if definie {
+        Ok(())
+    } else {
+        Err(io::Error::other(SANS_IDENTITE))
+    }
+}
+
 /// DPAPI, pour le compte de l'utilisateur, liée à cette appli : un secret d'une autre appli Aria ne se déchiffre
-/// pas ici par erreur.
+/// pas ici par erreur. Elle ne chiffre qu'une fois l'identité de l'appli définie (voir [`verifier_identite`]).
 #[cfg(windows)]
 pub struct Dpapi;
 
@@ -163,6 +181,8 @@ mod dpapi {
     impl Protection for Dpapi {
         #[allow(unsafe_code)]
         fn proteger(&self, clair: &[u8]) -> io::Result<Vec<u8>> {
+            // Les tests du socle chiffrent sous l'identité « Essai », exprès.
+            super::verifier_identite(identite::est_definie() || cfg!(test))?;
             let entree = bloc(clair)?;
             let entropie = bloc(identite::nom_exe().as_bytes())?;
             let mut sortie = CRYPT_INTEGER_BLOB::default();
@@ -255,6 +275,13 @@ mod tests {
             }
             Ok(chiffre.iter().map(|o| o ^ 0x5a).collect())
         }
+    }
+
+    #[test]
+    fn sans_identite_le_chiffrement_est_refuse() {
+        let erreur = verifier_identite(false).unwrap_err();
+        assert!(erreur.to_string().contains("identite::definir"), "{erreur}");
+        verifier_identite(true).unwrap();
     }
 
     #[test]

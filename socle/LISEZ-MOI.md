@@ -33,6 +33,12 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
 | `echanges` | service sur la boucle locale pour les autres applis Aria, appel du service d'une autre appli, accord de l'utilisateur pour une action | disponible |
 
+**Secrets et identité** : la clé de DPAPI dépend du nom de l'appli. `secrets::Dpapi` refuse donc de chiffrer tant
+que l'appli n'a pas défini son identité (`identite::est_definie()`) : sinon le secret serait chiffré sous l'identité
+« Essai » des tests et ne se relirait plus une fois l'appli lancée. `fenetre::lancer` la définit ; un outil en ligne
+de commande de l'appli (diagnostic, essai) appelle `identite::definir` avant de toucher aux secrets, et ses tests
+aussi s'ils chiffrent avec la vraie DPAPI.
+
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
 
