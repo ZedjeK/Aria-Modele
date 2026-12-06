@@ -2,6 +2,7 @@
 //! l'appli au lancement (`definir`), avant tout autre appel au socle.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Ce que l'appli dit d'elle-même. Les noms dérivés (exe, dossier de données) se calculent depuis `nom`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,9 @@ impl Retenue {
 
 static IDENTITE: OnceLock<Retenue> = OnceLock::new();
 
+/// L'appli a-t-elle défini son identité (et non l'identité « Essai » des tests et des outils) ?
+static DEFINIE: AtomicBool = AtomicBool::new(false);
+
 /// L'identité des tests et des outils, tant que l'appli n'a rien défini.
 const PAR_DEFAUT: Identite = Identite {
     nom: "Essai",
@@ -56,7 +60,16 @@ pub fn definir(identite: Identite) -> Result<(), String> {
     }
     IDENTITE
         .set(Retenue::de(identite))
-        .map_err(|_| "l'identité de l'appli est déjà définie".to_owned())
+        .map_err(|_| "l'identité de l'appli est déjà définie".to_owned())?;
+    DEFINIE.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// L'appli a-t-elle défini son identité par [`definir`] ? Faux tant qu'elle ne l'a pas fait, même si un appel au
+/// socle a déjà retenu l'identité « Essai » des tests et des outils. Les secrets en dépendent : leur chiffrement est
+/// lié au nom de l'exe (voir `secrets`).
+pub fn est_definie() -> bool {
+    DEFINIE.load(Ordering::Acquire)
 }
 
 /// Le nom suit-il la règle d'init.ps1 ?
