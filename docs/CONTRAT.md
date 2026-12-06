@@ -192,6 +192,9 @@ dans `socle/LISEZ-MOI.md` du dépôt modèle.
 
 - **Réseau local** : la boucle locale seulement, `127.0.0.1`, et `::1` si l'appli en a besoin ; jamais `0.0.0.0` ni
   `::`. L'interface de l'appli est sa fenêtre : elle ne s'ouvre pas dans le navigateur.
+- **Connexions sortantes** : vers Internet, en HTTPS, par le client du socle (`aria_coeur::http`), qui prend le
+  TLS, les certificats et le proxy de Windows. Un service de la boucle locale en HTTP (un moteur local) part de la
+  même configuration, HTTPS seulement levé pour lui. Aucun autre client HTTP dans l'appli.
 - **Service local** (échanges entre applis, complément d'un autre logiciel) :
   - refuse toute requête dont l'en-tête `Host` n'est pas `127.0.0.1:<port>`, `localhost:<port>` (ou `[::1]:<port>`
     s'il écoute sur `::1`) ;
