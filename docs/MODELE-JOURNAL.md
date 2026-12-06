@@ -14,7 +14,7 @@ Pas encore publiée. Ce que la refonte d'Aria Vault a appris au socle.
 
 | PR | Sujet |
 | --- | --- |
-| #121 | Cœur : `reprise::une_fois` reprend sur place, quand l'ancien dossier est le dossier de données lui-même. La copie laisse de côté `sauvegardes\`, `cache\` et `programme\`, et ne recopie jamais le dossier où elle s'écrit : avant, elle se recopiait sans fin. Contrat, « Reprise des données » |
+| #123 | Cœur : `reprise::une_fois` reprend sur place, quand l'ancien dossier est le dossier de données lui-même. La copie laisse de côté `sauvegardes\`, `cache\` et `programme\`, et ne recopie jamais le dossier où elle s'écrit : avant, elle se recopiait sans fin. Contrat, « Reprise des données » |
 
 ## v2.4.0
 
