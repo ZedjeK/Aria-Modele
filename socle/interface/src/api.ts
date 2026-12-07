@@ -221,6 +221,41 @@ export interface BilanReprise {
 
 export const bilanReprise = (): Promise<BilanReprise | null> => invoke<BilanReprise | null>('bilan_reprise');
 
+/** Un reste de l'ancienne version (`Appli::ancienne_version`). */
+export interface ResteAncien {
+  genre: 'fichier' | 'dossier' | 'demarrage';
+  /** Le chemin complet ; pour une entrée de démarrage, son nom. */
+  chemin: string;
+  /** Pour une entrée de démarrage, la commande qu'elle lance ; sinon vide. */
+  detail: string;
+  /** En octets, contenu compris ; 0 pour une entrée de démarrage. */
+  taille: number;
+}
+
+/** Ce qui reste de l'ancienne version, et ce qui empêche de le ranger. */
+export interface ApercuAncienneVersion {
+  repriseFaite: boolean;
+  restes: ResteAncien[];
+  /** Les exes de l'ancienne version qui tournent encore : à fermer avant de ranger. */
+  enCours: string[];
+}
+
+/** Ce que le rangement a fait. */
+export interface RangementAncienneVersion {
+  /** Le dossier où tout est rangé ; vide s'il n'y avait rien. */
+  dossier: string;
+  ranges: string[];
+  nonRanges: string[];
+}
+
+/** Rien si l'appli ne déclare pas d'ancienne version. */
+export const apercuAncienneVersion = (): Promise<ApercuAncienneVersion | null> =>
+  invoke<ApercuAncienneVersion | null>('apercu_ancienne_version');
+
+/** Range les restes dans `sauvegardes\ancienne-version-<date>\` ; rien n'est supprimé. */
+export const rangerAncienneVersion = (): Promise<RangementAncienneVersion> =>
+  invoke<RangementAncienneVersion>('ranger_ancienne_version');
+
 /** Une tâche longue, telle que l'appli la décrit (événement « tache »). */
 export interface Avancement {
   id: number;

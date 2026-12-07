@@ -74,6 +74,9 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
 - [ ] Pour la première version sur le socle, après son premier lancement installé : aucune entrée de `Run` ne lance
   encore l'ancien exe (son nom peut différer de celui de l'appli), et aucun processus de l'ancienne version ne tourne
   après une ouverture de session.
+- [ ] Pour la première version sur le socle : les Paramètres montrent ce que l'ancienne version a laissé ; « Ranger
+  l'ancienne version » le déplace dans `sauvegardes\ancienne-version-<date>\`, l'appli et ses données marchent
+  toujours après, et le panneau disparaît.
 
 ## Restauration et désinstallation
 

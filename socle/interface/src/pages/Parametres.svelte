@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
+    apercuAncienneVersion,
     lireAssociations,
     lireDemarrageAuto,
     lireEchanges,
@@ -14,9 +15,18 @@
     reglerDemarrageAuto,
     reglerRaccourci,
   } from '../api';
-  import type { EtatAssociation, EtatEchanges, EtatRaccourci, Identite, Reglages } from '../api';
+  import type {
+    ApercuAncienneVersion,
+    EtatAssociation,
+    EtatEchanges,
+    EtatRaccourci,
+    Identite,
+    Reglages,
+  } from '../api';
+  import { placeRestes } from '../ancienne';
   import { combinaisonDe } from '../raccourcis';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
+  import DialogueRangerAncienne from '../dialogues/RangerAncienne.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import CarteChoix from '../composants/CarteChoix.svelte';
@@ -41,6 +51,18 @@
     if (!avecFichiers) return;
     try {
       associations = await lireAssociations();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  /** Ce qui reste de l'ancienne version ; rien si l'appli n'en déclare pas. */
+  let ancienne = $state<ApercuAncienneVersion | null>(null);
+  let dialogueAncienne = $state(false);
+
+  async function relireAncienne() {
+    try {
+      ancienne = await apercuAncienneVersion();
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -147,6 +169,7 @@
     void relireAssociations();
     void relireRaccourcis();
     void relireEchanges();
+    void relireAncienne();
     // « Démarrer avec Windows » se change aussi dans Windows et dans le menu de l'icône : relu au retour.
     const auRetour = () => void relireDemarrageAuto();
     window.addEventListener('focus', auRetour);
@@ -320,12 +343,34 @@
   </div>
 </Panneau>
 
+{#if ancienne && ancienne.restes.length > 0}
+  <Panneau titre="Ancienne version">
+    <div class="ligne desinstaller">
+      <Bouton onclick={() => (dialogueAncienne = true)}>Ranger l'ancienne version</Bouton>
+      <span class="aide">
+        {ancienne.restes.length} élément(s) laissé(s) par l'ancienne version ({placeRestes(ancienne.restes)}). Ils
+        sont déplacés dans les sauvegardes, rien n'est supprimé.
+      </span>
+    </div>
+  </Panneau>
+{/if}
+
 <Panneau titre="Assistant">
   <div class="ligne">
     <Bouton onclick={ouvrirAssistant}>Revoir l'assistant</Bouton>
     <span class="aide">Les premiers pas avec l'appli, et ses réglages essentiels.</span>
   </div>
 </Panneau>
+
+{#if dialogueAncienne && ancienne}
+  <DialogueRangerAncienne
+    apercu={ancienne}
+    fermer={(range) => {
+      dialogueAncienne = false;
+      if (range) void relireAncienne();
+    }}
+  />
+{/if}
 
 {#if dialogueDesinstallation}
   <DialogueDesinstallation

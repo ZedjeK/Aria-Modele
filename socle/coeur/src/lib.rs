@@ -4,6 +4,7 @@
 //! marqués `cfg(windows)` et testés par la CI Windows. Le module `fenetre` (fonction `fenetre`, que toute appli
 //! active) porte la fenêtre Tauri, ses commandes et le lancement de l'appli.
 
+pub mod ancienne_version;
 #[cfg(feature = "carte-graphique")]
 pub mod carte_graphique;
 pub mod commun;
