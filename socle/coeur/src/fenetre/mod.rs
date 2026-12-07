@@ -205,7 +205,7 @@ impl Appli {
         self.sur_menu = Some(std::sync::Arc::new(rappel));
     /// Ce que l'ancienne version a laissé (son exe, ses fichiers, ses dossiers ailleurs, ses entrées de démarrage
     /// sous un autre nom), à déclarer avec [`Appli::reprendre`] : une fois la reprise faite, les Paramètres
-    /// proposent de le ranger dans `sauvegardesncienne-version-<date>\` (voir [`crate::ancienne_version`]).
+    /// proposent de le ranger dans `sauvegardes\ancienne-version-<date>\` (voir [`crate::ancienne_version`]).
     #[must_use]
     pub fn ancienne_version(mut self, restes: crate::ancienne_version::Restes) -> Self {
         self.ancienne = Some(restes);

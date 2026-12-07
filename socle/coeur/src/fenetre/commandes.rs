@@ -126,7 +126,7 @@ pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version
         .map(|restes| ancienne_version::apercu(&etat.dossier, restes))
 }
 
-/// Range ce qui reste de l'ancienne version dans `sauvegardesncienne-version-<date>\`, à la demande de
+/// Range ce qui reste de l'ancienne version dans `sauvegardes\ancienne-version-<date>\`, à la demande de
 /// l'utilisateur ; rien n'est supprimé.
 #[tauri::command(async)]
 pub fn ranger_ancienne_version(etat: State<'_, Etat>) -> Result<ancienne_version::Rangement, String> {
