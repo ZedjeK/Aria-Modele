@@ -41,7 +41,8 @@ use std::sync::atomic::AtomicBool;
 use tauri::ipc::Invoke;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Builder, Context, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry,
+    AppHandle, Builder, Context, Emitter, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent, Wry,
 };
 
 use crate::identite::{self, Identite};
@@ -479,6 +480,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         commandes::restaurer_sauvegarde,
         commandes::comparer_sauvegarde,
         commandes::bilan_reprise,
+        commandes::fenetre_affichee,
         commandes::apercu_ancienne_version,
         commandes::ranger_ancienne_version,
         taches::annuler_tache,
@@ -586,6 +588,13 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .build()?;
     #[cfg(feature = "fichiers")]
     fichiers::suivre_depots(&fenetre);
+    // Réduite ou rendue à sa taille : l'interface le sait, WebView2 ne le lui dit pas (`document.hidden` reste faux).
+    let suivie = fenetre.clone();
+    fenetre.on_window_event(move |evenement| {
+        if let WindowEvent::Resized(_) = evenement {
+            signaler_visibilite(&suivie);
+        }
+    });
     if identite::en_fond() {
         icone::creer(app, cache_webview)?;
         // Fermer la fenêtre ne suffit pas à arrêter l'appli : elle reste dans son icône.
@@ -594,6 +603,7 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
             if let WindowEvent::CloseRequested { api, .. } = evenement {
                 api.prevent_close();
                 let _ = rangee.hide();
+                signaler_visibilite(&rangee);
             }
         });
     }
@@ -614,7 +624,23 @@ pub fn ramener(app: &AppHandle) {
         let _ = fenetre.unminimize();
         let _ = fenetre.show();
         let _ = fenetre.set_focus();
+        signaler_visibilite(&fenetre);
     }
+}
+
+/// L'événement qui dit à l'interface si la fenêtre principale est affichée, ni réduite ni rangée dans l'icône : le
+/// fond animé, et tout ce qui travaille pour l'affichage, s'y met en pause (contrat, « Sobriété »). WebView2 garde
+/// `document.hidden` à faux quand la fenêtre est réduite : la pause ne peut pas compter sur lui.
+pub const VISIBILITE: &str = "visibilite";
+
+/// La fenêtre est-elle affichée ? Ni cachée, ni réduite ; une lecture qui échoue la compte affichée.
+pub(crate) fn affichee(fenetre: &tauri::WebviewWindow) -> bool {
+    fenetre.is_visible().unwrap_or(true) && !fenetre.is_minimized().unwrap_or(false)
+}
+
+/// Dit à la fenêtre principale si elle est affichée (événement [`VISIBILITE`]).
+fn signaler_visibilite(fenetre: &tauri::WebviewWindow) {
+    let _ = fenetre.emit_to(FENETRE, VISIBILITE, affichee(fenetre));
 }
 
 #[cfg(test)]

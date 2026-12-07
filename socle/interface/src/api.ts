@@ -229,6 +229,9 @@ export interface BilanReprise {
 
 export const bilanReprise = (): Promise<BilanReprise | null> => invoke<BilanReprise | null>('bilan_reprise');
 
+/** La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? Ensuite, l'événement « visibilite » le dit. */
+export const fenetreAffichee = (): Promise<boolean> => invoke<boolean>('fenetre_affichee');
+
 /** Un reste de l'ancienne version (`Appli::ancienne_version`). */
 export interface ResteAncien {
   genre: 'fichier' | 'dossier' | 'demarrage';
@@ -390,7 +393,7 @@ export function ecouterEchanges(genre: string, rappel: (charge: never) => void):
 }
 
 export const ecouter = <T>(
-  evenement: 'etat-icone' | 'aller-a' | 'mise-a-jour' | 'tache' | 'restauree' | 'raccourci',
+  evenement: 'etat-icone' | 'aller-a' | 'mise-a-jour' | 'tache' | 'restauree' | 'raccourci' | 'visibilite',
   rappel: (charge: T) => void,
 ): Promise<UnlistenFn> =>
   listen<T>(evenement, (e) => rappel(e.payload));

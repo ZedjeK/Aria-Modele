@@ -286,7 +286,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Réglages obligatoires**, enregistrés dans `reglages.json` : `fond.actif`, `fond.vitesse` (lente, normale,
   rapide), `fond.minimum` et `fond.maximum`. Au premier lancement, de 2 à 5 éléments, ou ce que la fiche dit
   (`Appli::fond_par_defaut`).
-- **En pause** quand la fenêtre est cachée, **image fixe** si Windows demande moins d'animations.
+- **En pause** quand la fenêtre est cachée, réduite ou rangée dans l'icône, sur le signal du cœur (WebView2 ne le dit
+  pas à la page), **image fixe** si Windows demande moins d'animations ; **30 images par seconde** au plus.
 
 ### Mise en page et formes
 

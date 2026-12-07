@@ -18,6 +18,18 @@ export function modeFond(reglages: ReglagesFond, fenetreVisible: boolean, animat
   return fenetreVisible ? 'actif' : 'pause';
 }
 
+/** Le fond ne se redessine pas plus souvent : un décor n'a pas besoin de plus, et chaque image coûte. */
+export const IMAGES_PAR_SECONDE = 30;
+
+/**
+ * Faut-il redessiner à cet instant (horodatage de `requestAnimationFrame`, en millisecondes), la dernière image datant
+ * de `derniere` ? Oui dès qu'un trentième de seconde est passé, à 4 ms près : une image sur deux à 60 Hz, une sur
+ * cinq à 144 Hz. La progression suit l'horloge, pas le nombre d'images.
+ */
+export function imageADessiner(maintenant: number, derniere: number): boolean {
+  return maintenant - derniere >= 1000 / IMAGES_PAR_SECONDE - 4;
+}
+
 /** Durée d'un passage selon fond.vitesse, en millisecondes : 14 s, 7 s ou 3,5 s. */
 export function dureePassage(vitesse: Vitesse): number {
   switch (vitesse) {

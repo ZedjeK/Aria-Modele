@@ -7,7 +7,7 @@ use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
 use crate::{Reglages, ancienne_version, diagnostic, identite, installation, journal, reprise};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::Etat;
 
@@ -124,6 +124,14 @@ pub fn restaurer_sauvegarde(app: AppHandle, etat: State<'_, Etat>, nom: String) 
 #[tauri::command]
 pub fn comparer_sauvegarde(etat: State<'_, Etat>, nom: String) -> Result<sauvegardes::Comparaison, String> {
     sauvegardes::comparer(&etat.dossier, &nom)
+}
+
+/// La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? L'état de départ du fond animé, qui suit
+/// ensuite l'événement `visibilite` : une appli lancée à l'ouverture de session démarre fenêtre cachée.
+#[tauri::command]
+pub fn fenetre_affichee(app: AppHandle) -> bool {
+    app.get_webview_window(super::FENETRE)
+        .is_none_or(|fenetre| super::affichee(&fenetre))
 }
 
 /// Le bilan de la reprise des données d'une ancienne version, si elle a eu lieu.

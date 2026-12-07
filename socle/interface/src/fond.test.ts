@@ -4,6 +4,7 @@ import {
   bornes,
   dessinerPassage,
   dureePassage,
+  imageADessiner,
   modeFond,
   placer,
   tirage,
@@ -32,6 +33,28 @@ describe('modeFond', () => {
   });
   it('tourne sinon', () => {
     expect(modeFond(fond(), true, true)).toBe('actif');
+  });
+});
+
+describe('imageADessiner', () => {
+  it('redessine à 30 images par seconde au plus, quelle que soit la fréquence de l\'écran', () => {
+    // Une seconde d'écran à cette fréquence : combien d'images sont dessinées ?
+    const compter = (pas: number) => {
+      let derniere = -Infinity;
+      let images = 0;
+      for (let i = 0; i < Math.round(1000 / pas); i++) {
+        const t = i * pas;
+        if (imageADessiner(t, derniere)) {
+          derniere = t;
+          images += 1;
+        }
+      }
+      return images;
+    };
+    expect(compter(1000 / 60)).toBe(30);
+    expect(compter(1000 / 144)).toBeGreaterThanOrEqual(28);
+    expect(compter(1000 / 144)).toBeLessThanOrEqual(30);
+    expect(compter(1000 / 30)).toBe(30);
   });
 });
 
