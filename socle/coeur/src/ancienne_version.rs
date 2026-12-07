@@ -97,10 +97,27 @@ pub struct EntreeDemarrage {
     pub commande: String,
 }
 
-/// Un chemin sous une forme qui se compare, qu'il existe ou non : `installation::chemin_comparable`, sans le
-/// préfixe `\\?\` que Windows met devant un chemin canonisé (un chemin qui n'existe pas encore ne l'a pas).
+/// Un chemin sous une forme qui se compare, qu'il existe ou non. Le plus long de ses ancêtres qui existe est canonisé
+/// (les noms courts comme `RUNNER~1` y sont dépliés), le reste lui est ajouté tel quel ; puis la forme de
+/// `installation::chemin_comparable` (minuscules, sans séparateur final), sans le préfixe `\\?\` que Windows met devant
+/// un chemin canonisé.
 fn comparable(chemin: &Path) -> String {
-    let forme = installation::chemin_comparable(chemin);
+    let mut existant = chemin;
+    let mut reste = Vec::new();
+    while fs::symlink_metadata(existant).is_err() {
+        match (existant.parent(), existant.file_name()) {
+            (Some(parent), Some(nom)) => {
+                reste.push(nom);
+                existant = parent;
+            }
+            _ => break,
+        }
+    }
+    let mut complet = fs::canonicalize(existant).unwrap_or_else(|_| existant.to_path_buf());
+    for nom in reste.iter().rev() {
+        complet.push(nom);
+    }
+    let forme = installation::chemin_comparable(&complet);
     match forme.strip_prefix(r"\\?\") {
         Some(reste) if reste.get(1..2) == Some(":") => reste.to_owned(),
         _ => forme,
