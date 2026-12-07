@@ -8,13 +8,60 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 
 ## v2.5.0
 
-Pas encore publiée. Ce que la refonte d'Aria Vault a appris au socle.
+Ce que la refonte d'Aria Vault a appris au socle : un client HTTPS partagé, un plantage qui se dit, des secrets qui
+attendent l'identité, une reprise sur place, un démarrage avec Windows qui suit l'exe, le rangement de l'ancienne
+version, les lignes de l'appli dans le menu de l'icône ; et la cartouche de famille autour du A (décision 0016). Rien
+ne casse : une appli passe de la v2.4.x à la v2.5.0 par la PR « Monter le socle » et garde son comportement, sauf le
+logo, qui se refait par `tools\icone.ps1` (voir « À reporter »).
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
 | #123 | Cœur : `reprise::une_fois` reprend sur place, quand l'ancien dossier est le dossier de données lui-même. La copie laisse de côté `sauvegardes\`, `cache\` et `programme\`, et ne recopie jamais le dossier où elle s'écrit : avant, elle se recopiait sans fin. Contrat, « Reprise des données » |
+| #124 | Cœur : une panique est notée au journal (genre « plantage », message et endroit), puis une boîte de Windows la dit avant l'arrêt de l'exe (`panic = "abort"`) : plus de fermeture sans un mot. Contrat, « Plantage » |
+| #125 | Cœur : module `http` (fonction `http`, activée par `fenetre` et `telechargement`) : `http::client(delai)` et `http::configuration()`, HTTPS seul, par SChannel, avec les certificats et le proxy de Windows. `clippy.toml` refuse les clients `ureq` construits à la main (`disallowed-methods`) : le fournisseur TLS par défaut d'`ureq` paniquait au premier appel HTTPS |
+| #126 | Interface : `outils.ouvrir(page)`, pour qu'une page en ouvre une autre (`pageExiste`, testé) |
+| #127 | Cœur : `secrets` refuse de chiffrer tant que l'identité n'est pas définie (`identite::est_definie`) : un secret chiffré sous le nom d'essai ne se relisait plus. Contrat, « Secrets » |
+| #128 | Recette (« Connexions sortantes » essayées en vrai) et CONTRIBUTING (« Dépanner l'exe ») |
+| #129 | Stack : `tools\tester.ps1` lance `cargo check` sans les dépendances de test (une fonction manquante ne se cache plus derrière elles) ; `vite.config.ts` sort `aria-interface` du pré-empaquetage de Vite, qui plantait avec le paquet installé depuis l'archive |
+| #130 | Cœur : la case « Démarrer avec Windows » n'est cochée que si l'entrée de `Run` lance l'exe en cours (`demarrage::lance`) ; l'exe installé reprend à son lancement une entrée qui lance un autre exe (`demarrage::windows::suivre`), comme celle de l'ancienne version d'une refonte. Contrat, « Démarrage avec Windows » |
+| #131 | Recette : pour la première version sur le socle, la mise à jour de l'ancienne version accepte la release, et l'ancien exe ne démarre plus avec Windows |
+| #132 | Cœur et interface : les lignes propres à l'appli dans le menu de l'icône (`Appli::menu_icone`, `EntreeMenu::agir`, `EntreeMenu::aller_a`, `Appli::sur_menu`, `icone::activer_entree` pour griser une ligne). `socle/LISEZ-MOI.md` dit aussi comment l'appli règle l'état de l'icône (`icone::changer`) |
+| #133 | Logo : la cartouche de famille (décision 0016). `docs/logo.svg` devient le A commun, dans le socle commun ; `docs/symbole.svg` est le seul dessin de l'appli ; `tools\icone.ps1` assemble la cartouche, la mini-cartouche (icône Windows, menu latéral) et l'aperçu GitHub, puis les rend. `init.ps1 -Symbole` (`-ElementOrange` reste accepté) |
+| #134 | Dépendances : `serde_json` 1.0.157 (RUSTSEC-2026-0649) |
+| #135 | Squelette : une ligne de menu de l'icône et le motif du fond branchés en exemple ; recette : l'icône suit le métier, le fond est celui de la fiche |
+| #136 | Cœur et interface : ranger ce que l'ancienne version a laissé (`ancienne_version`, `Appli::ancienne_version`), depuis un panneau des Paramètres, avec accord, dans `sauvegardes\ancienne-version-<date>\`, sans rien supprimer. Contrat, « Reprise des données » |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.5.0. Pas de changement de format
+de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : nouveau
+`docs/decisions/0016-cartouche-de-famille.md` ; `docs/logo.svg` (le A de la famille, qui remplace celui de l'appli) ;
+modifiés `CONTRIBUTING.md`, `docs/CONTRAT.md`, `docs/RECETTE.md`, `docs/decisions/LISEZ-MOI.md` et
+`tools/socle.txt`.
+
+**Fichiers de la stack, à reporter à la main** (hors du socle commun) :
+- `clippy.toml` : la liste `disallowed-methods` (#125) ;
+- `tools\tester.ps1` : le contrôle `cargo check --workspace --locked` (#129) ;
+- `interface\vite.config.ts` : `optimizeDeps: { exclude: ['aria-interface'] }` (#129) ;
+- `tools\icone.ps1` : le nouveau script entier (#133).
+
+**Logo** : dessiner le symbole de l'appli dans `docs/symbole.svg` (l'ancien élément orange peut servir de départ),
+reprendre `docs/logo.svg` du modèle, lancer `.\tools\icone.ps1`, puis déposer `docs/apercu-github.png` dans les
+réglages du dépôt (Social preview, à la main). La ligne de la fiche devient « Symbole de la cartouche ».
+
+**Code de l'appli** :
+- un client HTTP construit avec `ureq` passe par `aria_coeur::http::client` (clippy le refuse sinon) ;
+- un outil en ligne de commande ou un test qui touche aux secrets appelle d'abord `identite::definir` ;
+- une appli en arrière-plan règle l'état de son icône par `icone::changer` à chaque changement de son métier, et
+  déclare ses lignes de menu par `Appli::menu_icone` si elle en a ;
+- une appli issue d'une refonte déclare les restes de son ancienne version par `Appli::ancienne_version`.
+
+**Recette** : les nouvelles lignes de `docs/RECETTE.md` (connexions sortantes, première version sur le socle, icône
+de notification, fond de la fiche).
 
 ## v2.4.0
 
