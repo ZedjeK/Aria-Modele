@@ -79,7 +79,7 @@ function ConvertTo-TexteSvg([string]$texte) {
 }
 
 # Les mots du texte en lignes d'au plus $largeur caractères.
-function Split-Lignes([string]$texte, [int]$largeur) {
+function Split-Ligne([string]$texte, [int]$largeur) {
     $lignes = [Collections.Generic.List[string]]::new()
     $courante = ''
     foreach ($mot in ($texte -split '\s+' | Where-Object { $_ })) {
@@ -158,7 +158,7 @@ $symbole
 "@
 
 # Le texte reste dans les 520 px à droite de la cartouche : 28 caractères par ligne au plus, trois lignes.
-$lignesPromesse = @(Split-Lignes $promesse 28 | Select-Object -First 3)
+$lignesPromesse = @(Split-Ligne $promesse 28 | Select-Object -First 3)
 $textePromesse = ''
 for ($i = 0; $i -lt $lignesPromesse.Count; $i++) {
     $y = 388 + 44 * $i
