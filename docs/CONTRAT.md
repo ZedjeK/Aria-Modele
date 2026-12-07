@@ -281,7 +281,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
   dessine un élément à un instant donné. Sans lui, des points traversent la zone. Les règles du fond (coupé, en pause,
   vitesse, nombre d'éléments, tirage au hasard) restent celles du socle, les mêmes pour tous les motifs.
 - **Réglages obligatoires**, enregistrés dans `reglages.json` : `fond.actif`, `fond.vitesse` (lente, normale,
-  rapide), `fond.minimum` et `fond.maximum`.
+  rapide), `fond.minimum` et `fond.maximum`. Au premier lancement, de 2 à 5 éléments, ou ce que la fiche dit
+  (`Appli::fond_par_defaut`).
 - **En pause** quand la fenêtre est cachée, **image fixe** si Windows demande moins d'animations.
 
 ### Mise en page et formes
@@ -301,7 +302,9 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Menu latéral**, à gauche, opaque : la mini-cartouche de l'appli, ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active
   marquée d'une barre cyan à gauche ; pour une appli en arrière-plan, « Quitter » en rouge sous un filet ; la version
-  en bas.
+  en bas. Une appli qui garde une liste de travail sous la main (conversations, documents) la met sous ses familles,
+  avec son propre défilement : le menu passe alors à 256 px, et le Journal et les Paramètres descendent en bas, sans
+  titre de famille.
 - **Haut de la zone principale** : le chemin de la page (famille / page) à gauche, l'état en direct à droite (une
   pastille par élément suivi : point de couleur, nom, détail) ; dessous, un bandeau teinté d'orange quand une mise à
   jour est disponible.

@@ -2,8 +2,12 @@
   Le menu latéral, opaque (le fond animé ne passe jamais dessous) : la marque (logo, ARIA, le nom de l'appli en
   orange), les familles de pages avec leur titre cyan et son filet, puis « Quitter » sous un filet, et en bas la
   version. Le logo sert aussi de poignée pour déplacer la fenêtre.
+
+  Une appli peut y mettre son propre contenu (une liste de conversations, de documents) : il vient sous ses familles
+  et défile seul, et la famille du socle (Journal, Paramètres) descend alors en bas, sans titre.
 -->
 <script lang="ts" generics="P extends string">
+  import type { Snippet } from 'svelte';
   import Logo from './Logo.svelte';
 
   interface Famille {
@@ -17,15 +21,19 @@
     nom: string;
     version: string;
     familles: Famille[];
+    /** Une famille rangée en bas, sans titre (Journal, Paramètres quand l'appli a son contenu). */
+    familleBas?: Famille | undefined;
+    /** Le contenu propre à l'appli, sous ses familles, avec son propre défilement. */
+    contenu?: Snippet | undefined;
     page: P;
     /** Appli en arrière-plan : la croix range dans l'icône, « Quitter » arrête vraiment. */
     quitter?: (() => void) | undefined;
   }
 
-  let { logo, nom, version, familles, page = $bindable(), quitter }: Props = $props();
+  let { logo, nom, version, familles, familleBas, contenu, page = $bindable(), quitter }: Props = $props();
 </script>
 
-<aside class="menu">
+<aside class="menu" class:avec-contenu={contenu !== undefined}>
   <!-- Le haut du menu prolonge la barre de titre : on y attrape la fenêtre, sur toute la hauteur du bloc. -->
   <div class="marque" data-tauri-drag-region="deep">
     <Logo {logo} />
@@ -49,6 +57,24 @@
       {/each}
     {/each}
   </nav>
+
+  {#if contenu}
+    <div class="contenu">{@render contenu()}</div>
+  {/if}
+
+  {#if familleBas}
+    <nav class="bas" aria-label="Pages de l'appli">
+      {#each familleBas.pages as entree (entree.id)}
+        <button
+          type="button"
+          class="entree"
+          class:active={entree.id === page}
+          aria-current={entree.id === page ? 'page' : undefined}
+          onclick={() => (page = entree.id)}>{entree.titre}</button
+        >
+      {/each}
+    </nav>
+  {/if}
 
   {#if quitter}
     <div class="zone-quitter">
@@ -74,6 +100,26 @@
     padding: 0 0 16px;
     background: var(--panneau);
     border-right: 1px solid var(--ligne);
+  }
+
+  /* Avec un contenu d'appli, le menu ne défile plus d'un bloc : seul ce contenu défile, le reste reste en place. */
+  .menu.avec-contenu {
+    overflow-y: hidden;
+  }
+
+  .contenu {
+    flex: 1;
+    min-height: 0;
+    margin-top: 12px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ligne) transparent;
+  }
+
+  .bas {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ligne);
   }
 
   .marque {

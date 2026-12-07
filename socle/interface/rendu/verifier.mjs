@@ -167,11 +167,13 @@ const adresse = `http://127.0.0.1:${serveur.address().port}/`;
 const navigateur = await lancerNavigateur();
 let echecs = 0;
 try {
+  // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
+  for (const [variante, suffixe] of [['', ''], ['menu-', '?menu']])
   for (const [largeur, hauteur] of TAILLES) {
     const page = await navigateur.newPage({ viewport: { width: largeur, height: hauteur } });
     const erreurs = [];
     page.on('pageerror', (e) => erreurs.push(e.message));
-    await page.goto(adresse);
+    await page.goto(adresse + suffixe);
     await page.waitForSelector('.barre');
     await page.waitForTimeout(800);
     for (const [nom, bouton] of PAGES) {
@@ -179,9 +181,9 @@ try {
         await page.getByRole('button', { name: bouton, exact: true }).first().click();
         await page.waitForTimeout(500);
       }
-      await page.screenshot({ path: join(captures, `${largeur}x${hauteur}-${nom}.png`) });
+      await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-${nom}.png`) });
       const problemes = [...erreurs.splice(0), ...(await page.evaluate(mesurer))];
-      const etiquette = `${largeur} × ${hauteur}, ${nom}`;
+      const etiquette = `${variante}${largeur} × ${hauteur}, ${nom}`;
       if (problemes.length === 0) console.log(`  OK     ${etiquette}`);
       else {
         echecs += problemes.length;

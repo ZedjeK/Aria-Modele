@@ -84,6 +84,7 @@ pub struct Appli {
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
+    fond_par_defaut: Option<(i64, i64)>,
     empechement: Option<mise_a_jour::Empechement>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
@@ -112,6 +113,7 @@ impl Appli {
             menu_icone: &[],
             sur_menu: None,
             ancienne: None,
+            fond_par_defaut: None,
             empechement: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
@@ -215,6 +217,15 @@ impl Appli {
         self
     }
 
+    /// Le nombre d'éléments du fond animé par passage, au premier lancement (la fiche le dit) : de `minimum` à
+    /// `maximum`, entre 1 et 12. L'utilisateur le change ensuite dans les Paramètres ; ses réglages enregistrés ne
+    /// bougent pas. Sans cet appel, de 2 à 5.
+    #[must_use]
+    pub fn fond_par_defaut(mut self, minimum: i64, maximum: i64) -> Self {
+        self.fond_par_defaut = Some((minimum, maximum));
+        self
+    }
+
     /// Empêche la mise à jour intégrée tant que l'appli est occupée (une partie, un calcul, un banc d'essai).
     /// `occupee` rend `Some(raison)` quand la mise à jour doit attendre, `None` sinon ; le dialogue de mise à jour
     /// montre « mise à jour impossible pour l'instant : » suivi de la raison, telle quelle. Elle est demandée avant
@@ -241,6 +252,10 @@ pub fn lancer(identite: Identite, appli: Appli) {
 }
 
 fn demarrer(appli: Appli) -> Result<(), String> {
+    // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
+    if let Some((minimum, maximum)) = appli.fond_par_defaut {
+        crate::reglages::definir_fond_par_defaut(minimum, maximum)?;
+    }
     let dossier = Dossier::du_profil().map_err(|e| e.to_string())?;
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     // Copie de l'exe qui finit une désinstallation : ni fenêtre ni Tauri ; elle vide programme\ et s'arrête.
@@ -314,6 +329,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         menu_icone,
         sur_menu,
         ancienne,
+        fond_par_defaut: _,
         empechement,
         #[cfg(feature = "fichiers")]
         types_fichiers,
