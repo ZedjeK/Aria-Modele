@@ -44,7 +44,7 @@ echanges = []
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
 # Dates du journal et des sauvegardes, à l'heure locale. chrono n'est plus maintenu (RUSTSEC-2026-0543).
