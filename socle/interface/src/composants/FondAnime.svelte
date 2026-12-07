@@ -9,6 +9,7 @@
   import {
     dessinerPassage,
     dureePassage,
+    imageADessiner,
     modeFond,
     motifParDefaut,
     tirage,
@@ -78,8 +79,15 @@
     let elements = nouveauPassage();
     let debut = performance.now();
     let image = 0;
+    let derniere = -Infinity;
 
     const dessiner = (maintenant: number) => {
+      // 30 images par seconde suffisent à un décor : entre deux, on attend la suivante sans rien dessiner.
+      if (!imageADessiner(maintenant, derniere)) {
+        image = requestAnimationFrame(dessiner);
+        return;
+      }
+      derniere = maintenant;
       const ratio = window.devicePixelRatio || 1;
       const largeur = Math.round(canvas.clientWidth * ratio);
       const hauteur = Math.round(canvas.clientHeight * ratio);
