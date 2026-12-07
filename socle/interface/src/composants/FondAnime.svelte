@@ -5,7 +5,7 @@
   `motif`), qui dit ce qu'elle fait, ou à défaut des points qui traversent la zone.
 -->
 <script lang="ts">
-  import type { ReglagesFond } from '../api';
+  import { ecouter, fenetreAffichee, type ReglagesFond } from '../api';
   import {
     dessinerPassage,
     dureePassage,
@@ -27,14 +27,26 @@
 
   const moinsAnimations = matchMedia('(prefers-reduced-motion: reduce)');
   let toile = $state<HTMLCanvasElement | undefined>();
-  let visible = $state(!document.hidden);
+  let pageVisible = $state(!document.hidden);
+  /** Ce que dit le cœur : WebView2 garde `document.hidden` à faux quand la fenêtre est réduite. */
+  let fenetreVisible = $state(true);
   let animations = $state(!moinsAnimations.matches);
-  const mode = $derived(modeFond(reglages, visible, animations));
+  const mode = $derived(modeFond(reglages, pageVisible && fenetreVisible, animations));
+
+  // Fenêtre réduite, rangée dans l'icône ou ramenée : le cœur le dit (événement « visibilite »). Une réponse qui
+  // n'est pas un booléen (hors de l'appli, banc de rendu) laisse le fond tourner.
+  $effect(() => {
+    void fenetreAffichee()
+      .then((affichee) => (fenetreVisible = affichee !== false))
+      .catch(() => {});
+    const arret = ecouter<boolean>('visibilite', (affichee) => (fenetreVisible = affichee !== false));
+    return () => void arret.then((f) => f());
+  });
 
   // Windows qui change de réglage, fenêtre cachée ou réduite : le fond suit, sans redémarrer l'appli.
   $effect(() => {
     const surMouvement = () => (animations = !moinsAnimations.matches);
-    const surVisibilite = () => (visible = !document.hidden);
+    const surVisibilite = () => (pageVisible = !document.hidden);
     moinsAnimations.addEventListener('change', surMouvement);
     document.addEventListener('visibilitychange', surVisibilite);
     return () => {
