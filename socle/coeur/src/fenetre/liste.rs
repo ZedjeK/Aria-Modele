@@ -12,6 +12,7 @@ pub const COMMANDES: &[&str] = &[
     "regler_demarrage_auto",
     "etat_menu",
     "action_menu",
+    "action_menu_appli",
     "taille_menu",
     "infos_installation",
     "installer",

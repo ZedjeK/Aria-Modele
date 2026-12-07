@@ -133,10 +133,12 @@
         signaler(`Démarrage incomplet : ${messageErreur(e)}`, true);
       }
     })();
-    // « Paramètres » et « Voir la mise à jour » dans le menu de l'icône.
+    // « Paramètres », « Voir la mise à jour » et les pages de l'appli dans le menu de l'icône.
     const arretAllerA = ecouter<string>('aller-a', (cible) => {
       if (cible === 'parametres') page = 'parametres';
-      if (cible === 'mise-a-jour' && miseAJour) dialogueMiseAJour = true;
+      else if (cible === 'mise-a-jour') {
+        if (miseAJour) dialogueMiseAJour = true;
+      } else if (!ouvrir(cible)) signaler(`Page introuvable : ${cible}`, true);
     });
     suivreTaches();
     // Une sauvegarde restaurée a pu remettre les réglages : ils sont relus.

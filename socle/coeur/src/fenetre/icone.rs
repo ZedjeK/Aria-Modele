@@ -5,7 +5,7 @@
 //! couleurs d'Aria. Le clic gauche ramène la fenêtre principale.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::identite;
 use crate::presence::{self, EtatIcone, Ton};
@@ -32,6 +32,138 @@ const RELIRE: &str = "etat-icone";
 
 /// La largeur du menu ; sa hauteur suit son contenu (commande `taille_menu`).
 const LARGEUR_MENU: f64 = 300.0;
+
+/// Le bloc d'une ligne propre à l'appli dans le menu de l'icône.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bloc {
+    /// « Agir sans ouvrir » : le rappel de l'appli (`Appli::sur_menu`) agit ; la fenêtre reste où elle est.
+    Agir,
+    /// « Aller à » : la fenêtre s'ouvre sur la page de l'interface qui porte cet identifiant.
+    AllerA,
+}
+
+/// Une ligne propre à l'appli dans le menu de l'icône, déclarée par `Appli::menu_icone`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntreeMenu {
+    /// L'identifiant : reçu par le rappel pour « Agir », l'identifiant de la page pour « Aller à ».
+    pub id: &'static str,
+    /// Le texte de la ligne, en casse normale (« Ouvrir le coffre »).
+    pub libelle: &'static str,
+    pub bloc: Bloc,
+}
+
+impl EntreeMenu {
+    /// Une ligne du bloc « Agir sans ouvrir ».
+    #[must_use]
+    pub const fn agir(id: &'static str, libelle: &'static str) -> Self {
+        Self {
+            id,
+            libelle,
+            bloc: Bloc::Agir,
+        }
+    }
+
+    /// Une ligne du bloc « Aller à », vers la page `page` de l'interface.
+    #[must_use]
+    pub const fn aller_a(page: &'static str, libelle: &'static str) -> Self {
+        Self {
+            id: page,
+            libelle,
+            bloc: Bloc::AllerA,
+        }
+    }
+}
+
+/// Les cibles d'« Aller à » que le menu du socle montre déjà.
+const CIBLES_DU_SOCLE: [&str; 2] = ["parametres", "mise-a-jour"];
+
+/// Les lignes déclarées tiennent-elles ? Identifiant et libellé non vides, identifiant unique, et aucune cible que
+/// le menu du socle montre déjà.
+///
+/// # Errors
+/// La première ligne refusée, avec la raison.
+pub fn verifier_entrees(entrees: &[EntreeMenu]) -> Result<(), String> {
+    for (rang, entree) in entrees.iter().enumerate() {
+        if entree.id.trim().is_empty() || entree.libelle.trim().is_empty() {
+            return Err(format!(
+                "menu de l'icône : ligne {} sans identifiant ou sans libellé",
+                rang + 1
+            ));
+        }
+        if entrees.iter().take(rang).any(|autre| autre.id == entree.id) {
+            return Err(format!(
+                "menu de l'icône : identifiant « {} » en double",
+                entree.id
+            ));
+        }
+        if entree.bloc == Bloc::AllerA && CIBLES_DU_SOCLE.contains(&entree.id) {
+            return Err(format!(
+                "menu de l'icône : « {} » est déjà dans le menu du socle",
+                entree.id
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Ce que l'appli fait d'une ligne « Agir sans ouvrir », avec son identifiant.
+pub type RappelMenu = Arc<dyn Fn(&AppHandle, &str) + Send + Sync>;
+
+/// Les lignes propres à l'appli, leur rappel, et celles que l'appli a rendues inactives.
+pub struct MenuAppli {
+    entrees: &'static [EntreeMenu],
+    rappel: Option<RappelMenu>,
+    inactives: Mutex<Vec<String>>,
+}
+
+impl MenuAppli {
+    #[must_use]
+    pub fn new(entrees: &'static [EntreeMenu], rappel: Option<RappelMenu>) -> Self {
+        Self {
+            entrees,
+            rappel,
+            inactives: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn inactives(&self) -> Vec<String> {
+        self.inactives.lock().map(|i| i.clone()).unwrap_or_default()
+    }
+}
+
+/// La ligne `id`, si elle existe et qu'elle est active.
+fn choisir<'a>(entrees: &'a [EntreeMenu], inactives: &[String], id: &str) -> Result<&'a EntreeMenu, String> {
+    let entree = entrees
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("ligne de menu inconnue : « {id} »"))?;
+    if inactives.iter().any(|i| i == id) {
+        return Err(format!(
+            "« {} » n'est pas possible pour l'instant",
+            entree.libelle
+        ));
+    }
+    Ok(entree)
+}
+
+/// Rend une ligne propre à l'appli active ou inactive (grisée), par exemple « Ouvrir le coffre » tant que le coffre
+/// ne tourne pas. Le menu se relit aussitôt. Sans effet pour un identifiant inconnu.
+pub fn activer_entree(app: &AppHandle, id: &str, active: bool) {
+    let Some(menu) = app.try_state::<MenuAppli>() else {
+        return;
+    };
+    if !menu.entrees.iter().any(|e| e.id == id) {
+        return;
+    }
+    if let Ok(mut inactives) = menu.inactives.lock() {
+        inactives.retain(|i| i != id);
+        if !active {
+            inactives.push(id.to_owned());
+        }
+    }
+    let _ = app.emit_to(MENU, RELIRE, ());
+}
 
 /// L'état montré par l'icône, partagé entre les commandes.
 #[derive(Default)]
@@ -166,19 +298,50 @@ pub struct LigneMenu {
     texte: String,
 }
 
+/// Une ligne propre à l'appli, telle que le menu l'affiche.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LigneAppli {
+    id: &'static str,
+    libelle: &'static str,
+    active: bool,
+}
+
+/// Les lignes d'un bloc, dans l'ordre de la déclaration.
+fn lignes_du_bloc(entrees: &[EntreeMenu], inactives: &[String], bloc: Bloc) -> Vec<LigneAppli> {
+    entrees
+        .iter()
+        .filter(|e| e.bloc == bloc)
+        .map(|e| LigneAppli {
+            id: e.id,
+            libelle: e.libelle,
+            active: !inactives.iter().any(|i| i == e.id),
+        })
+        .collect()
+}
+
 /// Ce que le menu affiche.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EtatMenu {
     nom: &'static str,
     lignes: Vec<LigneMenu>,
+    /// Le bloc « Agir sans ouvrir » de l'appli ; vide, il n'est pas montré.
+    agir: Vec<LigneAppli>,
+    /// Les lignes de l'appli dans « Aller à », avant « Paramètres ».
+    aller_a: Vec<LigneAppli>,
     demarrage_auto: bool,
     /// La version disponible : la ligne « Voir la mise à jour » n'apparaît qu'avec elle.
     mise_a_jour: Option<String>,
 }
 
 #[tauri::command]
-pub fn etat_menu(presence: State<'_, Presence>, disponible: State<'_, Disponible>) -> EtatMenu {
+pub fn etat_menu(
+    presence: State<'_, Presence>,
+    disponible: State<'_, Disponible>,
+    menu: State<'_, MenuAppli>,
+) -> EtatMenu {
+    let inactives = menu.inactives();
     let lignes = presence
         .lire()
         .lignes()
@@ -196,6 +359,8 @@ pub fn etat_menu(presence: State<'_, Presence>, disponible: State<'_, Disponible
     EtatMenu {
         nom: identite::nom(),
         lignes,
+        agir: lignes_du_bloc(menu.entrees, &inactives, Bloc::Agir),
+        aller_a: lignes_du_bloc(menu.entrees, &inactives, Bloc::AllerA),
         demarrage_auto: demarrage_auto::est_actif(),
         mise_a_jour: mise_a_jour::mise_a_jour_disponible(disponible).map(|m| m.version),
     }
@@ -229,6 +394,32 @@ pub fn action_menu(app: AppHandle, action: ActionMenu) {
     }
 }
 
+/// Une ligne propre à l'appli : « Agir sans ouvrir » appelle son rappel, « Aller à » ouvre la fenêtre sur sa page.
+/// Hors du fil de l'interface : le rappel de l'appli peut prendre un moment.
+#[tauri::command(async)]
+pub fn action_menu_appli(app: AppHandle, menu: State<'_, MenuAppli>, id: String) -> Result<(), String> {
+    let entree = *choisir(menu.entrees, &menu.inactives(), &id)?;
+    if let Some(fenetre) = app.get_webview_window(MENU) {
+        let _ = fenetre.hide();
+    }
+    match entree.bloc {
+        Bloc::Agir => {
+            let rappel = menu.rappel.as_ref().ok_or_else(|| {
+                format!(
+                    "« {} » : l'appli ne dit pas quoi faire (Appli::sur_menu)",
+                    entree.libelle
+                )
+            })?;
+            rappel(&app, entree.id);
+        }
+        Bloc::AllerA => {
+            ramener(&app);
+            let _ = app.emit_to(FENETRE, "aller-a", entree.id);
+        }
+    }
+    Ok(())
+}
+
 /// La hauteur du contenu du menu, mesurée par l'interface : la fenêtre la prend.
 #[tauri::command]
 pub fn taille_menu(app: AppHandle, hauteur: f64) -> Result<(), String> {
@@ -237,4 +428,64 @@ pub fn taille_menu(app: AppHandle, hauteur: f64) -> Result<(), String> {
         .ok_or_else(|| "fenêtre du menu introuvable".to_owned())?;
     menu.set_size(LogicalSize::new(LARGEUR_MENU, hauteur.clamp(80.0, 640.0)))
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTREES: &[EntreeMenu] = &[
+        EntreeMenu::agir("ouvrir-le-coffre", "Ouvrir le coffre"),
+        EntreeMenu::aller_a("sauvegardes", "Sauvegardes"),
+        EntreeMenu::agir("sauvegarder", "Sauvegarder maintenant"),
+    ];
+
+    #[test]
+    fn des_lignes_bien_declarees_passent() {
+        assert!(verifier_entrees(ENTREES).is_ok());
+        assert!(verifier_entrees(&[]).is_ok());
+    }
+
+    #[test]
+    fn une_ligne_vide_en_double_ou_deja_dans_le_socle_est_refusee() {
+        assert!(verifier_entrees(&[EntreeMenu::agir("", "Rien")]).is_err());
+        assert!(verifier_entrees(&[EntreeMenu::agir("x", " ")]).is_err());
+        let double = [EntreeMenu::agir("x", "Un"), EntreeMenu::aller_a("x", "Deux")];
+        assert!(verifier_entrees(&double).unwrap_err().contains("en double"));
+        assert!(verifier_entrees(&[EntreeMenu::aller_a("parametres", "Réglages")]).is_err());
+        // Une action peut porter un nom de page du socle : elle ne l'ouvre pas.
+        assert!(verifier_entrees(&[EntreeMenu::agir("parametres", "Régler")]).is_ok());
+    }
+
+    #[test]
+    fn les_blocs_gardent_l_ordre_et_l_etat_actif() {
+        let inactives = vec!["sauvegarder".to_owned()];
+        let agir = lignes_du_bloc(ENTREES, &inactives, Bloc::Agir);
+        assert_eq!(
+            agir,
+            vec![
+                LigneAppli {
+                    id: "ouvrir-le-coffre",
+                    libelle: "Ouvrir le coffre",
+                    active: true
+                },
+                LigneAppli {
+                    id: "sauvegarder",
+                    libelle: "Sauvegarder maintenant",
+                    active: false
+                },
+            ]
+        );
+        let aller = lignes_du_bloc(ENTREES, &inactives, Bloc::AllerA);
+        assert_eq!(aller.len(), 1);
+    }
+
+    #[test]
+    fn une_ligne_inconnue_ou_inactive_ne_fait_rien() {
+        assert_eq!(choisir(ENTREES, &[], "sauvegardes").unwrap().bloc, Bloc::AllerA);
+        assert!(choisir(ENTREES, &[], "inconnue").is_err());
+        let inactives = vec!["ouvrir-le-coffre".to_owned()];
+        let refus = choisir(ENTREES, &inactives, "ouvrir-le-coffre").unwrap_err();
+        assert!(refus.contains("Ouvrir le coffre"), "{refus}");
+    }
 }
