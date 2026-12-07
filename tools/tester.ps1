@@ -67,7 +67,7 @@ function Nouvelle-Copie {
 
 function Lancer-Init([string]$copie, [int]$port, [string]$promesse = 'Une appli pour essayer le modèle.') {
     & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copie 'init.ps1') `
-        -Nom Essai -Stack essai -Promesse $promesse -ElementOrange 'une clé' `
+        -Nom Essai -Stack essai -Promesse $promesse -Symbole 'une clé' `
         -DemarrageAuto non -Port $port | Out-Host
     return $LASTEXITCODE
 }
