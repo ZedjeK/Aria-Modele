@@ -379,6 +379,7 @@
     enFond={identite.enFond}
     associations={avecFichiers}
     notifications={identite.modules.includes('notifications')}
+    garder={identite.garder}
     fermer={() => {
       dialogueDesinstallation = false;
       // La désinstallation a pu retirer le démarrage avec Windows : la case suit.

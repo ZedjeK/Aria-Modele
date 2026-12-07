@@ -20,7 +20,7 @@
     type InfosMiseAJour,
     type Reglages,
   } from './api';
-  import { pageExiste, pageLarge, type Famille, type Outils } from './fenetre';
+  import { pageExiste, pageLarge, pagePleine, type Famille, type Outils } from './fenetre';
   import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
   import Bandeau from './composants/Bandeau.svelte';
@@ -85,6 +85,7 @@
   const famille = $derived(toutes.find((f) => f.pages.some((p) => p.id === page)));
   const titrePage = $derived(famille?.pages.find((p) => p.id === page)?.titre ?? '');
   const large = $derived(pageLarge(toutes, page));
+  const pleine = $derived(pagePleine(toutes, page));
   const toutesPastilles: Pastille[] = $derived([
     ...pastilles,
     // Une tâche longue en cours : pastille cyan tant qu'elle tourne.
@@ -212,7 +213,7 @@
       </Bandeau>
     {/if}
 
-    <div class="page" class:large>
+    <div class="page" class:large class:pleine>
       {#if page === 'journal'}
         <Journal {signaler} />
       {:else if page === 'parametres'}
@@ -307,6 +308,11 @@
   /* Une page de travail déclarée large : plus de place, sans s'étirer sans fin sur un très grand écran. */
   .page.large {
     max-width: 1760px;
+  }
+
+  /* Une page déclarée pleine : toute la largeur de la zone, même sur un très grand écran. */
+  .page.pleine {
+    max-width: none;
   }
 
   .page :global(h1) {

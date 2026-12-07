@@ -22,6 +22,16 @@ pub struct Identite {
     dossier: String,
     /// Les modules en option activés (`fichiers`…) : l'interface montre leurs réglages.
     modules: Vec<&'static str>,
+    /// Les dossiers que « Supprimer aussi mes données » garde, avec ce qu'ils contiennent : le dialogue les nomme.
+    garder: Vec<Garde>,
+}
+
+/// Un dossier gardé à l'effacement des données.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Garde {
+    nom: &'static str,
+    pourquoi: &'static str,
 }
 
 #[tauri::command]
@@ -33,6 +43,11 @@ pub fn identite(etat: State<'_, Etat>) -> Identite {
         en_fond: identite::en_fond(),
         dossier: etat.dossier.racine().display().to_string(),
         modules: modules(),
+        garder: etat
+            .garder_a_l_effacement
+            .iter()
+            .map(|&(nom, pourquoi)| Garde { nom, pourquoi })
+            .collect(),
     }
 }
 

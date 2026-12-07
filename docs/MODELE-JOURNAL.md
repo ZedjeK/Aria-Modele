@@ -15,6 +15,7 @@ Pas encore publiée. Ce que demandent les refontes en cours.
 | PR | Sujet |
 | --- | --- |
 | #138 | Interface et cœur : snippet facultatif `menu(page, outils)` de `Fenetre`, un contenu propre à l'appli dans le menu latéral, sous ses familles, avec son propre défilement ; le menu passe alors à 256 px et la famille du socle (Journal, Paramètres) descend en bas, sans titre. `Appli::fond_par_defaut(minimum, maximum)` pour le nombre d'éléments du fond au premier lancement. Contrat, « Menu latéral » et « Fond animé ». Demandé par Aria Pilote |
+| #141 | Cœur et interface : `Appli::garder_a_l_effacement(&[(nom, pourquoi)])`, des dossiers du dossier de données que « Supprimer aussi mes données » garde (une ancienne version reprise sur place, des modèles lourds) ; le dialogue de désinstallation les nomme, la copie de fin n'efface plus alors que `cache\` en dernier. Une page de `Famille` peut se déclarer `pleine` et prendre toute la largeur. Contrat, « Désinstallation » et « Taille ». Demandé par Aria Pilote |
 
 ## v2.5.0
 

@@ -24,6 +24,7 @@ const reponses: Record<string, unknown> = {
     enFond: true,
     dossier: 'C:\\Users\\zeman\\.Aria-Essai',
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
+    garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
   },
   lire_reglages: reglages,
   enregistrer_reglages: reglages,
