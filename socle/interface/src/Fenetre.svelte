@@ -3,7 +3,8 @@
   droite la zone des pages sur son décor (nuit profonde, grille fine, halos, fond animé) : barre de titre avec le
   chemin et l'état en direct, bandeau de mise à jour, la page, puis la ligne d'état. L'appli donne son logo, ses
   familles de pages, ses pastilles, le contenu de ses pages et le motif de son fond animé ; le Journal et les
-  Paramètres viennent du socle.
+  Paramètres viennent du socle. Une appli peut aussi remplir le menu latéral (`menu`) : il s'élargit alors à 256 px, et
+  le Journal et les Paramètres descendent en bas, sans titre de famille.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
@@ -49,9 +50,15 @@
      * `MotifFond`). Sans lui, des points traversent la zone. Les règles du fond restent celles du socle.
      */
     motif?: MotifFond;
+    /**
+     * Le contenu propre à l'appli dans le menu latéral, sous ses familles, avec son propre défilement (une liste de
+     * conversations, de documents). Il reçoit la page en cours et les outils : `outils.ouvrir(page)` ouvre la page
+     * de travail. Sans lui, le menu reste celui des autres applis.
+     */
+    menu?: Snippet<[string, Outils]> | undefined;
   }
 
-  let { logo, familles, pastilles = [], contenu, motif }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif, menu }: Props = $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -167,12 +174,18 @@
   }
 </script>
 
-<div class="fenetre">
+{#snippet menuAppli()}
+  {#if menu}{@render menu(page, outils)}{/if}
+{/snippet}
+
+<div class="fenetre" class:menu-large={menu !== undefined}>
   <MenuLateral
     {logo}
     nom={nomCourt}
     version={identite?.version ?? ''}
-    familles={toutes}
+    familles={menu ? familles : toutes}
+    familleBas={menu ? familleAppli : undefined}
+    contenu={menu ? menuAppli : undefined}
     bind:page
     quitter={identite?.enFond ? () => void quitter() : undefined}
   />
@@ -232,6 +245,11 @@
     display: grid;
     grid-template-columns: 220px minmax(0, 1fr);
     height: 100%;
+  }
+
+  /* Un menu qui porte le contenu de l'appli : un peu plus large. */
+  .fenetre.menu-large {
+    grid-template-columns: 256px minmax(0, 1fr);
   }
 
   .zone {

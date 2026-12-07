@@ -1,13 +1,14 @@
 <!--
   Banc de rendu : une appli d'essai qui montre la fenêtre du socle avec des pages proches d'une vraie appli (un
-  panneau accentué, une jauge, une ligne de boutons, des cases). Il ne fait partie d'aucune appli.
+  panneau accentué, une jauge, une ligne de boutons, des cases). Il ne fait partie d'aucune appli. Avec « ?menu »
+  dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile).
 -->
 <script lang="ts">
   import Fenetre from '../src/Fenetre.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
   import Jauge from '../src/composants/Jauge.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
-  import type { Famille } from '../src/fenetre';
+  import type { Famille, Outils } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
 
@@ -20,13 +21,34 @@
       ],
     },
   ];
+  const avecMenu = new URLSearchParams(location.search).has('menu');
+  const conversations = Array.from({ length: 24 }, (_, i) =>
+    i % 5 === 0 ? `Conversation ${i + 1} avec un titre assez long pour être coupé` : `Conversation ${i + 1}`,
+  );
+  let choisie = $state(conversations[0]);
+
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
   ];
 </script>
 
-<Fenetre {logo} {familles} {pastilles}>
+{#snippet listeMenu(page: string, outils: Outils)}
+  {#each conversations as c (c)}
+    <button
+      type="button"
+      class="conversation"
+      class:choisie={page === 'accueil' && c === choisie}
+      title={c}
+      onclick={() => {
+        choisie = c;
+        outils.ouvrir('accueil');
+      }}>{c}</button
+    >
+  {/each}
+{/snippet}
+
+<Fenetre {logo} {familles} {pastilles} menu={avecMenu ? listeMenu : undefined}>
   {#snippet contenu(page)}
     {#if page === 'accueil'}
       <h1>Accueil</h1>
@@ -50,6 +72,27 @@
 </Fenetre>
 
 <style>
+  .conversation {
+    display: block;
+    width: 100%;
+    padding: 8px 20px;
+    overflow: hidden;
+    border: 0;
+    border-left: 3px solid transparent;
+    background: none;
+    color: var(--texte-2);
+    font: 13px var(--police);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .conversation.choisie {
+    border-left-color: var(--cyan);
+    color: var(--cyan);
+  }
+
   .actions {
     display: flex;
     flex-wrap: wrap;

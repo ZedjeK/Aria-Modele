@@ -320,6 +320,32 @@ Windows demande moins d'animations, en pause fenêtre cachée, durée d'un passa
 d'éléments entre `fond.minimum` et `fond.maximum`. Un motif qui lève une erreur arrête le fond, qui le dit une fois dans
 la console.
 
+Le nombre d'éléments au premier lancement est de 2 à 5. Une appli dont la fiche dit autre chose le donne côté Rust,
+`Appli::new(contexte, commandes).fond_par_defaut(3, 6)` : seuls des réglages neufs le prennent, l'utilisateur le change
+ensuite dans les Paramètres.
+
+### Contenu de l'appli dans le menu latéral
+
+Une appli qui a une liste de travail à garder sous la main (des conversations, des documents) la met dans le menu
+latéral par le snippet facultatif `menu` de `Fenetre`. Il reçoit la page en cours et les outils, comme `contenu` :
+
+```svelte
+<Fenetre {logo} {familles} {pastilles} {motif}>
+  {#snippet contenu(page, outils)}…{/snippet}
+  {#snippet menu(page, outils)}
+    {#each conversations as c (c.id)}
+      <button class:choisie={page === 'conversation' && c.id === choisie} onclick={() => { choisie = c.id; outils.ouvrir('conversation'); }}>
+        {c.titre}
+      </button>
+    {/each}
+  {/snippet}
+</Fenetre>
+```
+
+Le contenu vient sous les familles de l'appli et défile seul ; le menu s'élargit à 256 px, et la famille du socle
+(Journal, Paramètres) descend en bas, sans titre. Sans `menu`, rien ne change. Le style des lignes est celui de
+l'appli ; l'élément choisi se marque comme une entrée active (barre cyan à gauche).
+
 ## Changer le socle
 
 Une PR dans le dépôt modèle, jamais dans une appli : une appli ne recopie ni ne modifie le code du socle. Une

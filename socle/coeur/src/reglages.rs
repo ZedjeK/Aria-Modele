@@ -5,6 +5,7 @@
 //! propres réglages sous la clé `appli`.
 
 use std::fs;
+use std::sync::OnceLock;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -66,13 +67,46 @@ impl ReglagesFond {
     }
 }
 
+/// Le nombre d'éléments par passage que l'appli choisit pour le premier lancement (`Appli::fond_par_defaut`) ; sans
+/// choix, de 2 à 5.
+static FOND_PAR_DEFAUT: OnceLock<(i64, i64)> = OnceLock::new();
+
+/// Les bornes par défaut sont-elles acceptables ? Entre 1 et 12, le minimum pas au-dessus du maximum.
+///
+/// # Errors
+/// La raison du refus.
+pub fn verifier_fond_par_defaut(minimum: i64, maximum: i64) -> Result<(), String> {
+    let bornes = ReglagesFond::ELEMENTS_MIN..=ReglagesFond::ELEMENTS_MAX;
+    if !bornes.contains(&minimum) || !bornes.contains(&maximum) || minimum > maximum {
+        return Err(format!(
+            "fond par défaut : de {minimum} à {maximum} éléments, alors qu'il faut entre {} et {}, le minimum d'abord",
+            ReglagesFond::ELEMENTS_MIN,
+            ReglagesFond::ELEMENTS_MAX
+        ));
+    }
+    Ok(())
+}
+
+/// Fixe, une fois par lancement et avant toute lecture des réglages, le nombre d'éléments du fond que prennent des
+/// réglages neufs (premier lancement, ou champ absent du fichier). Les réglages déjà enregistrés ne changent pas.
+///
+/// # Errors
+/// Des bornes refusées ([`verifier_fond_par_defaut`]), ou un second appel.
+pub fn definir_fond_par_defaut(minimum: i64, maximum: i64) -> Result<(), String> {
+    verifier_fond_par_defaut(minimum, maximum)?;
+    FOND_PAR_DEFAUT
+        .set((minimum, maximum))
+        .map_err(|_| "fond par défaut déjà fixé pour ce lancement".to_owned())
+}
+
 impl Default for ReglagesFond {
     fn default() -> Self {
+        let (minimum, maximum) = FOND_PAR_DEFAUT.get().copied().unwrap_or((2, 5));
         Self {
             actif: true,
             vitesse: Vitesse::Normale,
-            minimum: 2,
-            maximum: 5,
+            minimum,
+            maximum,
         }
     }
 }
@@ -331,6 +365,16 @@ impl<'de> Deserialize<'de> for Reglages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_fond_par_defaut_reste_entre_1_et_12_le_minimum_d_abord() {
+        assert!(verifier_fond_par_defaut(3, 6).is_ok());
+        assert!(verifier_fond_par_defaut(1, 12).is_ok());
+        assert!(verifier_fond_par_defaut(4, 4).is_ok());
+        assert!(verifier_fond_par_defaut(0, 5).is_err());
+        assert!(verifier_fond_par_defaut(3, 13).is_err());
+        assert!(verifier_fond_par_defaut(6, 3).is_err());
+    }
 
     #[test]
     fn un_fichier_absent_donne_les_reglages_par_defaut() {
