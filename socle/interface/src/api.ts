@@ -82,9 +82,20 @@ export interface LigneMenu {
   texte: string;
 }
 
+/** Une ligne propre à l'appli dans le menu de l'icône (`Appli::menu_icone`) ; inactive, elle est grisée. */
+export interface LigneAppli {
+  id: string;
+  libelle: string;
+  active: boolean;
+}
+
 export interface EtatMenu {
   nom: string;
   lignes: LigneMenu[];
+  /** Le bloc « Agir sans ouvrir » de l'appli ; vide, il n'est pas montré. */
+  agir: LigneAppli[];
+  /** Les lignes de l'appli dans « Aller à », avant « Paramètres ». */
+  allerA: LigneAppli[];
   demarrageAuto: boolean;
   /** La version disponible : « Voir la mise à jour » n'apparaît qu'avec elle. */
   miseAJour: string | null;
@@ -96,6 +107,9 @@ export const etatMenu = (): Promise<EtatMenu> => invoke<EtatMenu>('etat_menu');
 
 /** Le menu se range, puis l'action se fait. */
 export const actionMenu = (action: ActionMenu): Promise<void> => invoke<void>('action_menu', { action });
+
+/** Une ligne propre à l'appli : le menu se range, puis l'appli agit ou la fenêtre s'ouvre sur la page. */
+export const actionMenuAppli = (id: string): Promise<void> => invoke<void>('action_menu_appli', { id });
 
 /** La fenêtre du menu prend la hauteur de son contenu. */
 export const tailleMenu = (hauteur: number): Promise<void> => invoke<void>('taille_menu', { hauteur });
@@ -222,7 +236,7 @@ export const annulerTache = (id: number): Promise<boolean> => invoke<boolean>('a
 
 /**
  * Événements envoyés par l'appli : « etat-icone » (le menu relit son état), « aller-a » (page ou dialogue à
- * montrer : « parametres », « mise-a-jour »), « mise-a-jour » (version disponible), « tache » (une tâche longue
+ * montrer : « parametres », « mise-a-jour », ou une page de l'appli), « mise-a-jour » (version disponible), « tache » (une tâche longue
  * avance), « restauree » (un fichier a été restauré).
  */
 // Module « Fichiers et dossiers » (fonction `fichiers` de la crate). Un chemin rendu ici est accordé : les commandes

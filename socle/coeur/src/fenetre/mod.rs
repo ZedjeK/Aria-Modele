@@ -79,6 +79,8 @@ pub struct Appli {
     commandes: Commandes,
     preparation: Option<Preparation>,
     reprise: Option<Reprise>,
+    menu_icone: &'static [icone::EntreeMenu],
+    sur_menu: Option<icone::RappelMenu>,
     empechement: Option<mise_a_jour::Empechement>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
@@ -104,6 +106,8 @@ impl Appli {
             commandes: Box::new(commandes),
             preparation: None,
             reprise: None,
+            menu_icone: &[],
+            sur_menu: None,
             empechement: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
@@ -178,6 +182,23 @@ impl Appli {
         reprendre: impl FnOnce(&Path, &Dossier, &mut reprise::Bilan) + 'static,
     ) -> Self {
         self.reprise = Some((ancien.into(), Box::new(reprendre)));
+        self
+    }
+
+    /// Les lignes propres à l'appli dans le menu de l'icône (appli en arrière-plan) : « Agir sans ouvrir »
+    /// ([`icone::EntreeMenu::agir`], fait par [`Appli::sur_menu`]) et « Aller à » ([`icone::EntreeMenu::aller_a`],
+    /// une page de l'interface). [`icone::activer_entree`] grise une ligne tant qu'elle n'est pas possible.
+    #[must_use]
+    pub fn menu_icone(mut self, entrees: &'static [icone::EntreeMenu]) -> Self {
+        self.menu_icone = entrees;
+        self
+    }
+
+    /// Ce que l'appli fait d'une ligne « Agir sans ouvrir », côté Rust (avec son identifiant), fenêtre cachée ou
+    /// non.
+    #[must_use]
+    pub fn sur_menu(mut self, rappel: impl Fn(&AppHandle, &str) + Send + Sync + 'static) -> Self {
+        self.sur_menu = Some(std::sync::Arc::new(rappel));
         self
     }
 
@@ -277,6 +298,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         commandes,
         preparation,
         reprise: a_reprendre,
+        menu_icone,
+        sur_menu,
         empechement,
         #[cfg(feature = "fichiers")]
         types_fichiers,
@@ -289,6 +312,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         #[cfg(feature = "echanges")]
             echanges: (port_echanges, echanges_proposes),
     } = appli;
+    // Une ligne du menu de l'icône mal déclarée se voit dès le premier lancement, pas au premier clic.
+    icone::verifier_entrees(menu_icone)?;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer)
         && let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre)
@@ -317,6 +342,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             effacer_donnees: AtomicBool::new(false),
         })
         .manage(icone::Presence::default())
+        .manage(icone::MenuAppli::new(menu_icone, sur_menu))
         .manage(taches::Taches::default())
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement));
@@ -390,6 +416,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         demarrage_auto::regler_demarrage_auto,
         icone::etat_menu,
         icone::action_menu,
+        icone::action_menu_appli,
         icone::taille_menu,
         installation::infos_installation,
         installation::installer,

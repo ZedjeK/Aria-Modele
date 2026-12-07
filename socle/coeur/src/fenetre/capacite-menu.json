@@ -5,6 +5,7 @@
   "permissions": [
     "allow-etat-menu",
     "allow-action-menu",
+    "allow-action-menu-appli",
     "allow-taille-menu",
     "allow-lire-demarrage-auto",
     "allow-regler-demarrage-auto",

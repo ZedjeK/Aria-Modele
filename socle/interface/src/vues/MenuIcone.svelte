@@ -1,11 +1,12 @@
 <!--
   Le menu de l'icône de notification, aux couleurs de l'appli : « Ouvrir » en gras, le bloc « État », le bloc
-  « Aller à », puis « Démarrer avec Windows » et « Quitter ». Les blocs propres à l'appli (« Agir sans ouvrir »)
-  se placent entre « État » et « Aller à ».
+  « Aller à », puis « Démarrer avec Windows » et « Quitter ». Les lignes propres à l'appli (`Appli::menu_icone`) :
+  le bloc « Agir sans ouvrir » entre « État » et « Aller à », et ses pages en tête d'« Aller à ». Une ligne
+  inactive est grisée.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actionMenu, ecouter, etatMenu, messageErreur, reglerDemarrageAuto, tailleMenu } from '../api';
+  import { actionMenu, actionMenuAppli, ecouter, etatMenu, messageErreur, reglerDemarrageAuto, tailleMenu } from '../api';
   import type { ActionMenu, EtatMenu } from '../api';
   import { couleurTon, ligneErreur } from '../menu';
 
@@ -16,12 +17,27 @@
     try {
       etat = await etatMenu();
     } catch (e) {
-      etat = { nom: etat?.nom ?? 'Aria', lignes: [ligneErreur(messageErreur(e))], demarrageAuto: false, miseAJour: null };
+      etat = {
+        nom: etat?.nom ?? 'Aria',
+        lignes: [ligneErreur(messageErreur(e))],
+        agir: [],
+        allerA: [],
+        demarrageAuto: false,
+        miseAJour: null,
+      };
     }
   }
 
   function agir(action: ActionMenu) {
     void actionMenu(action);
+  }
+
+  async function agirAppli(id: string) {
+    try {
+      await actionMenuAppli(id);
+    } catch (e) {
+      if (etat) etat.lignes = [ligneErreur(messageErreur(e)), ...etat.lignes];
+    }
   }
 
   async function basculerDemarrage() {
@@ -66,7 +82,22 @@
     {/if}
     <div class="separation"></div>
 
+    {#if etat.agir.length > 0}
+      <p class="titre">Agir sans ouvrir</p>
+      {#each etat.agir as ligne (ligne.id)}
+        <button class="ligne" role="menuitem" disabled={!ligne.active} onclick={() => agirAppli(ligne.id)}>
+          {ligne.libelle}
+        </button>
+      {/each}
+      <div class="separation"></div>
+    {/if}
+
     <p class="titre">Aller à</p>
+    {#each etat.allerA as ligne (ligne.id)}
+      <button class="ligne" role="menuitem" disabled={!ligne.active} onclick={() => agirAppli(ligne.id)}>
+        {ligne.libelle}
+      </button>
+    {/each}
     <button class="ligne" role="menuitem" onclick={() => agir('parametres')}>Paramètres</button>
     <div class="separation"></div>
 
@@ -106,10 +137,17 @@
     cursor: pointer;
   }
 
-  .ligne:hover,
+  .ligne:hover:not(:disabled),
   .ligne:focus-visible {
     background: #0b1a30;
     outline: none;
+  }
+
+  /* Une ligne de l'appli pas encore possible : grisée, sans effet au survol. */
+  .ligne:disabled {
+    color: var(--texte-2);
+    opacity: 0.55;
+    cursor: default;
   }
 
   .ouvrir {

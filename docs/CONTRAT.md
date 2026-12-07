@@ -357,7 +357,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Menu de l'icône** : un menu Windows aux couleurs de l'appli, en blocs titrés.
   - **Ossature commune** : « Ouvrir » en gras, « État » (du texte, avec un point de couleur), puis en bas « Démarrer
     avec Windows » avec sa case et « Quitter ».
-  - **Entre les deux**, les blocs propres à l'appli : « Agir sans ouvrir » et « Aller à ».
+  - **Entre les deux**, les blocs propres à l'appli : « Agir sans ouvrir » et « Aller à » (`Appli::menu_icone`) ;
+    une ligne pas encore possible est grisée, jamais cachée.
   - « Voir la mise à jour » n'apparaît que si une version est disponible.
 - **Sous-menus** : en volet à côté de leur ligne. Chaque choix a un bouton radio, son nom, un détail, et « EN PLACE »
   sur celui qui tourne.

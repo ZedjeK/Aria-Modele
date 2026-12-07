@@ -148,6 +148,51 @@ aria-coeur = { …, features = ["fenetre", "echanges"] }
 - **Protocole** : `POST /v1/<échange>`, `Host: 127.0.0.1:<port>`, `Authorization: Bearer <jeton>`,
   `X-Aria-Appli: <Nom>`, corps JSON d'un mégaoctet au plus ; réponse `{"ok": …}` ou `{"erreur": "…"}`.
 
+### Icône de notification : état et menu
+
+Pour une appli en arrière-plan (`en_fond`), l'icône dit ce que fait l'appli : délavée quand rien n'est actif, pleine
+dès que quelque chose l'est, avec une pastille. Le socle ne devine rien : c'est l'appli qui le lui dit, à chaque
+changement de son métier. Sans cet appel, l'icône reste sur « Rien d'actif », même quand le service tourne.
+
+```rust
+use aria_coeur::fenetre::icone;
+
+// Le service démarre : icône pleine, ligne cyan dans le bloc « État » du menu.
+icone::changer(&app, |etat| etat.actif = Some("coffre en marche".to_owned()));
+// Il s'arrête : l'icône redevient délavée.
+icone::changer(&app, |etat| etat.actif = None);
+```
+
+`en_cours` (pastille cyan), `attention` (pastille orange) et `information` (pastille bleue) se règlent de la même
+façon (`aria_coeur::presence::EtatIcone`).
+
+Le menu de l'icône a une ossature fixe (« Ouvrir », « État », « Paramètres », « Démarrer avec Windows »,
+« Quitter »). L'appli y ajoute ses propres lignes :
+
+```rust
+use aria_coeur::fenetre::icone::EntreeMenu;
+
+const MENU: &[EntreeMenu] = &[
+    EntreeMenu::agir("ouvrir-le-coffre", "Ouvrir le coffre"), // bloc « Agir sans ouvrir »
+    EntreeMenu::aller_a("sauvegardes", "Sauvegardes"),        // « Aller à » : une page de l'interface
+];
+
+Appli::new(contexte, commandes)
+    .menu_icone(MENU)
+    .sur_menu(|app, id| {
+        if id == "ouvrir-le-coffre" {
+            ouvrir_le_coffre(app);
+        }
+    });
+
+// Une ligne pas encore possible est grisée, puis réactivée quand elle le devient.
+icone::activer_entree(&app, "ouvrir-le-coffre", false);
+```
+
+Une ligne « Agir » appelle le rappel hors du fil de l'interface, sans ouvrir la fenêtre ; une ligne « Aller à » ouvre
+la fenêtre sur la page qui porte son identifiant (`aller-a`, comme `outils.ouvrir`). Une ligne mal déclarée
+(identifiant vide ou en double, ou déjà dans le menu du socle) arrête le lancement avec son explication.
+
 ### Mise à jour refusée quand l'appli est occupée
 
 Toujours là, avec la fonction `fenetre`. Une appli qui ne doit pas se mettre à jour pendant une partie, un calcul ou un
