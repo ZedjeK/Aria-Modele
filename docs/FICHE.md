@@ -7,7 +7,7 @@ jour quand l'appli change.
 | --- | --- |
 | Nom | Aria {{NOM}} (dépôt et exe : `Aria-{{NOM}}`) |
 | Promesse | {{PROMESSE}} |
-| Élément orange du logo | {{ELEMENT_ORANGE}} |
+| Symbole de la cartouche | {{SYMBOLE}} (`docs/symbole.svg`) |
 | Fond animé | à renseigner : motif, ce qui est aléatoire, nombre par défaut |
 | Stack | {{STACK}} |
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |

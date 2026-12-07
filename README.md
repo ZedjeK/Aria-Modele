@@ -2,7 +2,7 @@
 > **Ce dépôt est le modèle des applis Aria.** Il ne se lance pas tel quel.
 > Crée ton appli avec « Use this template », clone-la, puis lance `.\init.ps1`
 > dans le dossier du clone : le script demande le nom, la stack, la promesse,
-> l'élément orange du logo, si l'appli sert en arrière-plan et son port local
+> le symbole de sa cartouche, si l'appli sert en arrière-plan et son port local
 > s'il y en a un, remplit tout et se supprime.
 >
 > Une stack : `rust-tauri` (Rust, Tauri 2, Svelte 5 en TypeScript). Elle tient
@@ -23,7 +23,7 @@
 
 <!-- MODELE:fin -->
 <p align="center">
-  <img src="docs/logo.png" width="160" alt="Logo d'Aria {{NOM}} : un A néon glitché avec {{ELEMENT_ORANGE}} orange">
+  <img src="docs/logo.png" width="160" alt="Logo d'Aria {{NOM}} : le A néon de la famille Aria dans sa cartouche, avec {{SYMBOLE}} orange">
 </p>
 
 <h1 align="center">Aria {{NOM}}</h1>

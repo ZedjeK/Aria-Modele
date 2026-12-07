@@ -53,7 +53,7 @@ Chaque appli est faite de son métier, posé sur le socle partagé du dépôt mo
 Chaque appli a sa fiche, `docs/FICHE.md` : ce qu'elle a de propre. Tu la lis avant toute modification et tu la
 tiens à jour quand l'appli change.
 
-- **Identité** : nom, promesse, élément orange du logo, fond animé (motif, ce qui est aléatoire, nombre par défaut).
+- **Identité** : nom, promesse, symbole de la cartouche, fond animé (motif, ce qui est aléatoire, nombre par défaut).
 - **Technique** : version du socle, modules en option activés, droits administrateur, moteurs et modèles utilisés,
   port local d'un service (s'il y en a un).
 - **Données** : données de l'utilisateur et données secrètes, écritures hors du dossier de données (dont le raccourci
@@ -233,10 +233,15 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 
 ### Bases
 
-- **Logo** : « A » néon glitché (blanc, cyan, bleu) dans un cadre biseauté, avec un élément orange propre à l'appli.
-- **Source du logo** : `docs/logo.svg`, seule source ; `tools\icone.ps1` en tire l'icône Windows (7 tailles, de 16 à
-  256 px), `docs/logo.png` et le logo du menu latéral. Tant que l'élément orange n'est pas dessiné, le logo reste
-  sans, pour qu'un oubli se voie.
+- **Logo** (décision 0016) : le « A » néon glitché de la famille (blanc, cyan, bleu, dans un cadre biseauté),
+  le même pour toutes les applis, dans une **cartouche** : en-tête « ARIA », vitrine qui montre le A, pied orange
+  avec le symbole et le nom de l'appli. En petit, la **mini-cartouche** : le A, puis le symbole sur une bande orange
+  pleine.
+- **Sources du logo** : `docs/logo.svg`, le A de la famille, qui ne se modifie pas (socle commun), et
+  `docs/symbole.svg`, le symbole de l'appli, seul dessin qui lui est propre. `tools\icone.ps1` en assemble la
+  cartouche, la mini-cartouche et l'aperçu GitHub, puis en tire l'icône Windows (7 tailles, de 16 à 256 px, depuis la
+  mini-cartouche), `docs/logo.png`, le logo du menu latéral et `docs/apercu-github.png` (à déposer à la main dans les
+  réglages du dépôt). Tant que le symbole n'est pas dessiné, la cartouche reste sans, pour qu'un oubli se voie.
 - **Polices** : Space Grotesk (interface), IBM Plex Mono (code), embarquées. Jamais Cascadia Mono.
 - **Palette** :
 
@@ -291,7 +296,7 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
   phrase d'un bandeau se replie au lieu d'être coupée. Au-delà de 1100 px, les pages restent centrées à cette largeur, sauf une page de travail que
   l'appli déclare large (un éditeur et son aperçu côte à côte), qui va jusqu'à 1760 px.
   `npm run rendu`, dans `socle/interface`, le vérifie à cinq tailles, de 900 × 600 à 2560 × 1440.
-- **Menu latéral**, à gauche, opaque : le logo de la famille (A néon, élément orange de l'appli), ARIA et le nom de
+- **Menu latéral**, à gauche, opaque : la mini-cartouche de l'appli, ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active
   marquée d'une barre cyan à gauche ; pour une appli en arrière-plan, « Quitter » en rouge sous un filet ; la version
   en bas.
@@ -344,7 +349,7 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 
 ### Icône et menu
 
-- **Icône de notification** : le logo de l'appli. Délavée quand rien n'est actif, pleine quand quelque chose l'est.
+- **Icône de notification** : la mini-cartouche de l'appli. Délavée quand rien n'est actif, pleine quand quelque chose l'est.
   Une seule pastille à la fois, par ordre de priorité :
 
   | Pastille | Sens |

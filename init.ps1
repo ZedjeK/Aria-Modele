@@ -6,7 +6,7 @@ Transforme ce dépôt modèle en appli Aria, puis se supprime.
 À lancer une seule fois, dans le dossier du clone :
 
     .\init.ps1
-    .\init.ps1 -Nom Atlas -Stack rust-tauri -Promesse "..." -ElementOrange "une boussole" -DemarrageAuto non -Port 8123
+    .\init.ps1 -Nom Atlas -Stack rust-tauri -Promesse "..." -Symbole "une boussole" -DemarrageAuto non -Port 8123
 
 Le script choisit la stack, remplit le nom et la promesse, fusionne les blocs propres à la stack, lance les tests,
 puis se supprime. Il ne fait aucun git add, aucun commit, aucun push et aucun appel à GitHub.
@@ -29,7 +29,8 @@ param(
     [string]$Nom,
     [string]$Stack,
     [string]$Promesse,
-    [string]$ElementOrange,
+    # Le symbole de l'appli, au pied de sa cartouche (décision 0016). -ElementOrange reste accepté.
+    [Alias('ElementOrange')][string]$Symbole,
     [ValidateSet('oui', 'non')][string]$DemarrageAuto,
     [int]$Port,
     [string]$Socle
@@ -50,7 +51,7 @@ function Demander([string]$question) {
     return (Read-Host $question).Trim()
 }
 
-# La promesse et l'élément orange sont recopiés dans du Markdown, du HTML, du JSON, du TOML, du Rust, du Svelte et des
+# La promesse et le symbole sont recopiés dans du Markdown, du HTML, du JSON, du TOML, du Rust, du Svelte et des
 # scripts : une ligne de texte simple. Un guillemet fermerait une chaîne, une accolade ouvrirait une expression Svelte.
 function Verifier-Texte([string]$quoi, [string]$valeur) {
     if (-not $valeur) { Arreter "$quoi est vide." }
@@ -121,8 +122,8 @@ if (-not ($stacks | Where-Object Name -eq $Stack)) {
 if (-not $Promesse) { $Promesse = Demander "Promesse de l'appli, en une phrase" }
 Verifier-Texte "la promesse" $Promesse
 
-if (-not $ElementOrange) { $ElementOrange = Demander "Élément orange du logo (exemple : une boussole)" }
-Verifier-Texte "l'élément orange" $ElementOrange
+if (-not $Symbole) { $Symbole = Demander "Symbole de l'appli, en orange au pied de sa cartouche (exemple : une boussole)" }
+Verifier-Texte "le symbole" $Symbole
 
 if (-not $DemarrageAuto) {
     $reponse = Demander "L'appli sert-elle en arrière-plan, avec démarrage automatique ? (o/N)"
@@ -236,7 +237,7 @@ $valeurs = [ordered]@{
     '{{NOM_MIN}}'        = $Nom.ToLowerInvariant()
     '{{NOM}}'            = $Nom
     '{{PROMESSE}}'       = $Promesse
-    '{{ELEMENT_ORANGE}}' = $ElementOrange
+    '{{SYMBOLE}}'        = $Symbole
     '{{PORT}}'           = $portTexte
     '{{ANNEE}}'          = [string](Get-Date).Year
     '{{STACK}}'          = $nomStack
@@ -349,7 +350,7 @@ Write-Host ""
 Write-Host "Aria $Nom est prête." -ForegroundColor Cyan
 Write-Host "La suite :"
 Write-Host "  1. Relis ce qui a changé : git status"
-Write-Host "  2. Dessine l'élément orange dans docs\logo.svg, puis lance .\tools\icone.ps1 (icône Windows, docs\logo.png, logo du menu)."
+Write-Host "  2. Dessine le symbole dans docs\symbole.svg, puis lance .\tools\icone.ps1 (cartouche, icône Windows, logo du menu, aperçu GitHub)."
 Write-Host "  3. Complète les lignes « à renseigner » de la fiche projet, dans docs\FICHE.md."
 Write-Host "  4. Fais le premier commit sur une branche feat/creation et amène-le par une PR (CONTRIBUTING.md)."
 Write-Host "  5. Après le premier passage vert de la CI sur main : .\tools\proteger-depot.ps1"
