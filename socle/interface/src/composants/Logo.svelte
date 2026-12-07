@@ -1,6 +1,6 @@
 <!--
-  Le logo de l'appli dans le menu latéral. L'appli le donne : interface/src/logo.svg, copie de docs/logo.svg écrite
-  par tools/icone.ps1 avec l'icône Windows. Le dessin ne se change que dans docs/logo.svg.
+  Le logo de l'appli dans le menu latéral. L'appli le donne : interface/src/logo.svg, la mini-cartouche (docs/icone.svg)
+  écrite par tools/icone.ps1 avec l'icône Windows. Elle se change par docs/symbole.svg, jamais à la main (décision 0016).
 -->
 <script lang="ts">
   interface Props {

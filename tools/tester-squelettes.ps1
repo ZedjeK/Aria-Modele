@@ -12,7 +12,7 @@ svelte-check, ses tests et son rendu à cinq tailles), à la même version.
 Puis, pour chaque dossier de stacks\ qui a un _socle\stack.json (ou seulement celui donné par -Stack) :
   1. init.ps1 crée une appli « Essai » dans une copie jetable du dépôt, sur le socle de ce clone (-Socle), et lance
      les tests de la stack ;
-  2. tools\icone.ps1, si la stack le fournit, tire l'icône Windows de docs\logo.svg ; build.ps1 compile l'exe ;
+  2. tools\icone.ps1, si la stack le fournit, assemble la cartouche et en tire l'icône Windows ; build.ps1 compile l'exe ;
      tools\empaqueter.ps1 en fait le zip et son empreinte ;
   3. le zip contient l'exe, BUILDINFO.txt et LICENCES-TIERS.txt ; tools\version.ps1 répond X.Y.Z.
 
@@ -163,7 +163,7 @@ try {
         # dans le code de la stack, dont la mise en forme est contrôlée par ses tests.
         $promesse = "Une appli pour essayer le squelette, avec une promesse assez longue pour dépasser la largeur qu'un formateur de code accepte sur une ligne."
         & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'init.ps1') `
-            -Nom Essai -Stack $s.Name -Promesse $promesse -ElementOrange 'une clé' `
+            -Nom Essai -Stack $s.Name -Promesse $promesse -Symbole 'une clé' `
             -DemarrageAuto oui -Port 0 -Socle $racine | Out-Host
         Verifier ($LASTEXITCODE -eq 0) "$($s.Name) : init.ps1 crée l'appli et ses tests passent"
         if ($LASTEXITCODE -ne 0) { continue }
@@ -189,11 +189,18 @@ try {
         $version = "$(& (Join-Path $c 'tools\version.ps1') | Select-Object -Last 1)".Trim()
         Verifier ($version -match '^\d+\.\d+\.\d+$') "$($s.Name) : tools\version.ps1 répond X.Y.Z ($version)"
 
-        # L'icône Windows tirée de docs\logo.svg (rendu par Edge), avant la compilation qui l'embarque dans l'exe.
+        # La cartouche assemblée (décision 0016), puis l'icône Windows qu'Edge en tire, avant la compilation qui
+        # l'embarque dans l'exe.
         $outilIcone = Join-Path $c 'tools\icone.ps1'
         if (Test-Path $outilIcone) {
             & $hote -NoProfile -ExecutionPolicy Bypass -File $outilIcone | Out-Host
-            Verifier ($LASTEXITCODE -eq 0) "$($s.Name) : tools\icone.ps1 tire l'icône de docs\logo.svg"
+            Verifier ($LASTEXITCODE -eq 0) "$($s.Name) : tools\icone.ps1 assemble la cartouche et tire l'icône Windows"
+            $produits = 'docs\cartouche.svg', 'docs\icone.svg', 'docs\apercu-github.svg', 'docs\logo.png', 'docs\apercu-github.png', 'appli\icons\icon.ico'
+            $manquants = @($produits | Where-Object { -not (Test-Path (Join-Path $c $_)) })
+            Verifier ($manquants.Count -eq 0) "$($s.Name) : la cartouche, la mini-cartouche, l'aperçu GitHub et l'icône sont écrits ($($manquants -join ', '))"
+            $cartoucheEssai = [IO.File]::ReadAllText((Join-Path $c 'docs\cartouche.svg'))
+            Verifier ($cartoucheEssai -match '>ESSAI</text>' -and $cartoucheEssai -match 'points="30,130 70,30') "$($s.Name) : la cartouche porte le nom de l'appli et le A de la famille"
+            Verifier ([IO.File]::ReadAllText((Join-Path $c 'interface\src\logo.svg')) -ceq [IO.File]::ReadAllText((Join-Path $c 'docs\icone.svg'))) "$($s.Name) : le menu latéral montre la mini-cartouche"
         }
 
         & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'build.ps1') | Out-Host
