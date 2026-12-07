@@ -174,7 +174,10 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   qu'elle a posée), puis supprime `programme\` une fois l'appli fermée. Les données restent, et l'appli dit où elles
   sont. Une case « Supprimer aussi mes données », décochée d'office, dit ce qui part (réglages, journal, sauvegardes,
   secrets) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
-  l'appli fermée, elle comprise. Le dossier commun `%USERPROFILE%\.Aria` n'est jamais touché.
+  l'appli fermée, elle comprise. Le dossier commun `%USERPROFILE%\.Aria` n'est jamais touché. Une appli dont le
+  dossier de données garde ce qui n'est pas à elle seule (une ancienne version reprise sur place, des modèles lourds)
+  déclare les dossiers que l'effacement garde (`Appli::garder_a_l_effacement`) : le dialogue les nomme quand la case
+  est cochée, et ils restent avec le journal de la désinstallation.
 
 ### Modules en option
 
@@ -297,7 +300,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
   le chemin et chaque pastille de la barre de titre tiennent sur une ligne (fenêtre étroite, le détail des pastilles
   passe dans leur infobulle), le texte d'une case reste à côté d'elle, les boutons d'une même ligne restent alignés, la
   phrase d'un bandeau se replie au lieu d'être coupée. Au-delà de 1100 px, les pages restent centrées à cette largeur, sauf une page de travail que
-  l'appli déclare large (un éditeur et son aperçu côte à côte), qui va jusqu'à 1760 px.
+  l'appli déclare large (un éditeur et son aperçu côte à côte), qui va jusqu'à 1760 px, ou pleine (une
+  conversation sur un grand écran), qui prend toute la largeur de la zone.
   `npm run rendu`, dans `socle/interface`, le vérifie à cinq tailles, de 900 × 600 à 2560 × 1440.
 - **Menu latéral**, à gauche, opaque : la mini-cartouche de l'appli, ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active

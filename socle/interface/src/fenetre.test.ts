@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { pageExiste, pageLarge, type Famille } from './fenetre';
+import { pageExiste, pageLarge, pagePleine, type Famille } from './fenetre';
 
 const familles: Famille[] = [
-  { titre: 'Travail', pages: [{ id: 'editeur', titre: 'Éditeur', large: true }, { id: 'accueil', titre: 'Accueil' }] },
+  {
+    titre: 'Travail',
+    pages: [
+      { id: 'editeur', titre: 'Éditeur', large: true },
+      { id: 'accueil', titre: 'Accueil' },
+      { id: 'conversation', titre: 'Conversation', pleine: true },
+    ],
+  },
   { titre: 'Appli', pages: [{ id: 'journal', titre: 'Journal' }] },
 ];
+
+describe('pagePleine', () => {
+  it('est vraie pour une page déclarée pleine seulement', () => {
+    expect(pagePleine(familles, 'conversation')).toBe(true);
+    expect(pagePleine(familles, 'editeur')).toBe(false);
+    expect(pagePleine(familles, 'journal')).toBe(false);
+    expect(pagePleine(familles, 'absente')).toBe(false);
+  });
+});
 
 describe('pageLarge', () => {
   it('est vraie pour une page déclarée large seulement', () => {

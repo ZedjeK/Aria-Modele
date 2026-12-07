@@ -243,7 +243,7 @@ fn confier(dossier: &Dossier, effacer: bool) -> Result<(), String> {
 /// La copie de l'exe, lancée avec `--finir-desinstallation <numéro>` : attend la fin de l'appli, vide
 /// `programme\` et note le bilan au journal. Avec `effacer`, efface ensuite tout le dossier de données, elle comprise
 /// (par `cmd`, une fois arrêtée). Seulement depuis `cache\desinstallation\` ; ailleurs, rien.
-pub fn finir(dossier: &Dossier, processus: u32, effacer: bool) {
+pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, &str)]) {
     let cache = dossier.cache();
     let aide = std::env::current_exe().is_ok_and(|exe| desinstallation::est_l_aide(&exe, &cache));
     if !aide {
@@ -261,13 +261,14 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool) {
     };
     journal::consigner(dossier, GENRE, &format!("Programme : {texte}"));
     if effacer {
-        effacer_donnees(dossier);
+        effacer_donnees(dossier, gardes);
     }
 }
 
-/// Efface le dossier de données : tout de suite, sauf la copie de fin, qui tourne ; puis le dossier entier, par
-/// `cmd`, une fois la copie arrêtée. Rien n'est effacé si le dossier n'est pas celui d'une appli Aria.
-fn effacer_donnees(dossier: &Dossier) {
+/// Efface le dossier de données : tout de suite, sauf la copie de fin, qui tourne, et les dossiers que l'appli garde
+/// (`Appli::garder_a_l_effacement`) ; puis, par `cmd`, une fois la copie arrêtée, le dossier entier, ou seulement
+/// `cache\` s'il y a des dossiers gardés. Rien n'est effacé si le dossier n'est pas celui d'une appli Aria.
+fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     let racine = dossier.racine();
     let Some(profil) = profil().filter(|_| effacable(racine)) else {
         journal::consigner(
@@ -277,8 +278,20 @@ fn effacer_donnees(dossier: &Dossier) {
         );
         return;
     };
-    let restes = desinstallation::effacer_donnees_sauf_aide(racine);
-    let Some(commande) = desinstallation::commande_effacement(racine) else {
+    let noms: Vec<&str> = gardes.iter().map(|(nom, _)| *nom).collect();
+    let gardes_presents: Vec<&str> = noms
+        .iter()
+        .copied()
+        .filter(|nom| racine.join(nom).exists())
+        .collect();
+    let restes = desinstallation::effacer_donnees_sauf_aide(racine, &noms);
+    // Avec des dossiers gardés, le dossier de données reste : cmd n'emporte que cache\, où tourne la copie de fin.
+    let cible = if gardes_presents.is_empty() {
+        racine.to_path_buf()
+    } else {
+        dossier.cache()
+    };
+    let Some(commande) = desinstallation::commande_effacement(&cible) else {
         // Le journal a déjà été effacé : il est recréé pour dire ce qui reste.
         journal::consigner(
             dossier,
@@ -288,10 +301,18 @@ fn effacer_donnees(dossier: &Dossier) {
         return;
     };
     // Cette ligne part avec le dossier si cmd l'efface ; elle ne reste que si l'effacement a échoué.
-    let mut note = format!(
-        "Données : pas entièrement effacées, supprime {} à la main",
-        racine.display()
-    );
+    let mut note = if gardes_presents.is_empty() {
+        format!(
+            "Données : pas entièrement effacées, supprime {} à la main",
+            racine.display()
+        )
+    } else {
+        format!(
+            "Données : effacées, sauf {} (gardés par l'appli), dans {}",
+            gardes_presents.join(", "),
+            racine.display()
+        )
+    };
     if !restes.is_empty() {
         note.push_str(&format!(
             " (encore utilisés au premier essai : {})",

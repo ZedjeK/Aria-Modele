@@ -12,7 +12,17 @@ export interface Famille {
      * des autres pages, jusqu'à 1760 px.
      */
     large?: boolean;
+    /**
+     * Une page de travail qui prend toute la largeur de la zone, sans limite (une conversation sur un grand écran).
+     * Elle l'emporte sur `large`.
+     */
+    pleine?: boolean;
   }[];
+}
+
+/** La page demandée est-elle déclarée pleine ? Une page inconnue ne l'est pas. */
+export function pagePleine(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id && page.pleine === true));
 }
 
 /** La page demandée est-elle déclarée large ? Une page inconnue ne l'est pas. */

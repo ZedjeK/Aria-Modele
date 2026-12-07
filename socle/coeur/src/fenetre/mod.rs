@@ -64,6 +64,8 @@ pub struct Etat {
     pub effacer_donnees: AtomicBool,
     /// Ce que l'ancienne version a laissé, déclaré par l'appli (`Appli::ancienne_version`).
     pub ancienne: Option<crate::ancienne_version::Restes>,
+    /// Les dossiers que l'effacement des données garde (`Appli::garder_a_l_effacement`).
+    pub garder_a_l_effacement: &'static [(&'static str, &'static str)],
 }
 
 /// Le gestionnaire des commandes de l'appli, tel que `tauri::generate_handler!` le rend.
@@ -85,6 +87,7 @@ pub struct Appli {
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
     fond_par_defaut: Option<(i64, i64)>,
+    garder_a_l_effacement: &'static [(&'static str, &'static str)],
     empechement: Option<mise_a_jour::Empechement>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
@@ -114,6 +117,7 @@ impl Appli {
             sur_menu: None,
             ancienne: None,
             fond_par_defaut: None,
+            garder_a_l_effacement: &[],
             empechement: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
@@ -226,6 +230,16 @@ impl Appli {
         self
     }
 
+    /// Les dossiers du dossier de données que « Supprimer aussi mes données » garde à la désinstallation, avec ce
+    /// qu'ils contiennent, pour le dialogue (`("models", "les modèles de la version 0.27, 26 Go")`) : une ancienne
+    /// version reprise sur place, des fichiers lourds partagés. Des noms seuls, à la racine ; ni `cache` ni
+    /// `programme`. Sans cet appel, tout le dossier s'efface.
+    #[must_use]
+    pub fn garder_a_l_effacement(mut self, gardes: &'static [(&'static str, &'static str)]) -> Self {
+        self.garder_a_l_effacement = gardes;
+        self
+    }
+
     /// Empêche la mise à jour intégrée tant que l'appli est occupée (une partie, un calcul, un banc d'essai).
     /// `occupee` rend `Some(raison)` quand la mise à jour doit attendre, `None` sinon ; le dialogue de mise à jour
     /// montre « mise à jour impossible pour l'instant : » suivi de la raison, telle quelle. Elle est demandée avant
@@ -252,6 +266,8 @@ pub fn lancer(identite: Identite, appli: Appli) {
 }
 
 fn demarrer(appli: Appli) -> Result<(), String> {
+    let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
+    crate::desinstallation::verifier_gardes(&noms_gardes)?;
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
     if let Some((minimum, maximum)) = appli.fond_par_defaut {
         crate::reglages::definir_fond_par_defaut(minimum, maximum)?;
@@ -261,7 +277,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Copie de l'exe qui finit une désinstallation : ni fenêtre ni Tauri ; elle vide programme\ et s'arrête.
     if let Some(processus) = crate::desinstallation::processus_a_attendre(&arguments) {
         let effacer = crate::desinstallation::effacer_demande(&arguments);
-        desinstallation::finir(&dossier, processus, effacer);
+        desinstallation::finir(&dossier, processus, effacer, appli.garder_a_l_effacement);
         return Ok(());
     }
     // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
@@ -330,6 +346,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         sur_menu,
         ancienne,
         fond_par_defaut: _,
+        garder_a_l_effacement,
         empechement,
         #[cfg(feature = "fichiers")]
         types_fichiers,
@@ -371,6 +388,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             desinstallee: AtomicBool::new(false),
             effacer_donnees: AtomicBool::new(false),
             ancienne,
+            garder_a_l_effacement,
         })
         .manage(icone::Presence::default())
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))

@@ -247,9 +247,32 @@ pub fn racine_effacable(racine: &Path, profil: &Path) -> bool {
         && nom[".Aria-".len()..].bytes().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// Efface tout le dossier de données, sauf la copie de fin (`cache\desinstallation\`), qui tourne encore : elle
-/// part ensuite avec le dossier (voir [`commande_effacement`]). Renvoie ce qui n'a pas pu l'être.
-pub fn effacer_donnees_sauf_aide(racine: &Path) -> Vec<String> {
+/// Les dossiers que l'appli garde quand l'utilisateur efface ses données (`Appli::garder_a_l_effacement`) sont-ils
+/// acceptables ? Un nom seul, à la racine du dossier de données, sans `..` ni séparateur, ni point ou espace final ;
+/// jamais `cache` (la copie de fin y tourne) ni `programme` (vidé par la désinstallation).
+///
+/// # Errors
+/// Le premier nom refusé, avec la raison.
+pub fn verifier_gardes(noms: &[&str]) -> Result<(), String> {
+    for nom in noms {
+        let refus = |raison: &str| Err(format!("garder à l'effacement « {nom} » : {raison}"));
+        if nom.trim().is_empty() || *nom == "." || *nom == ".." || nom.contains(['\\', '/', ':']) {
+            return refus("un nom seul est attendu, à la racine du dossier de données");
+        }
+        if nom.ends_with(['.', ' ']) {
+            return refus("un nom ne finit ni par un point ni par une espace");
+        }
+        if ["cache", "programme"].iter().any(|r| r.eq_ignore_ascii_case(nom)) {
+            return refus("le socle le vide à la désinstallation");
+        }
+    }
+    Ok(())
+}
+
+/// Efface tout le dossier de données, sauf la copie de fin (`cache\desinstallation\`), qui tourne encore, et les
+/// dossiers `garder` que l'appli déclare. La copie part ensuite avec `cache\`, ou avec tout le dossier s'il n'y a rien
+/// à garder (voir [`commande_effacement`]). Renvoie ce qui n'a pas pu l'être.
+pub fn effacer_donnees_sauf_aide(racine: &Path, garder: &[&str]) -> Vec<String> {
     let aide = dossier_aide(&racine.join("cache"));
     let mut restes = Vec::new();
     let mut effacer = |chemin: &Path| {
@@ -264,6 +287,13 @@ pub fn effacer_donnees_sauf_aide(racine: &Path) -> Vec<String> {
     };
     for entree in fs::read_dir(racine).into_iter().flatten().flatten() {
         let chemin = entree.path();
+        let nom = entree.file_name();
+        if garder
+            .iter()
+            .any(|g| nom.to_str().is_some_and(|n| n.eq_ignore_ascii_case(g)))
+        {
+            continue;
+        }
         if chemin == racine.join("cache") {
             for sous in fs::read_dir(&chemin).into_iter().flatten().flatten() {
                 if sous.path() != aide {
@@ -508,7 +538,7 @@ mod tests {
         fs::create_dir_all(racine.join("sauvegardes")).unwrap();
         fs::write(racine.join("reglages.json"), "{}").unwrap();
         fs::write(racine.join("sauvegardes").join("x.json"), "{}").unwrap();
-        assert!(effacer_donnees_sauf_aide(&racine).is_empty());
+        assert!(effacer_donnees_sauf_aide(&racine, &[]).is_empty());
         let restes: Vec<_> = fs::read_dir(&racine)
             .unwrap()
             .flatten()
@@ -517,6 +547,36 @@ mod tests {
         assert_eq!(restes, ["cache"]);
         assert!(aide.join("Aria-Essai.exe").is_file());
         assert!(!racine.join("cache").join("webview").exists());
+    }
+
+    #[test]
+    fn l_effacement_garde_les_dossiers_declares_par_l_appli() {
+        let temp = tempfile::tempdir().unwrap();
+        let racine = temp.path().join(".Aria-Essai");
+        let aide = dossier_aide(&racine.join("cache"));
+        fs::create_dir_all(&aide).unwrap();
+        fs::create_dir_all(racine.join("models").join("llama")).unwrap();
+        fs::write(racine.join("models").join("llama").join("poids.gguf"), "26 Go").unwrap();
+        fs::create_dir_all(racine.join("data")).unwrap();
+        fs::write(racine.join("reglages.json"), "{}").unwrap();
+        assert!(effacer_donnees_sauf_aide(&racine, &["Models"]).is_empty());
+        let mut restes: Vec<_> = fs::read_dir(&racine)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        restes.sort();
+        assert_eq!(restes, ["cache", "models"]);
+        assert!(racine.join("models").join("llama").join("poids.gguf").is_file());
+    }
+
+    #[test]
+    fn un_nom_garde_est_seul_et_hors_du_socle() {
+        assert!(verifier_gardes(&["models", "code", "engines"]).is_ok());
+        assert!(verifier_gardes(&[]).is_ok());
+        for nom in ["", "..", r"a\b", "a/b", "C:x", "models.", "Cache", "programme"] {
+            assert!(verifier_gardes(&[nom]).is_err(), "{nom:?} aurait dû être refusé");
+        }
     }
 
     #[test]

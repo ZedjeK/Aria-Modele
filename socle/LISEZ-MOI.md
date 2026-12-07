@@ -274,8 +274,23 @@ dossier `rendu/` ne fait pas partie du paquet.
 ### Page large
 
 Les pages tiennent dans 1100 px. Une page de travail qui a besoin de largeur le dit dans sa famille,
-`{ id: 'editeur', titre: 'Éditeur', large: true }` : elle va jusqu'à 1760 px. La largeur utile reste à vérifier par
-l'appli à 900 × 600, où la page large est aussi étroite que les autres.
+`{ id: 'editeur', titre: 'Éditeur', large: true }` : elle va jusqu'à 1760 px. Une page qui doit prendre toute la
+largeur de la zone, même sur un très grand écran, se déclare `pleine: true` (elle l'emporte sur `large`). La largeur
+utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
+
+### Garder des dossiers à l'effacement des données
+
+« Désinstaller » avec « Supprimer aussi mes données » efface tout le dossier de données. Une appli qui y garde ce
+qui doit survivre (l'ancienne version reprise sur place, des modèles de plusieurs gigaoctets) le déclare côté Rust :
+
+```rust
+Appli::new(contexte, commandes)
+    .garder_a_l_effacement(&[("models", "les modèles de la version 0.27, 26 Go")])
+```
+
+Des noms seuls, à la racine du dossier de données ; ni `cache` (la copie de fin y tourne) ni `programme`. Un nom
+refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ce qui reste et pourquoi ;
+la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
 
 ### Motif du fond animé
 

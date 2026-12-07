@@ -37,6 +37,14 @@ export interface Identite {
   dossier: string;
   /** Les modules en option activés dans la crate (« fichiers »…). */
   modules: string[];
+  /** Les dossiers que « Supprimer aussi mes données » garde (`Appli::garder_a_l_effacement`), avec leur contenu. */
+  garder: Garde[];
+}
+
+/** Un dossier du dossier de données gardé à l'effacement. */
+export interface Garde {
+  nom: string;
+  pourquoi: string;
 }
 
 export const identite = (): Promise<Identite> => invoke<Identite>('identite');
