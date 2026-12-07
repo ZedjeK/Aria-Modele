@@ -6,6 +6,16 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.6.0
+
+Pas encore publiée. Ce que demandent les refontes en cours.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #138 | Interface et cœur : snippet facultatif `menu(page, outils)` de `Fenetre`, un contenu propre à l'appli dans le menu latéral, sous ses familles, avec son propre défilement ; le menu passe alors à 256 px et la famille du socle (Journal, Paramètres) descend en bas, sans titre. `Appli::fond_par_defaut(minimum, maximum)` pour le nombre d'éléments du fond au premier lancement. Contrat, « Menu latéral » et « Fond animé ». Demandé par Aria Pilote |
+
 ## v2.5.0
 
 Ce que la refonte d'Aria Vault a appris au socle : un client HTTPS partagé, un plantage qui se dit, des secrets qui
