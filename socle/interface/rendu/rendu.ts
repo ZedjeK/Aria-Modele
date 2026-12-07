@@ -68,6 +68,16 @@ const reponses: Record<string, unknown> = {
     ],
   },
   fichiers_ouverts: [],
+  // Le panneau « Ancienne version » des Paramètres, avec un chemin long qui doit se replier.
+  apercu_ancienne_version: {
+    repriseFaite: true,
+    restes: [
+      { genre: 'fichier', chemin: 'C:\\Users\\zeman\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 68_933_632 },
+      { genre: 'dossier', chemin: 'C:\\Users\\zeman\\AppData\\Local\\AriaEssai', detail: '', taille: 246_000_000 },
+      { genre: 'demarrage', chemin: 'AriaEssai', detail: '"C:\\Ancien\\AriaEssai.exe" -tray', taille: 0 },
+    ],
+    enCours: [],
+  },
 };
 
 mockIPC((commande) => reponses[commande] ?? null, { shouldMockEvents: true });

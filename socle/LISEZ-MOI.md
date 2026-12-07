@@ -193,6 +193,33 @@ Une ligne « Agir » appelle le rappel hors du fil de l'interface, sans ouvrir l
 la fenêtre sur la page qui porte son identifiant (`aller-a`, comme `outils.ouvrir`). Une ligne mal déclarée
 (identifiant vide ou en double, ou déjà dans le menu du socle) arrête le lancement avec son explication.
 
+### Ranger l'ancienne version
+
+Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
+racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de démarrage avec
+Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
+
+```rust
+use aria_coeur::ancienne_version::Restes;
+
+Appli::new(contexte, commandes)
+    .reprendre(ancien_dossier, reprendre_les_donnees)
+    .ancienne_version(Restes {
+        // Des noms seuls, à la racine du dossier de données.
+        dans_le_dossier: vec!["Aria-Vault.exe".into(), "config.json".into(), "certificats".into()],
+        // Des chemins complets, hors du dossier de données.
+        ailleurs: vec![PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("AriaVault")],
+        // Les entrées de `Run` sous un autre nom ; celle au nom de l'appli est reprise par l'exe installé.
+        demarrage: vec![],
+    })
+```
+
+Une fois la reprise faite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste et sa taille. Le
+rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
+entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
+`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste. Un nom qui sortirait du dossier, ou
+que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
+
 ### Mise à jour refusée quand l'appli est occupée
 
 Toujours là, avec la fonction `fenetre`. Une appli qui ne doit pas se mettre à jour pendant une partie, un calcul ou un
