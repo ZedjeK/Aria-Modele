@@ -113,12 +113,16 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
 
 - [ ] Le parcours principal se fait entièrement au clavier, et le focus se voit partout.
 - [ ] Windows réglé sur « moins d'animations » : le fond animé devient une image fixe.
+- [ ] Le fond animé est le motif de la fiche (ligne « Fond animé »), pas celui du socle ni l'exemple du squelette.
 
 ## Modules activés
 
 Seulement ceux que la fiche déclare.
 
 - [ ] Démarrage avec Windows : la case suit l'état réel ; `--silencieux` démarre l'appli dans l'icône de notification.
+- [ ] Icône de notification : elle passe pleine, avec une ligne dans le bloc « État » de son menu, quand le métier de
+  l'appli tourne, et redevient délavée quand il s'arrête ; chaque ligne propre à l'appli dans son menu fait ce qu'elle
+  dit, et une ligne pas encore possible est grisée.
 - [ ] Moteur local : le moteur démarre, répond, et une mise à jour hors de la plage acceptée n'est pas proposée.
 - [ ] Notifications : elles se coupent dans les réglages.
 - [ ] Raccourcis globaux : un conflit avec un autre programme est signalé.

@@ -4,7 +4,7 @@
   et ses pages.
 -->
 <script lang="ts">
-  import { Fenetre, type Famille, type Pastille } from 'aria-interface';
+  import { Fenetre, type Famille, type MotifFond, type Pastille } from 'aria-interface';
   import logo from './logo.svg';
   import Accueil from './pages/Accueil.svelte';
 
@@ -15,6 +15,18 @@
   let fraction = $state<number | null>(null);
   let mesure = $state('');
 
+  // Le fond animé dit ce que fait l'appli : à remplacer par le motif de la fiche (docs/FICHE.md, ligne « Fond
+  // animé »). Exemple : un dé qui roule à travers la zone. Voir socle/LISEZ-MOI.md du modèle, « Motif du fond animé ».
+  const motif: MotifFond = ({ contexte, x, y, taille, avance, couleur, ratio, hasard }) => {
+    const cote = taille * 4;
+    contexte.translate(x, y);
+    contexte.rotate(hasard.angle + hasard.sens * avance * Math.PI * 4);
+    contexte.globalAlpha = 0.5;
+    contexte.strokeStyle = couleur;
+    contexte.lineWidth = ratio;
+    contexte.strokeRect(-cote / 2, -cote / 2, cote, cote);
+  };
+
   const pastilles: Pastille[] = $derived([
     {
       nom: 'Disque',
@@ -24,7 +36,7 @@
   ]);
 </script>
 
-<Fenetre {logo} {familles} {pastilles}>
+<Fenetre {logo} {familles} {pastilles} {motif}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
       <Accueil identite={outils.identite} bind:fraction bind:mesure signaler={outils.signaler} />

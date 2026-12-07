@@ -8,6 +8,7 @@
 mod commandes;
 mod disque;
 
+use aria_coeur::fenetre::icone::EntreeMenu;
 use aria_coeur::fenetre::{self, Appli};
 use aria_coeur::identite::Identite;
 
@@ -26,12 +27,22 @@ const IDENTITE: Identite = Identite {
     en_fond: {{EN_FOND}},
 };
 
+/// Les lignes de l'appli dans le menu de l'icône de notification (appli en arrière-plan). À adapter : « Agir sans
+/// ouvrir » (`EntreeMenu::agir`, fait par `Appli::sur_menu`) et « Aller à » (`EntreeMenu::aller_a`, une page de
+/// l'interface). Voir socle/LISEZ-MOI.md du modèle, « Icône de notification : état et menu ».
+const MENU_ICONE: &[EntreeMenu] = &[EntreeMenu::aller_a("accueil", "Accueil")];
+
+// L'état de l'icône de notification, lui, vient de l'appli : à chaque changement de son métier (un service démarre,
+// s'arrête, demande attention), elle appelle `fenetre::icone::changer`. Sans cet appel, l'icône reste délavée sur
+// « Rien d'actif », même quand l'appli travaille.
+
 fn main() {
     fenetre::lancer(
         IDENTITE,
         Appli::new(
             tauri::generate_context!(),
             tauri::generate_handler![commandes::mesurer_disque, commandes::essayer_tache_longue],
-        ),
+        )
+        .menu_icone(MENU_ICONE),
     );
 }
