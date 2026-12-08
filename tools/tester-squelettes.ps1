@@ -94,7 +94,7 @@ function Reussit([scriptblock]$commande) {
 # Lance l'exe, vérifie qu'il tient 15 secondes et qu'il note son lancement dans son journal, puis l'arrête. Avec
 # -Interface (fenêtre principale), vérifie aussi que l'interface s'est montée : une fenêtre vide (une dépendance qui
 # échoue au chargement) laisse l'exe tourner et noter son lancement, sans rien afficher.
-function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface) {
+function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Quitter) {
     if ($env:OS -ne 'Windows_NT' -or -not (Test-Path -LiteralPath $exe)) { return }
     $journal = Join-Path $env:USERPROFILE '.Aria-Essai\journal.json'
     $avant = if (Test-Path $journal) { (Get-Item $journal).LastWriteTimeUtc } else { [datetime]::MinValue }
@@ -114,6 +114,21 @@ function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface) {
             if (-not $montee) { Start-Sleep -Seconds 2 }
         }
         Verifier $montee "$quoi monte son interface (pas de fenêtre vide)"
+    }
+    if ($Quitter -and $tient) {
+        # « --quitter » passe par l'instance unique : l'appli ouverte se ferme d'elle-même, sans qu'on la tue.
+        $demande = Start-Process -FilePath $exe -ArgumentList '--quitter' -PassThru
+        $fermee = $processus.WaitForExit(20000)
+        Verifier $fermee "$quoi se ferme quand un second lancement demande --quitter"
+        Verifier ([IO.File]::ReadAllText($journal) -match 'fermeture demandée par --quitter') "$quoi note la fermeture demandée au journal"
+        if (-not $demande.WaitForExit(20000)) { Stop-Process -Id $demande.Id -Force -ErrorAction SilentlyContinue }
+        $tient = -not $processus.HasExited
+        # Sans appli ouverte, « --quitter » s'arrête seul, sans fenêtre.
+        $seul = Start-Process -FilePath $exe -ArgumentList '--quitter' -PassThru
+        $arrete = $seul.WaitForExit(30000)
+        Verifier $arrete "$quoi lancé seul avec --quitter s'arrête sans rester ouvert"
+        if (-not $arrete) { Stop-Process -Id $seul.Id -Force -ErrorAction SilentlyContinue }
+        Verifier ([IO.File]::ReadAllText($journal) -match 'aucune appli ouverte à fermer') "$quoi note qu'il n'y avait rien à fermer"
     }
     if ($tient) { Stop-Process -Id $processus.Id -Force -ErrorAction SilentlyContinue }
 }
@@ -222,7 +237,7 @@ try {
 
         # L'exe se lance et tient : un plantage au démarrage (capacité refusée, panique) l'arrêterait aussitôt. Compilé
         # sans fichiers.txt à côté de lui, il ouvre sa fenêtre principale et attend.
-        Essayer-Exe $exeSortie "$($s.Name) : l'exe compilé (fenêtre principale)" -Interface
+        Essayer-Exe $exeSortie "$($s.Name) : l'exe compilé (fenêtre principale)" -Interface -Quitter
 
         & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'tools\empaqueter.ps1') | Out-Host
         $zip = Join-Path $c ".work\release\Aria-Essai-$version.zip"

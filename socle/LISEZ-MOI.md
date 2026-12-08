@@ -251,6 +251,14 @@ Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle
 bibliothèque qui y écrit (`o.toString = …`, cas de `@xterm/xterm` 6 dans Aria Pilote) échoue au chargement. On ne
 retire pas la protection : l'appli corrige côté interface, avant le chargement de la bibliothèque.
 
+### Fermer l'appli de l'extérieur
+
+`Aria-<Nom>.exe --quitter` ferme l'appli déjà ouverte, comme « Quitter » : l'instance unique lui transmet la demande,
+et le journal note « fermeture demandée par --quitter ». Sans appli ouverte, ce lancement s'arrête seul, sans fenêtre
+ni installation ni reprise (« aucune appli ouverte à fermer » au journal). Pour un script, une installation ou un
+essai, qui n'avaient jusqu'ici que l'arrêt forcé du processus. `tools\tester-squelettes.ps1` l'essaie sur l'exe
+compilé.
+
 ### Les commandes du socle
 
 `src/fenetre/liste.rs` les liste. `build.rs` les publie à l'appli (`DEP_ARIA_COEUR_COMMANDES`), qui les autorise avec

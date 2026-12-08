@@ -120,7 +120,8 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
 
 ### Lancement et présence
 
-- **Instance unique** : relancer l'exe ramène la fenêtre existante.
+- **Instance unique** : relancer l'exe ramène la fenêtre existante ; `Aria-<Nom>.exe --quitter` la ferme comme
+  « Quitter », et s'arrête seul sans fenêtre quand l'appli n'est pas ouverte.
 - **Assistant de premier lancement** : au premier lancement après l'installation, un assistant à étapes présente
   l'appli et règle l'essentiel. Il se rouvre depuis les Paramètres.
 - **Tâches longues** : une opération qui peut durer montre sa progression, s'annule, et ne fige jamais la fenêtre.
