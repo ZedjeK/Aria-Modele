@@ -31,6 +31,7 @@ pub const COMMANDES: &[&str] = &[
     "erreur_interface",
     "apercu_ancienne_version",
     "ranger_ancienne_version",
+    "ancienne_version_proposee",
     "annuler_tache",
 ];
 

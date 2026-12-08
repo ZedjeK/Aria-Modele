@@ -185,6 +185,14 @@ pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version
         .map(|restes| ancienne_version::apercu(&etat.dossier, restes))
 }
 
+/// Note que la fenêtre a proposé d'elle-même de ranger l'ancienne version : elle ne le refera plus, le rangement
+/// reste dans les Paramètres.
+#[tauri::command]
+pub fn ancienne_version_proposee(etat: State<'_, Etat>) -> Result<(), String> {
+    ancienne_version::noter_proposee(&etat.dossier)
+        .map_err(|e| format!("le témoin de la proposition n'a pas pu être écrit : {e}"))
+}
+
 /// Range ce qui reste de l'ancienne version dans `sauvegardes\ancienne-version-<date>\`, à la demande de
 /// l'utilisateur ; rien n'est supprimé.
 #[tauri::command(async)]

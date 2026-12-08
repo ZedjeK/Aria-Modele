@@ -25,6 +25,7 @@
     "allow-erreur-interface",
     "allow-apercu-ancienne-version",
     "allow-ranger-ancienne-version",
+    "allow-ancienne-version-proposee",
     "allow-annuler-tache",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

@@ -214,8 +214,16 @@ Appli::new(contexte, commandes)
     })
 ```
 
-Une fois la reprise faite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste et sa taille. Le
-rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
+Restes vus sur les postes après une refonte : l'exe et le journal de l'ancienne version à la racine de son dossier,
+son entrée de `Run`, et dans `AppData` son WebView (`Roaming\<Nom>.exe\EBWebView`), son installation
+(`Local\Programs\<Nom>`) et son cache (`Local\<Nom>`). Une ancienne version qui n'est pas déclarée n'est jamais
+rangée : son entrée de démarrage la relancerait à chaque ouverture de session, et son journal peut garder des secrets
+en clair.
+
+Une fois la reprise faite, la fenêtre propose d'elle-même le rangement à son ouverture, une seule fois (témoin
+`cache\ancienne-version-proposee`) ; pas par-dessus l'assistant du premier lancement ni le dialogue de mise à jour :
+ce sera alors au lancement suivant. Ensuite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste
+et sa taille. Le rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
 entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
 `rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.

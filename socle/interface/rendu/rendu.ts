@@ -78,6 +78,8 @@ const reponses: Record<string, unknown> = {
       { genre: 'demarrage', chemin: 'AriaEssai', detail: '"C:\\Ancien\\AriaEssai.exe" -tray', taille: 0 },
     ],
     enCours: [],
+    // Déjà proposée : le banc montre les pages, sans le dialogue posé dessus à l'ouverture.
+    proposee: true,
   },
 };
 
