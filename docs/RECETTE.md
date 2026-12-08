@@ -107,6 +107,10 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
 
 ## Fenêtre
 
+- [ ] La fenêtre principale s'affiche avec son contenu, jamais vide, et le journal note « interface montée ». Après
+  l'ajout ou la montée d'une bibliothèque de l'interface, c'est l'exe qui le vérifie, pas les tests : avec
+  `freezePrototype` (`tauri.conf.json`), une bibliothèque qui écrit sur un prototype (`o.toString = …`) échoue au
+  chargement et laisse la fenêtre vide, tests et CI verts.
 - [ ] La fenêtre se déplace en l'attrapant n'importe où dans la bande du haut, chemin, pastilles et logo du menu
   compris ; un double clic l'agrandit, un autre la rend à sa taille.
 - [ ] Réduite au plus petit (900 × 600) puis en plein écran : rien ne déborde, aucune case n'est séparée de son texte,
