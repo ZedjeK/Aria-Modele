@@ -154,6 +154,16 @@ try {
         Verifier (($liste -join ',') -eq 'Aria-Essai.txt,BUILDINFO.txt,LICENCES-TIERS.txt') "fichiers.txt liste tout le zip, sauf lui-même ($($liste -join ','))"
     }
 
+    # Une version d'essai (décision 0014) s'empaquette aussi ; un autre suffixe est refusé.
+    $versionAppli = Join-Path $c 'tools\version.ps1'
+    [IO.File]::WriteAllText($versionAppli, "'1.2.3-essai.1'`n")
+    & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null
+    Verifier (Test-Path (Join-Path $c '.work\release\Aria-Essai-1.2.3-essai.1.zip')) "empaqueter.ps1 produit Aria-Essai-1.2.3-essai.1.zip"
+    [IO.File]::WriteAllText($versionAppli, "'1.2.3-beta.1'`n")
+    $refuse = $false
+    try { & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null } catch { $refuse = $true }
+    Verifier $refuse "empaqueter.ps1 refuse la version 1.2.3-beta.1"
+
     Write-Host "2. Un port déjà pris est refusé"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8075
