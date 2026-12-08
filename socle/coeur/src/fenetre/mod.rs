@@ -36,7 +36,7 @@ pub mod raccourcis;
 pub mod taches;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use tauri::ipc::Invoke;
 use tauri::window::Color;
@@ -67,6 +67,11 @@ pub struct Etat {
     pub ancienne: Option<crate::ancienne_version::Restes>,
     /// Les dossiers que l'effacement des données garde (`Appli::garder_a_l_effacement`).
     pub garder_a_l_effacement: &'static [(&'static str, &'static str)],
+    /// L'interface de la fenêtre principale s'est montée (commande `interface_montee`) : sans elle, la fenêtre est
+    /// vide, et la surveillance le dit.
+    pub interface_montee: AtomicBool,
+    /// Les erreurs de l'interface déjà notées au journal pendant ce lancement (`erreur_interface`), bornées.
+    pub erreurs_interface: AtomicU32,
 }
 
 /// Le gestionnaire des commandes de l'appli, tel que `tauri::generate_handler!` le rend.
@@ -390,6 +395,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             effacer_donnees: AtomicBool::new(false),
             ancienne,
             garder_a_l_effacement,
+            interface_montee: AtomicBool::new(false),
+            erreurs_interface: AtomicU32::new(0),
         })
         .manage(icone::Presence::default())
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
@@ -481,6 +488,8 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         commandes::comparer_sauvegarde,
         commandes::bilan_reprise,
         commandes::fenetre_affichee,
+        commandes::interface_montee,
+        commandes::erreur_interface,
         commandes::apercu_ancienne_version,
         commandes::ranger_ancienne_version,
         taches::annuler_tache,
@@ -586,6 +595,7 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .background_color(Color(3, 8, 18, 255))
         .data_directory(cache_webview.clone())
         .build()?;
+    surveiller_interface(app);
     #[cfg(feature = "fichiers")]
     fichiers::suivre_depots(&fenetre);
     // Réduite ou rendue à sa taille : l'interface le sait, WebView2 ne le lui dit pas (`document.hidden` reste faux).
@@ -626,6 +636,35 @@ pub fn ramener(app: &AppHandle) {
         let _ = fenetre.set_focus();
         signaler_visibilite(&fenetre);
     }
+}
+
+/// Le temps laissé à l'interface de la fenêtre principale pour se monter, même sur un PC lent qui prépare WebView2 au
+/// premier lancement.
+const DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Une fenêtre vide ne se voit ni dans les tests ni dans la CI : une bibliothèque qui échoue au chargement (Aria
+/// Pilote : `freezePrototype` et une dépendance qui écrit sur un prototype) arrête toute l'interface, sans erreur côté
+/// Rust. Si l'interface ne s'est pas annoncée (`interface_montee`) après [`DELAI_INTERFACE`], une ligne « plantage »
+/// va au journal et une boîte de Windows le dit ; l'appli continue de tourner.
+fn surveiller_interface(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DELAI_INTERFACE);
+        let etat = app.state::<Etat>();
+        if etat.interface_montee.load(Ordering::SeqCst) {
+            return;
+        }
+        let ligne = format!(
+            "l'interface ne s'est pas chargée en {} s : la fenêtre est restée vide",
+            DELAI_INTERFACE.as_secs()
+        );
+        journal::consigner(&etat.dossier, crate::plantage::GENRE, &ligne);
+        erreur_fatale::afficher(&format!(
+            "Sa fenêtre est restée vide : {ligne}. Le journal le note (journal.json, dans {}). Ferme l'appli et \
+             relance-la ; si ça recommence, signale-le avec ce fichier.",
+            etat.dossier.racine().display()
+        ));
+    });
 }
 
 /// L'événement qui dit à l'interface si la fenêtre principale est affichée, ni réduite ni rangée dans l'icône : le

@@ -114,7 +114,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   texte.
 - **Plantage** : une erreur interne (une panique) est notée au journal, avec son message et l'endroit du code, puis
   une boîte de Windows la dit avant que l'appli s'arrête : jamais une fermeture sans un mot. Un message de panique ne
-  contient pas de secret, comme toute ligne du journal.
+  contient pas de secret, comme toute ligne du journal. De même, une fenêtre restée vide (une interface qui ne se
+  charge pas) se dit : sans « interface montée » au journal 30 s après l'ouverture de la fenêtre, une ligne
+  « plantage » et une boîte de Windows ; les erreurs JavaScript qui suivent vont au journal (cinq par lancement).
 
 ### Lancement et présence
 

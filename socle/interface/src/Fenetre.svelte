@@ -11,6 +11,8 @@
   import {
     ecouter,
     enregistrerReglages,
+    erreurInterface,
+    interfaceMontee,
     identite as lireIdentite,
     lireReglages,
     messageErreur,
@@ -131,6 +133,16 @@
   };
 
   onMount(() => {
+    // L'interface est là : le cœur cesse de surveiller une fenêtre vide. Ses erreurs ensuite vont au journal.
+    void interfaceMontee().catch(() => {});
+    const surErreur = (e: ErrorEvent) => {
+      void erreurInterface(`${e.message} (${e.filename}:${e.lineno})`).catch(() => {});
+    };
+    const surRejet = (e: PromiseRejectionEvent) => {
+      void erreurInterface(`promesse rejetée : ${messageErreur(e.reason)}`).catch(() => {});
+    };
+    window.addEventListener('error', surErreur);
+    window.addEventListener('unhandledrejection', surRejet);
     void (async () => {
       try {
         [identite, reglages] = await Promise.all([lireIdentite(), lireReglages()]);
@@ -158,6 +170,8 @@
       void miseAJourDisponible().then((infos) => (miseAJour = infos));
     });
     return () => {
+      window.removeEventListener('error', surErreur);
+      window.removeEventListener('unhandledrejection', surRejet);
       void arretAllerA.then((f) => f());
       void arretMiseAJour.then((f) => f());
       void arretRestauree.then((f) => f());

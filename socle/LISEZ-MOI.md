@@ -239,6 +239,18 @@ Appli::new(…).empecher_mise_a_jour(|app| {
   <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
 - Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
 
+### Fenêtre vide
+
+L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `interface_montee`, ligne
+« interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
+au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
+sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
+« interface », cinq par lancement). `tools\tester-squelettes.ps1` attend « interface montée » de l'exe compilé.
+
+Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
+bibliothèque qui y écrit (`o.toString = …`, cas de `@xterm/xterm` 6 dans Aria Pilote) échoue au chargement. On ne
+retire pas la protection : l'appli corrige côté interface, avant le chargement de la bibliothèque.
+
 ### Les commandes du socle
 
 `src/fenetre/liste.rs` les liste. `build.rs` les publie à l'appli (`DEP_ARIA_COEUR_COMMANDES`), qui les autorise avec

@@ -7,6 +7,7 @@ use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
 use crate::{Reglages, ancienne_version, diagnostic, identite, installation, journal, reprise};
 use serde::Serialize;
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::Etat;
@@ -126,6 +127,41 @@ pub fn comparer_sauvegarde(etat: State<'_, Etat>, nom: String) -> Result<sauvega
     sauvegardes::comparer(&etat.dossier, &nom)
 }
 
+/// L'interface de la fenêtre principale s'est montée : la surveillance de la fenêtre vide s'arrête, et le journal le
+/// note une fois par lancement (« interface montée »). Une autre fenêtre (menu, installation) ne compte pas.
+#[tauri::command]
+pub fn interface_montee(webview: tauri::Webview, etat: State<'_, Etat>) {
+    if webview.label() != super::FENETRE {
+        return;
+    }
+    if !etat.interface_montee.swap(true, Ordering::SeqCst) {
+        journal::consigner(&etat.dossier, "lancement", "interface montée");
+    }
+}
+
+/// Au plus tant d'erreurs de l'interface notées par lancement : une erreur répétée à chaque image ne remplit pas le
+/// journal.
+const ERREURS_INTERFACE_MAX: u32 = 5;
+
+/// Une erreur JavaScript de l'interface, notée au journal en une ligne courte (genre « interface ») ; au-delà de
+/// [`ERREURS_INTERFACE_MAX`] par lancement, les suivantes sont ignorées.
+#[tauri::command]
+pub fn erreur_interface(etat: State<'_, Etat>, message: String) {
+    if etat.erreurs_interface.fetch_add(1, Ordering::SeqCst) < ERREURS_INTERFACE_MAX {
+        journal::consigner(&etat.dossier, "interface", &ligne_erreur_interface(&message));
+    }
+}
+
+/// Le message d'une erreur de l'interface, sur une ligne, borné comme celui d'un plantage.
+pub(crate) fn ligne_erreur_interface(message: &str) -> String {
+    let ligne = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut courte: String = ligne.chars().take(crate::plantage::MESSAGE_MAX).collect();
+    if courte.len() < ligne.len() {
+        courte.push('…');
+    }
+    format!("erreur : {courte}")
+}
+
 /// La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? L'état de départ du fond animé, qui suit
 /// ensuite l'événement `visibilite` : une appli lancée à l'ouverture de session démarre fenêtre cachée.
 #[tauri::command]
@@ -174,4 +210,20 @@ fn modules() -> Vec<&'static str> {
         #[cfg(feature = "echanges")]
         "echanges",
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ligne_erreur_interface;
+
+    #[test]
+    fn une_erreur_de_l_interface_tient_sur_une_ligne_courte() {
+        assert_eq!(
+            ligne_erreur_interface("TypeError: o.toString\n  is read-only (index.js:3)"),
+            "erreur : TypeError: o.toString is read-only (index.js:3)"
+        );
+        let longue = ligne_erreur_interface(&"é".repeat(400));
+        assert_eq!(longue.chars().count(), "erreur : ".chars().count() + 300 + 1);
+        assert!(longue.ends_with('…'));
+    }
 }

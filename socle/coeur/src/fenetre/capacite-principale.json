@@ -21,6 +21,8 @@
     "allow-comparer-sauvegarde",
     "allow-bilan-reprise",
     "allow-fenetre-affichee",
+    "allow-interface-montee",
+    "allow-erreur-interface",
     "allow-apercu-ancienne-version",
     "allow-ranger-ancienne-version",
     "allow-annuler-tache",
