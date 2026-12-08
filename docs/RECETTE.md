@@ -1,11 +1,19 @@
 # Recette d'une version
 
-La liste à cocher sur la prerelease, avant de la rendre version courante. Copie-la dans une issue « Recette
-vX.Y.Z » et coche au fur et à mesure ; une case qui ne se coche pas bloque la publication, ou se dit dans les notes
-de la version.
+La liste à cocher sur la prerelease, avant de la rendre version courante ; seule la première section se coche avant le
+tag. Copie-la dans une issue « Recette vX.Y.Z » et coche au fur et à mesure ; une case qui ne se coche pas bloque la
+publication, ou se dit dans les notes de la version.
 
 Fais-la de préférence sur un Windows neuf, sans outils de développement : Windows Sandbox (Windows Pro) ou une machine
 virtuelle.
+
+## Avant le tag
+
+Un tag `vX.Y.Z` ne se déplace plus : une remarque qui arrive après lui coûte un numéro de version.
+
+- [ ] L'auteur a lancé l'exe de cette version et parcouru ses pages avant de poser le tag : celui de l'essai à blanc
+  (`gh workflow run Release --ref main`, puis `gh run download <id> -n release`), ou une version d'essai
+  `vX.Y.Z-essai.N` (décision 0014). Ses remarques sur l'interface sont corrigées, ou notées pour la version suivante.
 
 ## Téléchargement
 
