@@ -78,6 +78,8 @@ pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool)
         "démarrage avec Windows désactivé"
     };
     journal::consigner(&etat.dossier, "démarrage auto", bilan);
+    // L'alerte « ne démarrera pas avec Windows » suit la case, pour une appli qui attend de démarrer avec lui.
+    super::icone::relire_demarrage(&app);
     let _ = app.emit_to(MENU, "etat-icone", ());
     Ok(est_actif())
 }

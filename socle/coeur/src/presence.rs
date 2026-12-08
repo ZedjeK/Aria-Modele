@@ -140,6 +140,17 @@ impl EtatIcone {
         lignes
     }
 
+    /// L'état avec une alerte du socle à regarder, après celle de l'appli : l'appli garde ses propres champs, le socle
+    /// ajoute la sienne à l'affichage seulement (« ne démarrera pas avec Windows »).
+    pub fn avec_attention(&self, alerte: &str) -> EtatIcone {
+        let mut etat = self.clone();
+        etat.attention = Some(match present(self.attention.as_ref()) {
+            Some(de_l_appli) => format!("{de_l_appli} · {alerte}"),
+            None => alerte.to_owned(),
+        });
+        etat
+    }
+
     /// Infobulle : le nom de l'appli puis les mêmes informations, en une ligne de 127 caractères au plus.
     pub fn infobulle(&self, nom: &str) -> String {
         let parties: Vec<String> = [&self.attention, &self.en_cours, &self.actif, &self.information]
@@ -222,6 +233,30 @@ mod tests {
         assert_eq!(etat.pastille(), None);
         assert_eq!(etat.lignes()[0].texte, "Rien d'actif");
         assert_eq!(etat.infobulle("Aria Essai"), "Aria Essai · rien d'actif");
+    }
+
+    #[test]
+    fn une_alerte_du_socle_s_ajoute_a_celle_de_l_appli() {
+        let seule = EtatIcone::default().avec_attention("ne démarrera pas avec Windows");
+        assert_eq!(seule.pastille(), Some(Pastille::Attention));
+        assert_eq!(seule.lignes()[0].texte, "Ne démarrera pas avec Windows");
+        assert_eq!(
+            seule.infobulle("Aria Essai"),
+            "Aria Essai · ne démarrera pas avec Windows"
+        );
+
+        let appli = EtatIcone {
+            attention: texte("certificat à renouveler"),
+            actif: texte("coffre ouvert"),
+            ..EtatIcone::default()
+        };
+        let les_deux = appli.avec_attention("ne démarrera pas avec Windows");
+        assert_eq!(
+            les_deux.attention.as_deref(),
+            Some("certificat à renouveler · ne démarrera pas avec Windows")
+        );
+        assert_eq!(les_deux.actif, appli.actif);
+        assert_eq!(appli.attention.as_deref(), Some("certificat à renouveler"));
     }
 
     #[test]

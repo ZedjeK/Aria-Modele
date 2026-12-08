@@ -95,6 +95,7 @@ pub struct Appli {
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     empechement: Option<mise_a_jour::Empechement>,
+    demarrage_attendu: bool,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
     #[cfg(feature = "raccourcis")]
@@ -125,6 +126,7 @@ impl Appli {
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             empechement: None,
+            demarrage_attendu: false,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
             #[cfg(feature = "raccourcis")]
@@ -224,6 +226,16 @@ impl Appli {
     #[must_use]
     pub fn ancienne_version(mut self, restes: crate::ancienne_version::Restes) -> Self {
         self.ancienne = Some(restes);
+        self
+    }
+
+    /// L'appli rend un service qui doit reprendre à l'ouverture de session (un coffre que joignent les téléphones) :
+    /// tant que « Démarrer avec Windows » est décoché, son icône le signale en orange, « ne démarrera pas avec
+    /// Windows », dans l'infobulle et le bloc « État » du menu. Sans effet pour une appli qui ne sert pas en
+    /// arrière-plan. Sans cet appel, rien n'est signalé : le démarrage avec Windows reste un simple choix.
+    #[must_use]
+    pub fn demarrage_attendu(mut self) -> Self {
+        self.demarrage_attendu = true;
         self
     }
 
@@ -354,6 +366,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         fond_par_defaut: _,
         garder_a_l_effacement,
         empechement,
+        demarrage_attendu,
         #[cfg(feature = "fichiers")]
         types_fichiers,
         #[cfg(feature = "raccourcis")]
@@ -398,7 +411,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             interface_montee: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
         })
-        .manage(icone::Presence::default())
+        .manage(icone::Presence::new(demarrage_attendu))
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
         .manage(taches::Taches::default())
         .manage(mise_a_jour::Disponible::default())

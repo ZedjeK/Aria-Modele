@@ -190,7 +190,7 @@ dans `socle/LISEZ-MOI.md` du dépôt modèle.
 
 | Module | Règles |
 | --- | --- |
-| Démarrage avec Windows | désactivé par défaut ; case dans les réglages et dans le menu de l'icône ; lancement avec `--silencieux` ; état relu du système, et compté seulement si l'entrée lance cet exe ; l'exe installé reprend à son lancement une entrée qui lance un autre exe (copie d'avant l'installation, ancienne version), noté au journal |
+| Démarrage avec Windows | désactivé par défaut ; case dans les réglages et dans le menu de l'icône ; lancement avec `--silencieux` ; état relu du système, et compté seulement si l'entrée lance cet exe ; l'exe installé reprend à son lancement une entrée qui lance un autre exe (copie d'avant l'installation, ancienne version), noté au journal ; une appli dont le service doit reprendre à l'ouverture de session (`Appli::demarrage_attendu`) le signale en orange dans son icône tant que la case est décochée |
 | Icône de notification | avec le démarrage avec Windows : Ouvrir, Démarrer avec Windows, Quitter (voir « Icône et menu ») |
 | Moteur local (décision 0009) | moteurs dans le dossier commun, une version par dossier ; l'appli déclare la plage de versions qu'elle accepte ; une mise à jour n'est proposée que dans cette plage ; essai après mise à jour, retour à la version précédente s'il échoue ; un moteur ou un modèle ne s'efface que sur demande, après avoir dit quelles applis s'en servent |
 | Téléchargement vérifié | source épinglée et annoncée dans la fiche, HTTPS, taille et SHA-256 contrôlés avant usage, reprise d'un téléchargement coupé |

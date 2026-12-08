@@ -166,6 +166,15 @@ icone::changer(&app, |etat| etat.actif = None);
 `en_cours` (pastille cyan), `attention` (pastille orange) et `information` (pastille bleue) se règlent de la même
 façon (`aria_coeur::presence::EtatIcone`).
 
+Une appli dont le service doit reprendre à l'ouverture de session (un coffre que joignent les téléphones) le déclare :
+tant que « Démarrer avec Windows » est décoché, l'icône passe en orange avec « ne démarrera pas avec Windows », dans
+l'infobulle et le bloc « État », après l'alerte propre à l'appli s'il y en a une. La case est relue à la création de
+l'icône, quand elle change et à chaque ouverture du menu (une désactivation faite dans Windows se voit aussi).
+
+```rust
+Appli::new(contexte, commandes).demarrage_attendu();
+```
+
 Le menu de l'icône a une ossature fixe (« Ouvrir », « État », « Paramètres », « Démarrer avec Windows »,
 « Quitter »). L'appli y ajoute ses propres lignes :
 
