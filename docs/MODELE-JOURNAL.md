@@ -9,18 +9,39 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 ## v2.7.0
 
 Les deux gestes d'une release qui restent à la main, le tag et la publication, passent par un script qui refait les
-contrôles à chaque fois. Rien ne change pour le socle Rust ni pour le paquet d'interface.
+contrôles à chaque fois. Les retours d'Aria MD : la PR « Monter le socle » qui ne s'ouvrait pas sans le dire, les
+versions d'essai que l'empaquetage refusait, l'exe à essayer avant le tag, et un bilan de désinstallation plus juste.
+Rien ne casse pour le socle Rust ni pour le paquet d'interface.
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
 | #151 | Socle commun : `tools\publier.ps1`. `-Version X.Y.Z` contrôle la branche par défaut (propre, identique à GitHub), la version, les notes, l'absence du tag et le check `tests` du commit, pose le tag annoté sur ce SHA, suit les runs du tag et affiche le brouillon ; `-Publier` vérifie les fichiers joints (empreinte recalculée, attestation de provenance), publie, puis relit `releases/latest`. Une version d'essai part en préversion, `-Prerelease` y envoie aussi une version normale ; `-WhatIf` fait les contrôles seuls. Dans le dépôt modèle, la version est celle du socle et les notes la section de ce journal |
+| #152 | « Monter le socle » : quand GitHub refuse d'ouvrir la PR (Actions sans le droit de créer des PR), une issue dit pourquoi et comment faire, le job échoue avec la cause, et chaque passage suivant réessaie d'ouvrir la PR depuis la branche déjà poussée ; une PR fermée à la main n'est jamais rouverte. `tools\proteger-depot.ps1` signale ce réglage, sans le changer. Constat d'Aria MD |
+| #153 | Recette : section « Avant le tag », l'exe de la version essayé par l'auteur (essai à blanc ou version d'essai) avant de poser `vX.Y.Z`. Constat d'Aria MD |
+| #154 | Correctif : `tools\empaqueter.ps1` accepte `X.Y.Z-essai.N` ; une release d'essai ne pouvait pas sortir (#122) |
+| #155 | Cœur : le bilan de désinstallation dit « aucune entrée » quand le démarrage avec Windows n'était pas inscrit, au lieu de « retiré ». Constat d'Aria MD |
 
 ### À reporter dans les applis
 
 **Socle commun** : `tools/publier.ps1` est ajouté à `tools/socle.txt` ; `.\tools\verifier-socle.ps1` le signale absent
-dans chaque appli, à reprendre tel quel du modèle.
+dans chaque appli, à reprendre tel quel du modèle. `tools/proteger-depot.ps1` et `docs/RECETTE.md` changent aussi : le
+même script les signale en retard.
+
+**Workflow « Monter le socle »** (fichier à marqueurs, que `verifier-socle.ps1` ne compare pas) : reprendre
+`.github/workflows/monter-socle.yml` du modèle et retirer le bloc `MODELE:debut` … `MODELE:fin` (le `if:` qui écarte
+le dépôt modèle, et son commentaire). À faire à la main dans chaque appli : la PR de montée ne touche pas ses
+workflows.
+
+**Geste à faire dans chaque appli**, une fois : `.\tools\proteger-depot.ps1` dit si Actions peut ouvrir des PR.
+Sinon, au choix, autoriser ce droit (la commande est affichée) ou ouvrir à la main la PR que l'issue décrira. Une branche
+`deps/socle-vX.Y.Z` restée sans PR (Aria MD et Aria JDR ont `deps/socle-v2.5.0`) se supprime à la main une fois la
+montée faite :
+
+```powershell
+git push origin --delete deps/socle-v2.5.0
+```
 
 ## v2.6.0
 
