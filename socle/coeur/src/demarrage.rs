@@ -113,7 +113,7 @@ pub mod windows {
     /// # Errors
     /// L'erreur du registre.
     pub fn desinscrire() -> io::Result<()> {
-        desinscrire_sous(CLE_RUN)
+        desinscrire_sous(CLE_RUN).map(|_| ())
     }
 
     /// Retire toute trace du démarrage automatique, pour la désinstallation : l'entrée de `Run`, et la note que
@@ -122,6 +122,15 @@ pub mod windows {
     /// # Errors
     /// L'erreur du registre.
     pub fn oublier() -> io::Result<()> {
+        oublier_et_dire().map(|_| ())
+    }
+
+    /// Comme [`oublier`], et dit s'il y avait quelque chose à retirer : vrai si `Run` ou `StartupApproved` avait une
+    /// entrée de l'appli. La désinstallation s'en sert pour ne pas annoncer un retrait qui n'a pas eu lieu.
+    ///
+    /// # Errors
+    /// L'erreur du registre.
+    pub(crate) fn oublier_et_dire() -> io::Result<bool> {
         oublier_sous(CLE_RUN, CLE_APPROUVES)
     }
 
@@ -181,27 +190,30 @@ pub mod windows {
         Ok(())
     }
 
-    pub(crate) fn desinscrire_sous(run: &str) -> io::Result<()> {
+    /// Vrai si une valeur a été retirée.
+    pub(crate) fn desinscrire_sous(run: &str) -> io::Result<bool> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         match hkcu.open_subkey_with_flags(run, KEY_SET_VALUE) {
             Ok(cle) => supprimer_valeur(&cle),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e),
         }
     }
 
-    /// Les deux retraits sont tentés, même si le premier échoue ; la première erreur remonte.
-    pub(crate) fn oublier_sous(run: &str, approuves: &str) -> io::Result<()> {
+    /// Les deux retraits sont tentés, même si le premier échoue ; la première erreur remonte. Vrai si l'un des deux a
+    /// retiré une valeur.
+    pub(crate) fn oublier_sous(run: &str, approuves: &str) -> io::Result<bool> {
         let retrait_run = desinscrire_sous(run);
         let retrait_approuves = desinscrire_sous(approuves);
-        retrait_run.and(retrait_approuves)
+        Ok(retrait_run? | retrait_approuves?)
     }
 
-    /// Supprime la valeur ; sans effet si elle n'existe pas.
-    fn supprimer_valeur(cle: &RegKey) -> io::Result<()> {
+    /// Supprime la valeur ; sans effet si elle n'existe pas. Vrai si elle existait.
+    fn supprimer_valeur(cle: &RegKey) -> io::Result<bool> {
         match cle.delete_value(nom_valeur()) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
         }
     }
 
@@ -273,8 +285,8 @@ pub mod windows {
         fn oublier_retire_run_et_startup_approved() {
             let cles = ClesDeTest::nouvelles("oublier");
             let exe = Path::new(r"C:\Essai\Aria-Essai.exe");
-            // Sans rien d'inscrit : rien à retirer, pas d'erreur.
-            oublier_sous(&cles.run, &cles.approuves).unwrap();
+            // Sans rien d'inscrit : rien à retirer, pas d'erreur, et rien n'est annoncé comme retiré.
+            assert!(!oublier_sous(&cles.run, &cles.approuves).unwrap());
             inscrire_sous(&cles.run, &cles.approuves, exe).unwrap();
             let hkcu = RegKey::predef(HKEY_CURRENT_USER);
             let (approuve, _) = hkcu.create_subkey(&cles.approuves).unwrap();
@@ -283,12 +295,12 @@ pub mod windows {
                 bytes: vec![3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0].into(),
             };
             approuve.set_raw_value(nom_valeur(), &desactivee).unwrap();
-            oublier_sous(&cles.run, &cles.approuves).unwrap();
+            assert!(oublier_sous(&cles.run, &cles.approuves).unwrap());
             let run = hkcu.open_subkey(&cles.run).unwrap();
             assert!(run.get_raw_value(nom_valeur()).is_err());
             let approuves = hkcu.open_subkey(&cles.approuves).unwrap();
             assert!(approuves.get_raw_value(nom_valeur()).is_err());
-            oublier_sous(&cles.run, &cles.approuves).unwrap();
+            assert!(!oublier_sous(&cles.run, &cles.approuves).unwrap());
         }
 
         #[test]
