@@ -6,6 +6,22 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.7.0
+
+Les deux gestes d'une release qui restent à la main, le tag et la publication, passent par un script qui refait les
+contrôles à chaque fois. Rien ne change pour le socle Rust ni pour le paquet d'interface.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #151 | Socle commun : `tools\publier.ps1`. `-Version X.Y.Z` contrôle la branche par défaut (propre, identique à GitHub), la version, les notes, l'absence du tag et le check `tests` du commit, pose le tag annoté sur ce SHA, suit les runs du tag et affiche le brouillon ; `-Publier` vérifie les fichiers joints (empreinte recalculée, attestation de provenance), publie, puis relit `releases/latest`. Une version d'essai part en préversion, `-Prerelease` y envoie aussi une version normale ; `-WhatIf` fait les contrôles seuls. Dans le dépôt modèle, la version est celle du socle et les notes la section de ce journal |
+
+### À reporter dans les applis
+
+**Socle commun** : `tools/publier.ps1` est ajouté à `tools/socle.txt` ; `.\tools\verifier-socle.ps1` le signale absent
+dans chaque appli, à reprendre tel quel du modèle.
+
 ## v2.6.0
 
 Ce que la refonte d'Aria Pilote a demandé au socle : une liste de travail dans le menu latéral, une page pleine, des
