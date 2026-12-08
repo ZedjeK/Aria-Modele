@@ -229,6 +229,12 @@ export interface BilanReprise {
 
 export const bilanReprise = (): Promise<BilanReprise | null> => invoke<BilanReprise | null>('bilan_reprise');
 
+/** L'interface de la fenêtre principale est montée : sans cet appel, le cœur la dit vide au bout de 30 s. */
+export const interfaceMontee = (): Promise<void> => invoke<void>('interface_montee');
+
+/** Une erreur JavaScript de l'interface, notée au journal (cinq au plus par lancement). */
+export const erreurInterface = (message: string): Promise<void> => invoke<void>('erreur_interface', { message });
+
 /** La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? Ensuite, l'événement « visibilite » le dit. */
 export const fenetreAffichee = (): Promise<boolean> => invoke<boolean>('fenetre_affichee');
 
