@@ -8,7 +8,11 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 
 ## v2.6.0
 
-Pas encore publiée. Ce que demandent les refontes en cours.
+Ce que la refonte d'Aria Pilote a demandé au socle : une liste de travail dans le menu latéral, une page pleine, des
+dossiers gardés à l'effacement des données, un fond par défaut choisi par l'appli ; le fond animé qui tournait encore
+fenêtre réduite ; une fenêtre vide qui se dit enfin ; PSScriptAnalyzer dans les tests locaux. Rien ne casse : une appli
+passe de la v2.5.x à la v2.6.0 par la PR « Monter le socle » et garde son comportement, avec en plus la pause du fond
+fenêtre réduite et la détection de la fenêtre vide, qui n'attendent rien d'elle.
 
 ### Ce qui change
 
@@ -18,6 +22,25 @@ Pas encore publiée. Ce que demandent les refontes en cours.
 | #141 | Cœur et interface : `Appli::garder_a_l_effacement(&[(nom, pourquoi)])`, des dossiers du dossier de données que « Supprimer aussi mes données » garde (une ancienne version reprise sur place, des modèles lourds) ; le dialogue de désinstallation les nomme, la copie de fin n'efface plus alors que `cache\` en dernier. Une page de `Famille` peut se déclarer `pleine` et prendre toute la largeur. Contrat, « Désinstallation » et « Taille ». Demandé par Aria Pilote |
 | #144 | Correctif : le fond animé tournait encore fenêtre réduite (WebView2 laisse `document.hidden` à faux). Le cœur annonce la fenêtre réduite, rangée ou ramenée (événement `visibilite`, commande `fenetre_affichee`) et le fond se met en pause ; il ne dessine plus que 30 images par seconde (`IMAGES_PAR_SECONDE`). Mesuré sur un exe du squelette : réduite, de 35 à 40 % d'un cœur à moins de 1 % ; affichée, charge divisée par deux à quatre. Constat d'Aria Pilote (#143) |
 | #145 | Fenêtre vide détectée : l'interface s'annonce au cœur (`interface_montee`, « interface montée » au journal) ; sans ce signal 30 s après l'ouverture, ligne « plantage » et boîte de Windows ; les erreurs JavaScript vont au journal (`erreur_interface`, cinq par lancement). `tester-squelettes.ps1` attend ce signal de l'exe compilé. Le `tester.ps1` de la stack lance PSScriptAnalyzer à la version de `tests.yml`. Recette : le piège `freezePrototype`. Proposé par Aria Pilote |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » passe `aria-coeur` et `aria-interface` à la v2.6.0. Pas de changement de format
+de `reglages.json`.
+
+**Socle commun** (`.\tools\verifier-socle.ps1` les signale ; à recopier tels quels) : modifiés `docs/CONTRAT.md` et
+`docs/RECETTE.md`.
+
+**Fichiers de la stack, à reporter à la main** (hors du socle commun) : `tools\tester.ps1`, le contrôle
+PSScriptAnalyzer (#145).
+
+**Code de l'appli** : rien d'obligatoire. Une appli qui animait son propre fond hors de `FondAnime` écoute l'événement
+`visibilite` (`ecouter`, `fenetreAffichee`) et retire tout contournement de la fenêtre réduite ; une appli qui charge
+une bibliothèque qui écrit sur un prototype le vérifie sur l'exe (`freezePrototype`). Au besoin : `menu` de `Fenetre`,
+page `pleine`, `Appli::garder_a_l_effacement` (et le README dit ce qui reste après « Supprimer aussi mes données »),
+`Appli::fond_par_defaut`.
+
+**Recette** : les nouvelles lignes de `docs/RECETTE.md` (fenêtre jamais vide, « interface montée » au journal).
 
 ## v2.5.0
 
