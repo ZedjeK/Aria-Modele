@@ -98,7 +98,7 @@ pub fn desinstaller(
     };
 
     let demarrage = systeme::oublier_demarrage()
-        .map(|()| "retiré".to_owned())
+        .map(|retire| if retire { "retiré" } else { "aucune entrée" }.to_owned())
         .map_err(|e| format!("pas retiré : {e}"));
     suivi.noter("Démarrage avec Windows", demarrage);
     // Le menu de l'icône relit sa case « Démarrer avec Windows » ; sans icône, personne n'écoute.
@@ -334,9 +334,9 @@ mod systeme {
     use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
-    /// Retire le démarrage automatique : `Run` et `StartupApproved`.
-    pub fn oublier_demarrage() -> io::Result<()> {
-        crate::demarrage::windows::oublier()
+    /// Retire le démarrage automatique : `Run` et `StartupApproved`. Vrai s'il y avait une entrée à retirer.
+    pub fn oublier_demarrage() -> io::Result<bool> {
+        crate::demarrage::windows::oublier_et_dire()
     }
 
     /// Lance `cmd` avec cette ligne, sans fenêtre, depuis `dossier`, sans l'attendre.
@@ -381,8 +381,8 @@ mod systeme {
     use std::io;
     use std::time::Duration;
 
-    pub fn oublier_demarrage() -> io::Result<()> {
-        Ok(())
+    pub fn oublier_demarrage() -> io::Result<bool> {
+        Ok(false)
     }
 
     pub fn attendre_fin(_processus: u32, _delai: Duration) -> bool {
