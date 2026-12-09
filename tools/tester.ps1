@@ -164,6 +164,26 @@ try {
     try { & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null } catch { $refuse = $true }
     Verifier $refuse "empaqueter.ps1 refuse la version 1.2.3-beta.1"
 
+    # La vitrine voulue se lit dans la fiche, sans GitHub : description = promesse, site = dernière version, sujets du
+    # socle puis ceux de la fiche. Un sujet invalide arrête le script.
+    $vitrine = Join-Path $c 'tools\vitrine.ps1'
+    $voulue = & $vitrine -Voulu -Depot 'ZedjeK/Aria-Essai'
+    Verifier ($voulue.Description -eq 'Une appli pour essayer le modèle.') "vitrine.ps1 prend la promesse de la fiche pour description"
+    Verifier ($voulue.Site -eq 'https://github.com/ZedjeK/Aria-Essai/releases/latest') "vitrine.ps1 vise la page de la dernière version"
+    Verifier ((@($voulue.Sujets) -join ',') -eq 'windows,windows-11,rust,tauri,svelte,desktop-app') "vitrine.ps1 pose les sujets du socle quand la fiche n'en ajoute pas ($(@($voulue.Sujets) -join ','))"
+    $ficheEssai = Join-Path $c 'docs\FICHE.md'
+    $ficheOrigine = Texte $c 'docs\FICHE.md'
+    $ligneSujets = [regex]::Match($ficheOrigine, '(?m)^\| Topics GitHub \|.*$').Value
+    Verifier ($ligneSujets -ne '') "la fiche de l'appli créée a la ligne « Topics GitHub »"
+    [IO.File]::WriteAllText($ficheEssai, $ficheOrigine.Replace($ligneSujets, '| Topics GitHub | `markdown` `windows` `editeur` |'))
+    $voulue = & $vitrine -Voulu -Depot 'ZedjeK/Aria-Essai'
+    Verifier ((@($voulue.Sujets) -join ',') -eq 'windows,windows-11,rust,tauri,svelte,desktop-app,markdown,editeur') "vitrine.ps1 ajoute les sujets de la fiche, sans doublon ($(@($voulue.Sujets) -join ','))"
+    [IO.File]::WriteAllText($ficheEssai, $ficheOrigine.Replace($ligneSujets, '| Topics GitHub | `Mark Down` |'))
+    $refuse = $false
+    try { $null = & $vitrine -Voulu -Depot 'ZedjeK/Aria-Essai' } catch { $refuse = $true }
+    Verifier $refuse "vitrine.ps1 refuse un sujet invalide"
+    [IO.File]::WriteAllText($ficheEssai, $ficheOrigine)
+
     Write-Host "2. Un port déjà pris est refusé"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8075

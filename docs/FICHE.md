@@ -7,6 +7,8 @@ jour quand l'appli change.
 | --- | --- |
 | Nom | Aria {{NOM}} (dépôt et exe : `Aria-{{NOM}}`) |
 | Promesse | {{PROMESSE}} |
+| Topics GitHub | aucun, sauf mention ici : à renseigner (les sujets propres à l'appli, en minuscules entre accents graves, comme `markdown` `editeur` ; `tools\vitrine.ps1` y ajoute ceux du socle) |
+| Capture du README | à renseigner : la page montrée dans `docs/capture.png`, les données à flouter, le document ou les données de démonstration |
 | Symbole de la cartouche | {{SYMBOLE}} (`docs/symbole.svg`) |
 | Fond animé | à renseigner : motif, ce qui est aléatoire, nombre par défaut |
 | Stack | {{STACK}} |

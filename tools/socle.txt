@@ -39,3 +39,4 @@ tools/publier.ps1
 tools/socle.txt
 tools/verifier-release.ps1
 tools/verifier-socle.ps1
+tools/vitrine.ps1
