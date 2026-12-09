@@ -170,6 +170,11 @@ aria-coeur = { …, features = ["fenetre", "droits"] }
   aucun `.dll` ne doit être à côté, mais un programme lancé sous le même compte reste le risque, comme pour DPAPI
   (décision 0011) ; le README le dit dans « Limites à connaître ».
 
+Une appli qui tourne élevée en permanence (décision 0017) ne se lance que depuis un dossier réservé aux
+administrateurs. `reserve::windows::pourquoi_non_reserve(dossier)` dit pourquoi un dossier ne l'est pas, ou rien. Il
+juge le chemin demandé (le dossier, puis chaque fichier lancé ou chargé) et tous ses parents : pouvoir renommer un parent suffit à remplacer l'exe. Il refuse un partage
+réseau, un lien, un lecteur virtuel et un dossier sans droits ; une erreur de lecture vaut refus. Il ne pose aucun droit.
+
 ### Échanges entre applis
 
 ```toml
