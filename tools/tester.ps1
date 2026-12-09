@@ -257,8 +257,22 @@ try {
     [IO.File]::WriteAllText((Join-Path $c 'docs\FICHE.md'), (Texte $c 'docs\FICHE.md').Replace(': à renseigner', ': renseigné').Replace('| à renseigner', '| renseigné'))
     $licences = [regex]::Replace((Texte $c 'LICENCES-TIERS.txt'), '(?m)^\(à compléter.*\r?\n?', '').Replace('à renseigner', 'renseigné')
     [IO.File]::WriteAllText((Join-Path $c 'LICENCES-TIERS.txt'), $licences)
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 2>&1 | Out-String
     Verifier ($LASTEXITCODE -eq 0) "notes, fiche et licences complètes : accepté"
+    Verifier ($sortie -match 'capture\.png manque') "sans capture du README : signalé, sans bloquer"
+
+    # La vitrine se signale sans bloquer : mention « à partir de la version qui suivra », ligne trop longue, section
+    # du squelette retirée.
+    $readmeEssai = Join-Path $c 'README.md'
+    $readmeOrigine = Texte $c 'README.md'
+    $readmeAbime = $readmeOrigine.Replace('## Premiers pas', "À partir de la version qui suivra la 1.2.2 : $('x' * 130)`n`n## Pas à pas")
+    [IO.File]::WriteAllText($readmeEssai, $readmeAbime)
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 2>&1 | Out-String
+    Verifier ($LASTEXITCODE -eq 0) "une vitrine à revoir ne bloque pas la version"
+    Verifier ($sortie -match 'version qui suivra') "la mention « à partir de la version qui suivra » est signalée"
+    Verifier ($sortie -match 'plus de 120 caractères') "une ligne de plus de 120 caractères est signalée"
+    Verifier ($sortie -match "sections du squelette : Premiers pas") "une section du squelette retirée est signalée"
+    [IO.File]::WriteAllText($readmeEssai, $readmeOrigine)
 
     # Une version d'essai (vX.Y.Z-essai.N, décision 0014) a ses propres notes et le même contrôle ; un autre suffixe, ou
     # un numéro d'essai nul, n'est pas un tag de version.
