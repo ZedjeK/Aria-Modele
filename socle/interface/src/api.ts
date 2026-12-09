@@ -255,6 +255,8 @@ export interface ApercuAncienneVersion {
   restes: ResteAncien[];
   /** Les exes de l'ancienne version qui tournent encore : à fermer avant de ranger. */
   enCours: string[];
+  /** Le rangement a déjà été proposé à l'ouverture de la fenêtre (une fois seulement). */
+  proposee: boolean;
 }
 
 /** Ce que le rangement a fait. */
@@ -268,6 +270,9 @@ export interface RangementAncienneVersion {
 /** Rien si l'appli ne déclare pas d'ancienne version. */
 export const apercuAncienneVersion = (): Promise<ApercuAncienneVersion | null> =>
   invoke<ApercuAncienneVersion | null>('apercu_ancienne_version');
+
+/** Note que la fenêtre a proposé d'elle-même le rangement : elle ne le refera plus. */
+export const ancienneVersionProposee = (): Promise<void> => invoke<void>('ancienne_version_proposee');
 
 /** Range les restes dans `sauvegardes\ancienne-version-<date>\` ; rien n'est supprimé. */
 export const rangerAncienneVersion = (): Promise<RangementAncienneVersion> =>

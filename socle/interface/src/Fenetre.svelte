@@ -9,6 +9,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import {
+    ancienneVersionProposee,
+    apercuAncienneVersion,
     ecouter,
     enregistrerReglages,
     erreurInterface,
@@ -18,10 +20,12 @@
     messageErreur,
     miseAJourDisponible,
     quitter,
+    type ApercuAncienneVersion,
     type Identite,
     type InfosMiseAJour,
     type Reglages,
   } from './api';
+  import { aProposer } from './ancienne';
   import { pageExiste, pageLarge, pagePleine, type Famille, type Outils } from './fenetre';
   import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
@@ -34,6 +38,7 @@
   import DialogueAssistant from './dialogues/Assistant.svelte';
   import DemandeEchange from './dialogues/DemandeEchange.svelte';
   import DialogueMiseAJour from './dialogues/MiseAJour.svelte';
+  import DialogueRangerAncienne from './dialogues/RangerAncienne.svelte';
   import { suivreTaches, taches, tachesEnCours } from './taches.svelte';
   import Journal from './pages/Journal.svelte';
   import Parametres from './pages/Parametres.svelte';
@@ -80,6 +85,8 @@
   let bandeauRange = $state(false);
   let dialogueMiseAJour = $state(false);
   let assistant = $state(false);
+  /** Ce que l'ancienne version a laissé, proposé au rangement une fois à l'ouverture (voir `aProposer`). */
+  let ancienneAProposer = $state<ApercuAncienneVersion | null>(null);
   let etat = $state('');
   let erreur = $state(false);
 
@@ -149,6 +156,13 @@
         // Premier lancement : l'assistant présente l'appli et règle l'essentiel.
         if (!reglages.assistantVu) assistant = true;
         miseAJour ??= await miseAJourDisponible();
+        // Après une refonte : ce que l'ancienne version a laissé (son exe, son entrée de démarrage) est proposé au
+        // rangement, une seule fois, et pas par-dessus l'assistant : ce sera alors au lancement suivant.
+        const ancienne = await apercuAncienneVersion();
+        if (aProposer(ancienne) && !assistant && !dialogueMiseAJour) {
+          ancienneAProposer = ancienne;
+          void ancienneVersionProposee().catch((e: unknown) => signaler(messageErreur(e), true));
+        }
       } catch (e) {
         signaler(`Démarrage incomplet : ${messageErreur(e)}`, true);
       }
@@ -253,6 +267,10 @@
 
 {#if dialogueMiseAJour && miseAJour}
   <DialogueMiseAJour infos={miseAJour} fermer={() => (dialogueMiseAJour = false)} />
+{/if}
+
+{#if ancienneAProposer}
+  <DialogueRangerAncienne apercu={ancienneAProposer} fermer={() => (ancienneAProposer = null)} />
 {/if}
 
 <style>

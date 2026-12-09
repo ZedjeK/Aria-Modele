@@ -1,6 +1,6 @@
 <!--
-  Le rangement de ce que l'ancienne version a laissé, posé sur la page des Paramètres : ce qui sera rangé, puis le
-  bilan. Rien n'est supprimé : tout va dans sauvegardes\ancienne-version-<date>\, et se restaure à la main.
+  Le rangement de ce que l'ancienne version a laissé, posé sur la page (proposé une fois à l'ouverture de la
+  fenêtre, puis depuis les Paramètres) : ce qui sera rangé, puis le bilan. Rien n'est supprimé : tout va dans sauvegardes\ancienne-version-<date>\, et se restaure à la main.
 -->
 <script lang="ts">
   import { messageErreur, rangerAncienneVersion } from '../api';

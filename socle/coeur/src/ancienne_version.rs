@@ -76,6 +76,21 @@ pub struct Apercu {
     pub restes: Vec<Reste>,
     /// Les processus qui tournent depuis un reste (leur exe) : à fermer avant de ranger.
     pub en_cours: Vec<String>,
+    /// Le rangement a déjà été proposé à l'ouverture de la fenêtre : il ne l'est qu'une fois, puis reste dans les
+    /// Paramètres.
+    pub proposee: bool,
+}
+
+/// Le témoin, dans `cache\`, qui dit que le rangement a déjà été proposé à l'ouverture de la fenêtre.
+pub const TEMOIN_PROPOSEE: &str = "ancienne-version-proposee";
+
+/// Note que le rangement a été proposé à l'ouverture de la fenêtre : il ne le sera plus de lui-même.
+///
+/// # Errors
+/// L'écriture du témoin dans `cache\`.
+pub fn noter_proposee(dossier: &Dossier) -> io::Result<()> {
+    fs::create_dir_all(dossier.cache())?;
+    fs::write(dossier.cache().join(TEMOIN_PROPOSEE), b"")
 }
 
 /// Ce que le rangement a fait.
@@ -271,6 +286,7 @@ pub(crate) fn apercu_avec(
         reprise_faite: reprise::bilan(dossier).is_some(),
         en_cours: lances_depuis(&restes.chemins(dossier), processus),
         restes: liste,
+        proposee: dossier.cache().join(TEMOIN_PROPOSEE).exists(),
     }
 }
 
@@ -658,6 +674,19 @@ mod tests {
                 (Genre::Dossier, 2),
             ]
         );
+    }
+
+    #[test]
+    fn le_rangement_n_est_propose_qu_une_fois() {
+        let (temp, dossier) = dossier_repris();
+        let restes = restes_de(&dossier, &temp.path().join("AriaEssai"));
+        let avant = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]);
+        assert!(!avant.proposee);
+        noter_proposee(&dossier).unwrap();
+        let apres = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]);
+        assert!(apres.proposee);
+        // Le témoin ne fait pas partie des restes, et ne change rien à ce qui se range.
+        assert_eq!(apres.restes, avant.restes);
     }
 
     #[test]
