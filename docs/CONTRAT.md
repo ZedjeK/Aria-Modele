@@ -398,6 +398,7 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 | `.\tools\version.ps1` | affiche la version |
 | `.\tools\verifier-release.ps1 -Tag vX.Y.Z` | vérifie, avant le tag, les notes, la fiche et les licences (`vX.Y.Z-essai.N` pour une version d'essai) |
 | `.\tools\proteger-depot.ps1` | pose et relit les protections GitHub du dépôt |
+| `.\tools\nettoyer.ps1` | libère la place des compilations (dossiers `target` de Cargo, `.work\sortie`, `.work\release`, `dist`), avec `-Dossier` pour tous les dépôts Aria-* d'un dossier ; montre la place gagnée et demande l'accord |
 | `.\tools\vitrine.ps1` | pose la vitrine GitHub d'après la fiche : description (la promesse), site web (la dernière version), sujets ; signale l'image de partage à poser à la main |
 
 - Les deux premiers **se lancent avant tout commit**.

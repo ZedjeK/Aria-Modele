@@ -249,6 +249,10 @@ publiée, pars de son tag (`git switch --detach vX.Y.Z`) ; le fichier
 publié lui-même, compare l'empreinte du zip à son fichier `.sha256` et lance
 `gh attestation verify` (voir « Si ça ne marche pas »).
 
+Les compilations de Rust prennent vite plusieurs gigaoctets : `.\tools\nettoyer.ps1` libère
+cette place (il montre ce qu'il supprimerait et demande ton accord ; la compilation suivante
+sera plus longue).
+
 ## Structure
 
 ```text
