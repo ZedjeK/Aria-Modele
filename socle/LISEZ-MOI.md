@@ -25,7 +25,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | --- | --- | --- |
 | `fenetre` | la fenêtre Tauri, le lancement, les commandes du socle, l'icône, les tâches longues ; toute appli l'active | disponible |
 | `http` | le client HTTPS partagé (`aria_coeur::http`) : TLS, certificats et proxy de Windows ; activé par `fenetre` et `telechargement` | disponible |
-| `telechargement` | téléchargement vérifié : HTTPS, taille et SHA-256 contrôlés, reprise d'un téléchargement coupé | disponible |
+| `telechargement` | téléchargement vérifié : HTTPS, taille et SHA-256 contrôlés, reprise d'un téléchargement coupé ; d'une source à compte avec `telecharger_avec_jeton` (voir « Téléchargement d'une source à compte ») | disponible |
 | `moteur` | moteurs locaux partagés : versions côte à côte, plage acceptée, essai après mise à jour, registre d'usage, effacement sur demande | disponible |
 | `carte-graphique` | mémoire vidéo occupée, déclarée dans le dossier commun | disponible |
 | `fichiers` | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers réglées dans les Paramètres | disponible |
@@ -74,6 +74,27 @@ let agent: http::ureq::Agent = http::configuration().timeout_connect(Some(Durati
   `disallowed-methods` de `clippy.toml` refuse de construire un client `ureq` ailleurs que dans le socle.
 - Les tests de l'appli passent souvent par un faux client : ils ne jouent pas le TLS. Chaque connexion sortante est
   essayée en vrai avant la release (recette).
+
+### Téléchargement d'une source à compte
+
+Un fichier réservé aux comptes (un modèle de Hugging Face qui demande d'accepter ses conditions) se télécharge avec le
+jeton de l'utilisateur, gardé dans `secrets\` :
+
+```rust
+use aria_coeur::telechargement::{self, Attendu, Jeton};
+
+let Some(valeur) = coffre.lire("huggingface")? else {
+    return Err("jeton Hugging Face à saisir dans les Paramètres".into());
+};
+let jeton = Jeton { hote: "huggingface.co".into(), valeur };
+telechargement::telecharger_avec_jeton(&attendu, &jeton, &cible, avancer, annulee)?;
+```
+
+L'adresse doit être sur l'hôte du jeton, en HTTPS. Le jeton part en `Authorization: Bearer …` vers cet hôte seulement :
+la redirection vers le stockage où le fichier vit vraiment (une adresse signée et temporaire) se suit sans lui, et
+`ureq` le retire de lui-même (`RedirectAuthHeaders::SameHost`). Taille, empreinte et reprise restent celles de
+`telecharger`. La valeur du jeton n'apparaît ni dans un message d'erreur ni dans `{:?}`. Plus besoin de suivre les
+redirections à la main dans l'appli.
 
 ### Fichiers et dossiers
 
