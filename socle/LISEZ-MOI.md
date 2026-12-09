@@ -384,6 +384,21 @@ Les pages tiennent dans 1100 px. Une page de travail qui a besoin de largeur le 
 largeur de la zone, même sur un très grand écran, se déclare `pleine: true` (elle l'emporte sur `large`). La largeur
 utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
 
+Une page qui doit remplir la hauteur de la fenêtre au lieu de défiler (un éditeur) se déclare `pleineHauteur: true`,
+seule ou avec `large` ou `pleine`. La page ne défile plus : un `Panneau etire` ou une `ZoneDepot etire` y prend toute
+la hauteur qui reste, et la donne à son dernier élément (la zone de texte).
+
+```svelte
+<ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>
+  <Panneau titre="Texte" etire>
+    <textarea bind:value={texte}></textarea>
+  </Panneau>
+</ZoneDepot>
+```
+
+Plus besoin de viser les classes internes du socle (`.page`, `.zone`, `.dedans`) : elles peuvent changer d'une version
+à l'autre. Un `Panneau` étiré par une grille remplit aussi sa hauteur, sans bande du liseré sous un contenu plus court.
+
 ### Réglages de l'appli dans les Paramètres
 
 Les réglages propres à l'appli se posent dans la page Paramètres, avant « Assistant », par le snippet `parametres` de

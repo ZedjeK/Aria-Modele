@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageExiste, pageLarge, pagePleine, pageSeule, type Famille } from './fenetre';
+import { pageExiste, pageLarge, pagePleine, pagePleineHauteur, pageSeule, type Famille } from './fenetre';
 
 const familles: Famille[] = [
   {
@@ -7,7 +7,7 @@ const familles: Famille[] = [
     pages: [
       { id: 'editeur', titre: 'Éditeur', large: true },
       { id: 'accueil', titre: 'Accueil' },
-      { id: 'conversation', titre: 'Conversation', pleine: true },
+      { id: 'conversation', titre: 'Conversation', pleine: true, pleineHauteur: true },
     ],
   },
   { titre: 'Appli', pages: [{ id: 'journal', titre: 'Journal' }] },
@@ -56,5 +56,13 @@ describe('pageSeule', () => {
     expect(pageSeule(familles)).toBeNull();
     expect(pageSeule([])).toBeNull();
     expect(pageSeule([{ titre: 'Travail', pages: [] }])).toBeNull();
+  });
+});
+
+describe('pagePleineHauteur', () => {
+  it('est vraie pour une page déclarée pleine hauteur seulement', () => {
+    expect(pagePleineHauteur(familles, 'conversation')).toBe(true);
+    expect(pagePleineHauteur(familles, 'editeur')).toBe(false);
+    expect(pagePleineHauteur(familles, 'inconnue')).toBe(false);
   });
 });
