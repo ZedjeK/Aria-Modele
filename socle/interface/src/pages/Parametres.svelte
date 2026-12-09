@@ -10,21 +10,25 @@
     lireDemarrageAuto,
     lireEchanges,
     lireRaccourcis,
+    lireRecents,
     messageErreur,
     reglerAssociation,
     reglerDemarrageAuto,
     reglerRaccourci,
+    viderRecents,
   } from '../api';
   import type {
     ApercuAncienneVersion,
     EtatAssociation,
     EtatEchanges,
     EtatRaccourci,
+    FichierRecent,
     Identite,
     Reglages,
   } from '../api';
   import { placeRestes } from '../ancienne';
   import { combinaisonDe } from '../raccourcis';
+  import { nombresProposes } from '../recents';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
   import DialogueRangerAncienne from '../dialogues/RangerAncienne.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
@@ -53,6 +57,33 @@
     if (!avecFichiers) return;
     try {
       associations = await lireAssociations();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  /** Les fichiers récents ; null si l'appli n'en garde pas (Appli::fichiers_recents). */
+  let recents = $state.raw<FichierRecent[] | null>(null);
+
+  async function relireRecents() {
+    if (!avecFichiers) return;
+    try {
+      recents = await lireRecents();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
+  function changerNombreRecents(e: Event & { currentTarget: HTMLSelectElement }) {
+    reglages.fichiersRecents = Number(e.currentTarget.value);
+    enregistrer();
+  }
+
+  async function vider() {
+    try {
+      await viderRecents();
+      recents = [];
+      signaler('Liste des fichiers récents vidée.');
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -172,6 +203,7 @@
     void relireRaccourcis();
     void relireEchanges();
     void relireAncienne();
+    void relireRecents();
     // « Démarrer avec Windows » se change aussi dans Windows et dans le menu de l'icône : relu au retour.
     const auRetour = () => void relireDemarrageAuto();
     window.addEventListener('focus', auRetour);
@@ -213,6 +245,26 @@
       L'appli s'ajoute à « Ouvrir avec » ; elle ne prend le double-clic que si aucune autre appli ne l'a déjà, et
       Windows te laisse changer ce choix. La désinstallation retire tout.
     </p>
+  </Panneau>
+{/if}
+
+{#if recents !== null}
+  <Panneau titre="Fichiers récents">
+    <label class="ligne">
+      Fichiers gardés dans la liste
+      <select value={String(reglages.fichiersRecents)} onchange={changerNombreRecents}>
+        {#each nombresProposes(reglages.fichiersRecents) as nombre (nombre)}
+          <option value={String(nombre)}>{nombre}</option>
+        {/each}
+      </select>
+    </label>
+    <div class="ligne">
+      <Bouton genre="discret" desactive={recents.length === 0} onclick={() => void vider()}>Vider la liste</Bouton>
+      <span class="aide">
+        {Math.min(recents.length, reglages.fichiersRecents)} fichier(s) dans la liste. La vider ne touche pas aux fichiers
+        eux-mêmes.
+      </span>
+    </div>
   </Panneau>
 {/if}
 

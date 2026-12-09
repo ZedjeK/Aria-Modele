@@ -93,6 +93,12 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   et liens suivis : il doit rester sous le chemin accordé. L'appli n'a pas à refaire ce contrôle.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
+- **Fichiers récents** : une appli à documents déclare `Appli::fichiers_recents()`. Après avoir ouvert un fichier,
+  elle le note (`noterRecent(chemin)` dans l'interface, `fenetre::fichiers::noter_fichier_recent` en Rust) ; seul un
+  chemin accordé entre dans la liste, `recents.json` du dossier de données. Le dialogue `FichiersRecents` du paquet
+  les liste (un fichier disparu reste grisé) et rend accessible celui qu'on choisit avant d'appeler `ouvrir(chemin)`
+  de l'appli. Les Paramètres montrent alors un panneau « Fichiers récents » : 10, 20 ou 50 gardés (20 par défaut,
+  réglage `fichiersRecents`), et « Vider la liste ».
 
 ### Liens
 

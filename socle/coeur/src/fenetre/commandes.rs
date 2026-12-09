@@ -68,6 +68,9 @@ pub fn enregistrer_reglages(
     reglages
         .enregistrer(&etat.dossier)
         .map_err(|e| format!("réglages non enregistrés : {e}"))?;
+    // Moins de fichiers récents gardés : la liste se coupe tout de suite. Un échec la laisse plus longue, sans gêne.
+    #[cfg(feature = "fichiers")]
+    let _ = crate::recents::couper(&etat.dossier, reglages.fichiers_recents);
     // Les raccourcis suivent les réglages, même changés autrement que par leur panneau.
     #[cfg(feature = "raccourcis")]
     super::raccourcis::appliquer(&app);

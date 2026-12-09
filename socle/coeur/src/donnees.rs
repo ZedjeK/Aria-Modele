@@ -19,6 +19,8 @@ pub const DOSSIER_CACHE: &str = "cache";
 pub const DOSSIER_SECRETS: &str = "secrets";
 /// L'exe installé et ce qu'il livre, pour une appli qui s'installe.
 pub const DOSSIER_PROGRAMME: &str = "programme";
+/// Les derniers fichiers ouverts, pour une appli qui les garde (module `fichiers`).
+pub const FICHIER_RECENTS: &str = "recents.json";
 
 /// Le dossier de données d'une appli, et les chemins de ce qu'il contient.
 #[derive(Debug, Clone, PartialEq, Eq)]

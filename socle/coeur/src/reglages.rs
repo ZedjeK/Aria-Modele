@@ -115,6 +115,12 @@ impl Default for ReglagesFond {
 /// forme ; [`Reglages::depuis_valeur`] reprend alors les anciens formats (migration).
 pub const FORMAT: u64 = 1;
 
+/// Le nombre de fichiers récents gardés par défaut ; les Paramètres proposent 10, 20 ou 50.
+pub const FICHIERS_RECENTS_PAR_DEFAUT: u32 = 20;
+
+/// Le plus grand nombre de fichiers récents accepté.
+pub const FICHIERS_RECENTS_MAX: u32 = 100;
+
 /// Les réglages de l'appli. Ceux du socle sont des champs ; ceux de l'appli vivent sous la clé `appli` du fichier
 /// (voir [`Reglages::de_l_appli`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -141,6 +147,10 @@ pub struct Reglages {
     /// (`Ctrl+Alt+K`), ou texte vide pour un raccourci désactivé. Un identifiant absent garde celui de l'appli.
     pub raccourcis: std::collections::BTreeMap<String, String>,
 
+    /// Le nombre de fichiers récents gardés (module `fichiers`, `Appli::fichiers_recents`), entre 1 et 100.
+    #[serde(rename = "fichiersRecents")]
+    pub fichiers_recents: u32,
+
     /// Les réglages propres à l'appli, gardés tels quels : un objet JSON.
     pub appli: serde_json::Map<String, Value>,
 }
@@ -154,6 +164,7 @@ impl Default for Reglages {
             assistant_vu: false,
             notifications: true,
             raccourcis: std::collections::BTreeMap::new(),
+            fichiers_recents: FICHIERS_RECENTS_PAR_DEFAUT,
             appli: serde_json::Map::new(),
         }
     }
@@ -209,6 +220,7 @@ impl Reglages {
         Self {
             format: FORMAT,
             fond: self.fond.assaini(),
+            fichiers_recents: self.fichiers_recents.clamp(1, FICHIERS_RECENTS_MAX),
             ..self
         }
     }
@@ -243,6 +255,7 @@ impl Reglages {
             assistant_vu: champ(objet, "assistantVu", defaut.assistant_vu, &mut intacte),
             notifications: champ(objet, "notifications", defaut.notifications, &mut intacte),
             raccourcis: champ(objet, "raccourcis", defaut.raccourcis, &mut intacte),
+            fichiers_recents: champ(objet, "fichiersRecents", defaut.fichiers_recents, &mut intacte),
             appli: champ(objet, "appli", defaut.appli, &mut intacte),
         };
         Lecture {

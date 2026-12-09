@@ -87,6 +87,7 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   | --- | --- |
   | `reglages.json` | les réglages, avec le numéro de leur format |
   | `journal.json` | les 500 dernières opérations |
+  | `recents.json` | les derniers fichiers ouverts, pour une appli à documents qui les garde (module `fichiers`) |
   | `sauvegardes\` | les sauvegardes ; `sauvegardes\versions\` garde la version précédente du programme |
   | `secrets\` | les secrets, chiffrés par DPAPI, un fichier par secret (si l'appli en garde) |
   | `cache\` | le cache de l'interface |

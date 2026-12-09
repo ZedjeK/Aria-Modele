@@ -8,6 +8,10 @@
     "allow-choisir-enregistrement",
     "allow-fichiers-ouverts",
     "allow-lire-associations",
-    "allow-regler-association"
+    "allow-regler-association",
+    "allow-lire-recents",
+    "allow-noter-recent",
+    "allow-rouvrir-recent",
+    "allow-vider-recents"
   ]
 }

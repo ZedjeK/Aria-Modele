@@ -25,6 +25,8 @@ export interface Reglages {
   notifications: boolean;
   /** Les raccourcis globaux choisis (module « raccourcis ») : identifiant → combinaison, vide si désactivé. */
   raccourcis: Record<string, string>;
+  /** Le nombre de fichiers récents gardés (module « fichiers », appli qui les déclare), de 1 à 100. */
+  fichiersRecents: number;
   /** Les réglages propres à l'appli, sous la clé « appli » du fichier. */
   appli: Record<string, unknown>;
 }
@@ -336,6 +338,27 @@ export const lireAssociations = (): Promise<EtatAssociation[]> => invoke<EtatAss
 /** Associe ou dissocie un type déclaré ; renvoie l'état relu de tous les types. */
 export const reglerAssociation = (extension: string, active: boolean): Promise<EtatAssociation[]> =>
   invoke<EtatAssociation[]>('regler_association', { extension, active });
+
+/** Un fichier de la liste des récents (`Appli::fichiers_recents`). */
+export interface FichierRecent {
+  chemin: string;
+  /** Le nom du fichier seul. */
+  nom: string;
+  /** Faux si le fichier n'existe plus : montré grisé, il ne se rouvre pas. */
+  existe: boolean;
+}
+
+/** Les fichiers récents, le plus récent d'abord ; null si l'appli n'en garde pas. */
+export const lireRecents = (): Promise<FichierRecent[] | null> => invoke<FichierRecent[] | null>('lire_recents');
+
+/** Met un fichier que l'appli vient d'ouvrir en tête des récents ; il doit avoir été choisi par l'utilisateur. */
+export const noterRecent = (chemin: string): Promise<void> => invoke<void>('noter_recent', { chemin });
+
+/** Rend un fichier de la liste de nouveau accessible, avant que l'appli le rouvre. */
+export const rouvrirRecent = (chemin: string): Promise<void> => invoke<void>('rouvrir_recent', { chemin });
+
+/** Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas. */
+export const viderRecents = (): Promise<void> => invoke<void>('vider_recents');
 
 /** Les fichiers déposés sur la fenêtre (`fichiers-deposes`) ou ouverts depuis l'Explorateur appli ouverte (`fichiers-ouverts`). */
 export const ecouterFichiers = (

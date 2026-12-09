@@ -13,6 +13,7 @@ const reglages = {
   assistantVu: true,
   notifications: true,
   raccourcis: {},
+  fichiersRecents: 20,
   appli: {},
 };
 
@@ -37,6 +38,15 @@ const reponses: Record<string, unknown> = {
         ? 'fond.vitesse : normale → rapide ; fond.maximum : 12 → 14 ; une ligne assez longue pour se replier dans sa colonne'
         : 'service sur 127.0.0.1:8500, annoncé dans le dossier commun',
   })),
+  lire_recents: [
+    { chemin: 'C:\\Users\\zeman\\Documents\\Notes\\journal de bord.md', nom: 'journal de bord.md', existe: true },
+    {
+      chemin: 'C:\\Users\\zeman\\Documents\\Projets\\un dossier au nom assez long pour être coupé\\idées.md',
+      nom: 'idées.md',
+      existe: true,
+    },
+    { chemin: 'D:\\Clé USB\\ancien.md', nom: 'ancien.md', existe: false },
+  ],
   lister_sauvegardes: [{ nom: '2026-11-29 07-30-12 reglages.json', origine: 'reglages.json', taille: 812 }],
   lire_demarrage_auto: false,
   lire_associations: [

@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 
 use super::{Etat, FENETRE};
@@ -41,6 +41,10 @@ pub fn commandes() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         fichiers_ouverts,
         lire_associations,
         regler_association,
+        lire_recents,
+        noter_recent,
+        rouvrir_recent,
+        vider_recents,
     ]
 }
 
@@ -52,11 +56,13 @@ pub struct Fichiers {
     types: &'static [TypeFichier],
     accordes: Mutex<HashSet<PathBuf>>,
     ouverts: Mutex<Vec<PathBuf>>,
+    /// L'appli garde une liste de fichiers récents (`Appli::fichiers_recents`).
+    recents: bool,
 }
 
 impl Fichiers {
     /// Les fichiers passés à l'exe au lancement sont accordés et gardés jusqu'à ce que l'interface les lise.
-    pub fn new(types: &'static [TypeFichier], arguments: &[String]) -> Self {
+    pub fn new(types: &'static [TypeFichier], arguments: &[String], recents: bool) -> Self {
         let ouverts = chemins_ouverts(arguments);
         Self {
             types: types
@@ -67,6 +73,7 @@ impl Fichiers {
                 .leak(),
             accordes: Mutex::new(ouverts.iter().cloned().collect()),
             ouverts: Mutex::new(ouverts),
+            recents,
         }
     }
 
@@ -214,6 +221,95 @@ fn choisir(app: &AppHandle, demande: dialogues::Demande) -> Result<Vec<String>, 
         fichiers.accorder(&choisis);
     }
     Ok(chemins_en_texte(&choisis))
+}
+
+/// Un fichier de la liste des récents, pour l'interface.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FichierRecent {
+    /// Le chemin complet.
+    chemin: String,
+    /// Le nom du fichier seul.
+    nom: String,
+    /// Le fichier existe encore : sinon, la liste le montre grisé et il ne se rouvre pas.
+    existe: bool,
+}
+
+/// L'appli garde-t-elle des fichiers récents ? Sinon, ses commandes refusent.
+fn recents_declares(app: &AppHandle) -> Result<(), String> {
+    match app.try_state::<Fichiers>() {
+        Some(fichiers) if fichiers.recents => Ok(()),
+        _ => Err("cette appli ne garde pas de fichiers récents".to_owned()),
+    }
+}
+
+/// Met un fichier ouvert en tête des récents. Le chemin doit avoir été désigné par l'utilisateur ([`accorde`]) :
+/// l'interface ne peut pas glisser dans la liste un fichier qu'il n'a jamais ouvert. Aussi pour le code Rust de
+/// l'appli, après l'ouverture d'un document.
+///
+/// # Errors
+/// Une appli qui ne garde pas de récents, un chemin non accordé, ou l'écriture de la liste.
+pub fn noter_fichier_recent(app: &AppHandle, chemin: &Path) -> Result<(), String> {
+    recents_declares(app)?;
+    if !accorde(app, chemin) {
+        return Err("fichier non choisi par l'utilisateur : il n'entre pas dans les récents".to_owned());
+    }
+    let etat = app.state::<Etat>();
+    let nombre = crate::reglages::Reglages::charger(&etat.dossier).fichiers_recents;
+    crate::recents::noter(&etat.dossier, chemin, nombre)
+        .map_err(|e| format!("liste des récents non écrite : {e}"))
+}
+
+/// Les fichiers récents, le plus récent d'abord ; rien si l'appli n'en garde pas.
+#[tauri::command]
+pub fn lire_recents(app: AppHandle, etat: State<'_, Etat>) -> Option<Vec<FichierRecent>> {
+    recents_declares(&app).ok()?;
+    Some(
+        crate::recents::lire(&etat.dossier)
+            .into_iter()
+            .map(|chemin| FichierRecent {
+                nom: chemin.file_name().map_or_else(
+                    || chemin.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                ),
+                existe: chemin.is_file(),
+                chemin: chemin.display().to_string(),
+            })
+            .collect(),
+    )
+}
+
+/// Met un fichier ouvert par l'appli en tête des récents (voir [`noter_fichier_recent`]).
+#[tauri::command]
+pub fn noter_recent(app: AppHandle, chemin: PathBuf) -> Result<(), String> {
+    noter_fichier_recent(&app, &chemin)
+}
+
+/// Rend un fichier de la liste de nouveau accessible, pour que l'appli le rouvre sans repasser par « Ouvrir ».
+/// Seul un fichier de la liste, qui existe encore, est accordé.
+#[tauri::command]
+pub fn rouvrir_recent(app: AppHandle, etat: State<'_, Etat>, chemin: PathBuf) -> Result<(), String> {
+    recents_declares(&app)?;
+    let liste = crate::recents::lire(&etat.dossier);
+    if !crate::recents::contient(&liste, &chemin) {
+        return Err("ce fichier n'est pas dans la liste des récents".to_owned());
+    }
+    if !chemin.is_file() {
+        return Err(format!("le fichier n'existe plus : {}", chemin.display()));
+    }
+    if let Some(fichiers) = app.try_state::<Fichiers>() {
+        fichiers.accorder(std::slice::from_ref(&chemin));
+    }
+    Ok(())
+}
+
+/// Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas.
+#[tauri::command]
+pub fn vider_recents(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
+    recents_declares(&app)?;
+    crate::recents::vider(&etat.dossier).map_err(|e| format!("liste des récents non vidée : {e}"))?;
+    journal::consigner(&etat.dossier, "fichiers récents", "liste vidée");
+    Ok(())
 }
 
 /// La fenêtre « Ouvrir » de Windows ; une liste vide si l'utilisateur annule.
@@ -572,7 +668,7 @@ mod tests {
                 description: "Mauvais",
             },
         ];
-        let fichiers = Fichiers::new(&TYPES, &[]);
+        let fichiers = Fichiers::new(&TYPES, &[], false);
         assert_eq!(fichiers.types.len(), 1);
     }
 

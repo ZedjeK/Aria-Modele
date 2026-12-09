@@ -45,6 +45,10 @@ pub const COMMANDES_FICHIERS: &[&str] = &[
     "fichiers_ouverts",
     "lire_associations",
     "regler_association",
+    "lire_recents",
+    "noter_recent",
+    "rouvrir_recent",
+    "vider_recents",
 ];
 
 /// Les commandes du module « Notifications », présentes seulement avec la fonction `notifications`.
