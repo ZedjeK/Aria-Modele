@@ -88,7 +88,8 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   au lancement, puis par l'événement `fichiers-ouverts`.
 - **Chemins accordés** : une commande de l'appli qui touche un fichier de l'utilisateur vérifie
   `fenetre::fichiers::accorde(&app, &chemin)` et réécrit par `fichiers::reecrire`, qui copie d'abord l'ancien
-  contenu dans `sauvegardes\`.
+  contenu dans `sauvegardes\`. Le chemin est vérifié tel qu'il est écrit (pas de `..`), puis sur le disque, jonctions
+  et liens suivis : il doit rester sous le chemin accordé. L'appli n'a pas à refaire ce contrôle.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
 
