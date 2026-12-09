@@ -16,6 +16,12 @@ Windows, et ne plus laisser l'ancienne version d'une refonte en place sans le pr
 Rust ni pour le paquet d'interface : les nouveautés attendent qu'une appli les déclare, sauf `--quitter` et la
 proposition de rangement, qui ne changent rien sans ancienne version déclarée.
 
+Puis la vitrine GitHub des applis (description, sujets, image de partage, en-tête et capture du README), tenue d'après
+la fiche et signalée avant le tag ; les demandes d'Aria MD (cartouche du menu à 64 px, page unique, menu déroulant,
+réglages de l'appli dans les Paramètres, fichiers récents) et d'Aria Pilote (pages web déclarées, téléchargement avec
+un jeton) ; et un chemin accordé qui se vérifie aussi sur le disque. La cartouche à 64 px et le contrôle des chemins
+accordés arrivent d'eux-mêmes avec la montée ; le reste attend qu'une appli s'en serve.
+
 ### Ce qui change
 
 | PR | Sujet |
@@ -28,12 +34,37 @@ proposition de rangement, qui ne changent rien sans ancienne version déclarée.
 | #157 | Cœur : `Aria-<Nom>.exe --quitter` ferme l'appli ouverte comme « Quitter », par l'instance unique, et le note au journal ; sans appli ouverte, ce lancement s'arrête seul, sans fenêtre. `tester-squelettes.ps1` l'essaie sur l'exe compilé. Contrat, « Instance unique ». Proposé par Aria Vault |
 | #158 | Cœur : `Appli::demarrage_attendu()`, pour un service qui doit reprendre à l'ouverture de session ; tant que « Démarrer avec Windows » est décoché, l'icône passe en orange, « ne démarrera pas avec Windows », après l'alerte propre à l'appli (`EtatIcone::avec_attention`). Proposé par Aria Vault |
 | #159 | Cœur et interface : la fenêtre propose d'elle-même, une fois, de ranger l'ancienne version déclarée (témoin `cache\ancienne-version-proposee`, commande `ancienne_version_proposee`), pas par-dessus l'assistant ni la mise à jour. Recette : une refonte déclare `Appli::ancienne_version` avec les restes relevés sur un poste. Restes typiques dans « Ranger l'ancienne version ». Proposé par Aria Vault |
+| #163 | README : « Compiler soi-même » finit par ce qui est vrai (l'exe compilé n'est pas celui de la page des versions ; tag, `BUILDINFO.txt`, empreinte et attestation). Contrat (principe 4), CONTRIBUTING et gabarit de PR : le README décrit la version publiée, ce qui n'est pas sorti porte « À partir de la version qui suivra la X.Y.Z ». Recette, « Avant le tag » : capture à jour, données floutées. Retour de la vitrine d'Aria MD et d'Aria Vault |
+| #164 | Socle commun : `tools\vitrine.ps1`, la vitrine GitHub d'après la fiche (description = promesse, site = dernière version, sujets du socle et de la fiche, sujets d'une ancienne stack retirés, image de partage signalée) ; fiche : « Topics GitHub » et « Capture du README » ; en-tête du README (badges, téléchargement, ancres, capture) |
+| #165 | Interface : cartouche du menu latéral à 64 px pour toutes les applis (« ARIA » à 30 px, le nom à 14 px) ; `retour` de `Fenetre` cache la seule page de travail du menu, avec un bouton « Retour à … » dans le Journal et les Paramètres. Demandé par l'auteur |
+| #166 | Sécurité : `fichiers::accorde` vérifie aussi le chemin sur le disque, jonctions et liens suivis ; une jonction posée dans un dossier choisi ne mène plus ailleurs. Remonté par Aria MD |
+| #167 | `tools\verifier-release.ps1` : la vitrine « à regarder », sans bloquer (mention « À partir de la version qui suivra », lignes de plus de 120 caractères, sections du squelette, capture absente ou plus ancienne que la version précédente) |
+| #168 | Interface : `MenuDeroulant`, un bouton qui ouvre une courte liste de choix, au clavier comme un menu de Windows, dans la couche du dessus. Proposé par Aria MD |
+| #170 | Interface : snippet `parametres` de `Fenetre`, les panneaux de réglages propres à l'appli dans la page Paramètres, rangés sous `reglages.appli` (`ReglagesAppli`). Demandé par Aria MD |
+| #171 | Module `fichiers` : `Appli::fichiers_recents()`, les derniers fichiers ouverts dans `recents.json`, réglage `fichiersRecents` (20 par défaut, 10, 20 ou 50 dans les Paramètres), dialogue `FichiersRecents` qui les rouvre. Seul un chemin accordé entre dans la liste. Demandé par l'auteur pour Aria MD |
+| #172 | Module en option `liens` : `Appli::liens(&[hôtes])` et `ouvrirLien`, une page HTTPS d'un hôte déclaré dans le navigateur de l'utilisateur, l'adresse vérifiée en entier. Proposé par Aria Pilote |
+| #173 | `telechargement::telecharger_avec_jeton` : le jeton d'une source à compte vers son seul hôte, jamais vers une redirection ailleurs ; sa valeur n'apparaît dans aucun message. Proposé par Aria Pilote |
 
 ### À reporter dans les applis
 
 **Socle commun** : `tools/publier.ps1` est ajouté à `tools/socle.txt` ; `.\tools\verifier-socle.ps1` le signale absent
 dans chaque appli, à reprendre tel quel du modèle. `tools/proteger-depot.ps1` et `docs/RECETTE.md` changent aussi : le
-même script les signale en retard.
+même script les signale en retard. Puis `tools/vitrine.ps1` (nouveau), `tools/verifier-release.ps1`, `CONTRIBUTING.md`,
+`.github/pull_request_template.md` et `docs/CONTRAT.md`, signalés de la même façon.
+
+**README et fiche** (fichiers à marqueurs, que `verifier-socle.ps1` ne compare pas) : reprendre du squelette l'en-tête
+de vitrine (badges, lien de téléchargement, capture une fois `docs/capture.png` faite), la fin de « Compiler
+soi-même », et la ligne `recents.json` pour une appli qui garde des fichiers récents ; garder les lignes sous 120
+caractères. Dans la fiche, ajouter « Topics GitHub » et « Capture du README ».
+
+**Geste à faire dans chaque appli**, une fois la fiche à jour : `.\tools\vitrine.ps1 -Montrer`, puis
+`.\tools\vitrine.ps1` ; poser l'image de partage à la main si le script la signale.
+
+**Selon l'appli** : `retour="Retour à …"` pour une appli à une seule page ; `parametres` pour ses propres réglages ;
+`Appli::fichiers_recents()` pour une appli à documents (Aria MD peut retirer son `appli/src/recents.rs`) ; la fonction
+`liens` et `Appli::liens` pour une appli qui ouvre des pages web (son propre appel à `ShellExecuteW` disparaît, et ses
+hôtes vont dans « Connexions sortantes ») ; `telecharger_avec_jeton` pour un téléchargement à compte (Aria Pilote peut
+retirer le suivi des redirections à la main de `appli/src/huggingface.rs`).
 
 **Appli qui sert en arrière-plan et doit reprendre à l'ouverture de session** (un coffre, un service local) :
 `.demarrage_attendu()` dans son `main.rs`, à décider avec sa fiche.
