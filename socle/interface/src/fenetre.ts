@@ -30,6 +30,16 @@ export function pageLarge(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id && page.large === true));
 }
 
+/**
+ * La seule page de travail d'une appli qui n'en a qu'une, ou null. Une telle appli peut la cacher du menu latéral
+ * (`retour` de Fenetre) : le Journal et les Paramètres ont alors un bouton qui y ramène.
+ */
+export function pageSeule(familles: Famille[]): { id: string; titre: string } | null {
+  const pages = familles.flatMap((famille) => famille.pages);
+  const seule = pages.length === 1 ? pages[0] : undefined;
+  return seule ? { id: seule.id, titre: seule.titre } : null;
+}
+
 /** La page existe-t-elle dans le menu ? */
 export function pageExiste(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id));

@@ -10,6 +10,9 @@
   import type { Snippet } from 'svelte';
   import Logo from './Logo.svelte';
 
+  /** La cartouche du menu, la même pour toutes les applis (maquette d'Aria MD). */
+  const TAILLE_LOGO = 64;
+
   interface Famille {
     titre: string;
     pages: { id: P; titre: string }[];
@@ -36,7 +39,7 @@
 <aside class="menu" class:avec-contenu={contenu !== undefined}>
   <!-- Le haut du menu prolonge la barre de titre : on y attrape la fenêtre, sur toute la hauteur du bloc. -->
   <div class="marque" data-tauri-drag-region="deep">
-    <Logo {logo} />
+    <Logo {logo} taille={TAILLE_LOGO} />
     <div class="noms">
       <strong>Aria</strong>
       <span>{nom}</span>
@@ -132,11 +135,14 @@
   .noms {
     display: flex;
     flex-direction: column;
+    /* Un nom long passe à la ligne plutôt que de sortir du menu. */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
-  strong {
+  .noms strong {
     color: #fff;
-    font-size: 22px;
+    font-size: 30px;
     font-weight: 700;
     letter-spacing: 0.08em;
     line-height: 1.1;
@@ -144,12 +150,12 @@
     text-shadow: 0 0 14px color-mix(in srgb, var(--cyan) 60%, transparent);
   }
 
-  span {
+  .noms span {
     color: var(--orange);
     font-family: var(--police-code);
-    font-size: 11px;
+    font-size: 14px;
     font-weight: 700;
-    letter-spacing: 0.35em;
+    letter-spacing: 0.2em;
     text-transform: uppercase;
   }
 
