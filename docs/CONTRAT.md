@@ -312,12 +312,13 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
   l'appli déclare large (un éditeur et son aperçu côte à côte), qui va jusqu'à 1760 px, ou pleine (une
   conversation sur un grand écran), qui prend toute la largeur de la zone.
   `npm run rendu`, dans `socle/interface`, le vérifie à cinq tailles, de 900 × 600 à 2560 × 1440.
-- **Menu latéral**, à gauche, opaque : la mini-cartouche de l'appli, ARIA et le nom de
+- **Menu latéral**, à gauche, opaque : la mini-cartouche de l'appli (64 px), ARIA et le nom de
   l'appli en orange ; les pages groupées en familles, chaque famille titrée en cyan avec un filet ; l'entrée active
   marquée d'une barre cyan à gauche ; pour une appli en arrière-plan, « Quitter » en rouge sous un filet ; la version
   en bas. Une appli qui garde une liste de travail sous la main (conversations, documents) la met sous ses familles,
   avec son propre défilement : le menu passe alors à 256 px, et le Journal et les Paramètres descendent en bas, sans
-  titre de famille.
+  titre de famille. Une appli qui n'a qu'une page de travail peut la cacher du menu : le Journal et les Paramètres
+  ont alors en haut un bouton qui y ramène (« Retour à l'éditeur »).
 - **Haut de la zone principale** : le chemin de la page (famille / page) à gauche, l'état en direct à droite (une
   pastille par élément suivi : point de couleur, nom, détail) ; dessous, un bandeau teinté d'orange quand une mise à
   jour est disponible.

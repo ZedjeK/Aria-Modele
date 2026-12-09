@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageExiste, pageLarge, pagePleine, type Famille } from './fenetre';
+import { pageExiste, pageLarge, pagePleine, pageSeule, type Famille } from './fenetre';
 
 const familles: Famille[] = [
   {
@@ -41,5 +41,20 @@ describe('pageExiste', () => {
     expect(pageExiste(familles, 'journal')).toBe(true);
     expect(pageExiste(familles, 'absente')).toBe(false);
     expect(pageExiste([], 'accueil')).toBe(false);
+  });
+});
+
+describe('pageSeule', () => {
+  it('rend la page quand l\'appli n\'en a qu\'une', () => {
+    expect(pageSeule([{ titre: 'Travail', pages: [{ id: 'editeur', titre: 'Éditeur' }] }])).toEqual({
+      id: 'editeur',
+      titre: 'Éditeur',
+    });
+  });
+
+  it('rend null avec plusieurs pages, ou aucune', () => {
+    expect(pageSeule(familles)).toBeNull();
+    expect(pageSeule([])).toBeNull();
+    expect(pageSeule([{ titre: 'Travail', pages: [] }])).toBeNull();
   });
 });

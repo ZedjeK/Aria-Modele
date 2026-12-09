@@ -26,7 +26,7 @@
     type Reglages,
   } from './api';
   import { aProposer } from './ancienne';
-  import { pageExiste, pageLarge, pagePleine, type Famille, type Outils } from './fenetre';
+  import { pageExiste, pageLarge, pagePleine, pageSeule, type Famille, type Outils } from './fenetre';
   import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
   import Bandeau from './composants/Bandeau.svelte';
@@ -63,9 +63,15 @@
      * de travail. Sans lui, le menu reste celui des autres applis.
      */
     menu?: Snippet<[string, Outils]> | undefined;
+    /**
+     * Une appli qui n'a qu'une page de travail peut la cacher du menu latéral : `retour` est alors le texte du bouton
+     * qui y ramène depuis le Journal et les Paramètres (« Retour à l'éditeur »). Sans effet si l'appli a plusieurs
+     * pages.
+     */
+    retour?: string | undefined;
   }
 
-  let { logo, familles, pastilles = [], contenu, motif, menu }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif, menu, retour }: Props = $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -76,6 +82,10 @@
     ],
   };
   const toutes = $derived([...familles, familleAppli]);
+  /** La page de travail cachée du menu : seulement si l'appli n'en a qu'une et donne le texte du retour. */
+  const cachee = $derived(retour ? pageSeule(familles) : null);
+  /** Les familles montrées en haut du menu latéral. */
+  const montrees = $derived(cachee ? (menu ? [] : [familleAppli]) : menu ? familles : toutes);
 
   let identite = $state<Identite | null>(null);
   let reglages = $state<Reglages | null>(null);
@@ -212,7 +222,7 @@
     {logo}
     nom={nomCourt}
     version={identite?.version ?? ''}
-    familles={menu ? familles : toutes}
+    familles={montrees}
     familleBas={menu ? familleAppli : undefined}
     contenu={menu ? menuAppli : undefined}
     bind:page
@@ -242,6 +252,11 @@
     {/if}
 
     <div class="page" class:large class:pleine>
+      {#if cachee && retour && (page === 'journal' || page === 'parametres')}
+        <div class="retour">
+          <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
+        </div>
+      {/if}
       {#if page === 'journal'}
         <Journal {signaler} />
       {:else if page === 'parametres'}
@@ -340,6 +355,11 @@
   /* Une page de travail déclarée large : plus de place, sans s'étirer sans fin sur un très grand écran. */
   .page.large {
     max-width: 1760px;
+  }
+
+  /* Le retour vers la page de travail cachée du menu, en haut du Journal et des Paramètres. */
+  .retour {
+    display: flex;
   }
 
   /* Une page déclarée pleine : toute la largeur de la zone, même sur un très grand écran. */

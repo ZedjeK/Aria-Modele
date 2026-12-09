@@ -316,6 +316,18 @@ Les pages tiennent dans 1100 px. Une page de travail qui a besoin de largeur le 
 largeur de la zone, même sur un très grand écran, se déclare `pleine: true` (elle l'emporte sur `large`). La largeur
 utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
 
+### Appli à une seule page
+
+Une appli qui n'a qu'une page de travail (un éditeur) peut la cacher du menu latéral, où la famille « Travail » ne
+servirait à rien : elle donne à `Fenetre` le texte du bouton qui y ramène.
+
+```svelte
+<Fenetre {logo} {familles} retour="Retour à l'éditeur">
+```
+
+La page reste celle qui s'ouvre au lancement, et le chemin du haut garde sa famille. Le Journal et les Paramètres ont
+en haut le bouton de retour. Avec plusieurs pages de travail, `retour` est sans effet.
+
 ### Garder des dossiers à l'effacement des données
 
 « Désinstaller » avec « Supprimer aussi mes données » efface tout le dossier de données. Une appli qui y garde ce
