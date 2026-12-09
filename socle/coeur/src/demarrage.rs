@@ -72,6 +72,22 @@ where
         .any(|a| a.as_ref().eq_ignore_ascii_case(ARGUMENT_SILENCIEUX))
 }
 
+/// L'argument qui demande à l'appli déjà ouverte de se fermer : `Aria-Nom.exe --quitter`.
+pub const ARGUMENT_QUITTER: &str = "--quitter";
+
+/// Le lancement demande-t-il de fermer l'appli déjà ouverte ? L'instance unique transmet la demande à celle qui
+/// tourne, qui se ferme comme par « Quitter » ; sans appli ouverte, ce lancement s'arrête sans fenêtre. Pour un
+/// script, une installation ou un essai, qui n'ont pas d'autre moyen propre de l'arrêter.
+pub fn quitter_demande<I, S>(arguments: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    arguments
+        .into_iter()
+        .any(|a| a.as_ref().eq_ignore_ascii_case(ARGUMENT_QUITTER))
+}
+
 /// L'accès au registre, sous `HKEY_CURRENT_USER` : sans droits administrateur.
 #[cfg(windows)]
 pub mod windows {
@@ -444,6 +460,14 @@ mod tests {
             exe
         ));
         assert!(!lance("", exe));
+    }
+
+    #[test]
+    fn la_demande_de_quitter_se_lit_dans_les_arguments() {
+        assert!(quitter_demande(["Aria-Essai.exe", "--quitter"]));
+        assert!(quitter_demande(["Aria-Essai.exe", "--silencieux", "--QUITTER"]));
+        assert!(!quitter_demande(["Aria-Essai.exe"]));
+        assert!(!quitter_demande(["Aria-Essai.exe", "--quitter-pas"]));
     }
 
     #[test]

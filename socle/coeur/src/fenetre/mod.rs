@@ -325,6 +325,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     // Lancé à l'ouverture de session : l'icône seule, la fenêtre reste rangée jusqu'à ce qu'on l'ouvre.
     let silencieux = identite::en_fond() && demarrage::est_silencieux(&arguments);
+    // `--quitter` : l'instance unique transmet la demande à l'appli ouverte ; sans elle, ce lancement s'arrête dans
+    // `setup`, sans fenêtre, sans installation ni reprise.
+    let quitter = demarrage::quitter_demande(&arguments);
     // D'où vient l'exe (décision 0008) : installée, zip décompressé à installer, aperçu du zip, ou compilé à la main.
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
     let temporaire = std::env::temp_dir();
@@ -334,7 +337,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             erreur_fatale::decompresser_d_abord();
             return Ok(());
         }
-        Lancement::AInstaller => !silencieux,
+        Lancement::AInstaller => !silencieux && !quitter,
+        Lancement::Installee if quitter => false,
         Lancement::Installee => {
             // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
             demarrage_auto::suivre(&dossier, &exe);
@@ -368,7 +372,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Une ligne du menu de l'icône mal déclarée se voit dès le premier lancement, pas au premier clic.
     icone::verifier_entrees(menu_icone)?;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
-    if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer)
+    if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter)
         && let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre)
     {
         journal::consigner(
@@ -382,6 +386,16 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _dossier| {
+            // `--quitter` : l'appli se ferme comme par « Quitter ».
+            if demarrage::quitter_demande(arguments.iter().skip(1)) {
+                journal::consigner(
+                    &app.state::<Etat>().dossier,
+                    "arrêt",
+                    "fermeture demandée par --quitter",
+                );
+                app.exit(0);
+                return;
+            }
             if !demarrage::est_silencieux(arguments.iter().skip(1)) {
                 ramener(app);
             }
@@ -435,6 +449,13 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         })
         .setup(move |app| {
             autoriser(app.handle())?;
+            // Ce lancement est la seule instance : il n'y a rien à fermer.
+            if quitter {
+                let dossier = &app.state::<Etat>().dossier;
+                journal::consigner(dossier, "arrêt", "--quitter : aucune appli ouverte à fermer");
+                app.handle().exit(0);
+                return Ok(());
+            }
             if proposer {
                 installation::ouvrir_fenetre(app.handle())?;
             } else {
