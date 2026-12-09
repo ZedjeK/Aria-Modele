@@ -13,7 +13,9 @@ par le dépôt modèle. Les décisions d'où viennent ses règles sont dans `doc
    service et sans droits administrateur, et se désinstalle par son propre bouton (décision 0008).
 3. **Rien sans accord, et tout se restaure** : récapitulatif, sauvegarde avant modification, annulation, et un
    bouton « Restaurer » pour chaque sauvegarde. Une restauration ne supprime rien.
-4. **Le README ne promet que ce que le code tient** (section « Limites à connaître »).
+4. **Le README ne promet que ce que le code tient** (section « Limites à connaître »), et il décrit la version publiée :
+   une fonction fusionnée après la dernière version s'écrit dans « Non publié » du CHANGELOG, et dans le README
+   seulement sous la mention « À partir de la version qui suivra la X.Y.Z », retirée quand cette version sort.
 5. **Moindre privilège** : pas de droits administrateur si on peut s'en passer.
 6. **Français et tutoiement** : interface, README, erreurs, commentaires, commits. Le contenu que l'appli traite peut
    être dans n'importe quelle langue ; son interface reste en français.

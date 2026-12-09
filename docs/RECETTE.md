@@ -14,6 +14,10 @@ Un tag `vX.Y.Z` ne se déplace plus : une remarque qui arrive après lui coûte 
 - [ ] L'auteur a lancé l'exe de cette version et parcouru ses pages avant de poser le tag : celui de l'essai à blanc
   (`gh workflow run Release --ref main`, puis `gh run download <id> -n release`), ou une version d'essai
   `vX.Y.Z-essai.N` (décision 0014). Ses remarques sur l'interface sont corrigées, ou notées pour la version suivante.
+- [ ] La capture du README (`docs/capture.png`) montre l'écran de cette version s'il a changé ; les données
+  personnelles y sont floutées (nom du profil Windows, chemins, comptes), et chaque zone floutée a été relue au zoom.
+- [ ] Le README décrit cette version : les mentions « À partir de la version qui suivra la … » qu'elle fait sortir sont
+  réécrites au présent.
 
 ## Téléchargement
 
