@@ -37,6 +37,8 @@ pub mod presence;
 pub mod raccourcis;
 pub mod reglages;
 pub mod reprise;
+#[cfg(feature = "droits")]
+pub mod reserve;
 pub mod sauvegardes;
 pub mod secrets;
 #[cfg(feature = "telechargement")]

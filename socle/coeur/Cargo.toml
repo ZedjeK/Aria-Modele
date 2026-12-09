@@ -36,7 +36,8 @@ fichiers = []
 notifications = []
 # Raccourcis clavier globaux : déclarés par l'appli, modifiables et désactivables, un conflit signalé, jamais forcé.
 raccourcis = []
-# Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC).
+# Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC), et le
+# contrôle d'un dossier réservé aux administrateurs (module reserve, décision 0017).
 droits = []
 # Échanges entre applis : service sur la boucle locale, jeton tiré à chaque lancement, port fixe ou libre annoncé
 # dans le dossier commun ; une action qui modifie passe par l'accord de l'utilisateur dans l'appli.
@@ -60,6 +61,8 @@ ureq = { version = "3.5.2", default-features = false, features = ["native-tls", 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
   "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
