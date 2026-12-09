@@ -408,6 +408,55 @@ try {
     Remove-Item -LiteralPath (Join-Path $c '.github\release.yml') -Force
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-Host
     Verifier ($LASTEXITCODE -eq 1) "un fichier du socle absent de l'appli est signalé"
+
+    Write-Host "10. nettoyer.ps1 ne supprime que ce qui se reconstruit"
+    # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-nettoyer-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($jetable)
+    $depot = Join-Path $jetable 'Aria-Essai'
+    $creer = {
+        param([string]$relatif, [string]$texte = 'x')
+        $chemin = Join-Path $depot $relatif
+        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+        [IO.File]::WriteAllText($chemin, $texte)
+    }
+    & $creer '.git\HEAD' 'ref: refs/heads/main'
+    & $creer 'target\CACHEDIR.TAG' 'Signature: 8a477f597d28d172789f06886806bc55'
+    & $creer 'target\release\gros.bin' ('x' * 4096)
+    & $creer 'socle\coeur\target\CACHEDIR.TAG'
+    & $creer '.work\sortie\Aria-Essai.exe'
+    & $creer 'interface\dist\index.html'
+    & $creer '.work\protection-avant-2026-12-10T08-00-00.json' '{}'
+    & $creer 'autre\target\a-garder.txt'
+    & $creer 'interface\node_modules\paquet\target\CACHEDIR.TAG'
+    & $creer 'src\main.rs' 'fn main() {}'
+    New-Item -ItemType Directory -Path (Join-Path $depot 'tools') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination (Join-Path $depot 'tools')
+    # Une jonction à la place de .work\release, vers un dossier hors du dépôt : ni suivie ni supprimée.
+    $dehors = Join-Path $jetable 'dehors'
+    New-Item -ItemType Directory -Path $dehors -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dehors 'precieux.txt'), 'à garder')
+    $null = & cmd.exe /c mklink /J (Join-Path $depot '.work\release') $dehors 2>&1
+    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Montrer 2>&1 | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $depot 'target\release\gros.bin'))) "l'essai à blanc ne supprime rien"
+    Verifier ($sortie -match 'Place gagnée') "l'essai à blanc dit la place gagnée"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -SansDemander | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "nettoyer.ps1 se termine sans erreur"
+    foreach ($parti in 'target', 'socle\coeur\target', '.work\sortie', 'interface\dist') {
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $depot $parti))) "$parti est supprimé"
+    }
+    foreach ($reste in '.work\protection-avant-2026-12-10T08-00-00.json', 'autre\target\a-garder.txt', 'interface\node_modules\paquet\target\CACHEDIR.TAG', 'src\main.rs', '.git\HEAD') {
+        Verifier (Test-Path -LiteralPath (Join-Path $depot $reste)) "$reste est gardé"
+    }
+    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) "une jonction n'est ni suivie ni vidée"
+    # -Dossier : chaque dépôt Aria-* du dossier.
+    & $creer 'target\CACHEDIR.TAG'
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Dossier $jetable -SansDemander | Out-Host
+    Verifier (-not (Test-Path -LiteralPath (Join-Path $depot 'target'))) "-Dossier nettoie les dépôts Aria-* du dossier"
+    # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
+    $jonction = Join-Path $depot '.work\release'
+    if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
 }
 finally {
     foreach ($copie in $copies) {
