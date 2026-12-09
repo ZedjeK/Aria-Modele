@@ -26,6 +26,7 @@ use serde::Deserialize;
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WebviewWindow, Wry, ipc::Invoke};
 
 use super::{Etat, FENETRE};
+use crate::ancienne_version::comparable as chemin_reel;
 use crate::fichiers::associations::{self, Cles};
 use crate::fichiers::{EtatAssociation, TypeFichier, chemins_ouverts, extension_valide};
 use crate::installation::nom_exe;
@@ -82,11 +83,28 @@ pub fn accorde(app: &AppHandle, chemin: &Path) -> bool {
         return false;
     };
     let accordes = fichiers.accordes.lock().unwrap_or_else(PoisonError::into_inner);
+    est_accorde(&accordes, chemin)
+}
+
+/// Le chemin est-il sous un chemin accordé ? D'abord tel qu'il est écrit (pas de `..`, un ancêtre accordé), puis sur
+/// le disque : une fois les jonctions et les liens suivis, il doit rester sous l'un des chemins accordés qui le
+/// couvrent. Une jonction posée dans un dossier choisi ne mène donc pas ailleurs.
+fn est_accorde(accordes: &HashSet<PathBuf>, chemin: &Path) -> bool {
     // Pas de `..` : un chemin accordé ne s'élargit pas à son voisin.
     let propre = !chemin
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir));
-    propre && chemin.ancestors().any(|a| accordes.contains(a))
+    if !propre {
+        return false;
+    }
+    let couvrants: Vec<&Path> = chemin.ancestors().filter(|a| accordes.contains(*a)).collect();
+    if couvrants.is_empty() {
+        return false;
+    }
+    let reel = PathBuf::from(chemin_reel(chemin));
+    couvrants
+        .iter()
+        .any(|accorde| reel.starts_with(PathBuf::from(chemin_reel(accorde))))
 }
 
 /// Un second lancement avec des fichiers (double-clic dans l'Explorateur, appli déjà ouverte) : accordés et
@@ -464,6 +482,82 @@ mod tests {
         assert_eq!(vus, [("Documents".to_owned(), "*.md;*.txt".to_owned())]);
         assert!(specs(&[filtre("Tout", &["*"])]).is_err());
         assert!(specs(&[filtre("Vide", &[])]).is_err());
+    }
+
+    fn accordes(chemins: &[&Path]) -> HashSet<PathBuf> {
+        chemins.iter().map(|c| c.to_path_buf()).collect()
+    }
+
+    #[test]
+    fn un_fichier_d_un_dossier_choisi_est_accorde_meme_s_il_n_existe_pas_encore() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = temp.path().join("Documents");
+        std::fs::create_dir(&dossier).unwrap();
+        std::fs::write(dossier.join("note.md"), "x").unwrap();
+        let choisis = accordes(&[&dossier]);
+        assert!(est_accorde(&choisis, &dossier.join("note.md")));
+        assert!(est_accorde(
+            &choisis,
+            &dossier.join("nouveau").join("brouillon.md")
+        ));
+        assert!(est_accorde(&choisis, &dossier));
+    }
+
+    #[test]
+    fn un_chemin_hors_des_choix_ou_avec_des_points_est_refuse() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = temp.path().join("Documents");
+        std::fs::create_dir(&dossier).unwrap();
+        let choisis = accordes(&[&dossier]);
+        assert!(!est_accorde(&choisis, &temp.path().join("ailleurs.md")));
+        assert!(!est_accorde(&choisis, &dossier.join("..").join("ailleurs.md")));
+        assert!(!est_accorde(&HashSet::new(), &dossier.join("note.md")));
+    }
+
+    /// Une jonction de Windows, sans droits administrateur (au contraire d'un lien symbolique).
+    #[cfg(windows)]
+    fn jonction(lien: &Path, cible: &Path) {
+        let systeme = std::env::var_os("SystemRoot").unwrap();
+        let sortie = std::process::Command::new(Path::new(&systeme).join("System32").join("cmd.exe"))
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(lien)
+            .arg(cible)
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "mklink /J : {sortie:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_jonction_qui_mene_hors_du_dossier_choisi_est_refusee() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = temp.path().join("Documents");
+        let dehors = temp.path().join("Secret");
+        std::fs::create_dir(&dossier).unwrap();
+        std::fs::create_dir(&dehors).unwrap();
+        std::fs::write(dehors.join("cle.txt"), "x").unwrap();
+        jonction(&dossier.join("passage"), &dehors);
+        let choisis = accordes(&[&dossier]);
+        assert!(!est_accorde(&choisis, &dossier.join("passage").join("cle.txt")));
+        assert!(!est_accorde(
+            &choisis,
+            &dossier.join("passage").join("nouveau.txt")
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_dossier_choisi_qui_est_lui_meme_une_jonction_reste_utilisable() {
+        let temp = tempfile::tempdir().unwrap();
+        let vrai = temp.path().join("Vrai");
+        std::fs::create_dir(&vrai).unwrap();
+        std::fs::write(vrai.join("note.md"), "x").unwrap();
+        let raccourci = temp.path().join("Raccourci");
+        jonction(&raccourci, &vrai);
+        let choisis = accordes(&[&raccourci]);
+        assert!(est_accorde(&choisis, &raccourci.join("note.md")));
     }
 
     #[test]

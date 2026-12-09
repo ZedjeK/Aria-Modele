@@ -115,8 +115,9 @@ pub struct EntreeDemarrage {
 /// Un chemin sous une forme qui se compare, qu'il existe ou non. Le plus long de ses ancêtres qui existe est canonisé
 /// (les noms courts comme `RUNNER~1` y sont dépliés), le reste lui est ajouté tel quel ; puis la forme de
 /// `installation::chemin_comparable` (minuscules, sans séparateur final), sans le préfixe `\\?\` que Windows met devant
-/// un chemin canonisé.
-fn comparable(chemin: &Path) -> String {
+/// un chemin canonisé. Les jonctions et les liens des ancêtres qui existent sont suivis (`fenetre::fichiers` s'en sert
+/// pour qu'un chemin accordé ne mène pas ailleurs).
+pub(crate) fn comparable(chemin: &Path) -> String {
     let mut existant = chemin;
     let mut reste = Vec::new();
     while fs::symlink_metadata(existant).is_err() {
