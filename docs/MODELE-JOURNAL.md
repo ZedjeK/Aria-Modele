@@ -11,7 +11,10 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 Les deux gestes d'une release qui restent à la main, le tag et la publication, passent par un script qui refait les
 contrôles à chaque fois. Les retours d'Aria MD : la PR « Monter le socle » qui ne s'ouvrait pas sans le dire, les
 versions d'essai que l'empaquetage refusait, l'exe à essayer avant le tag, et un bilan de désinstallation plus juste.
-Rien ne casse pour le socle Rust ni pour le paquet d'interface.
+Ceux d'Aria Vault : fermer l'appli de l'extérieur (`--quitter`), dire quand un service ne redémarrera pas avec
+Windows, et ne plus laisser l'ancienne version d'une refonte en place sans le proposer. Rien ne casse pour le socle
+Rust ni pour le paquet d'interface : les nouveautés attendent qu'une appli les déclare, sauf `--quitter` et la
+proposition de rangement, qui ne changent rien sans ancienne version déclarée.
 
 ### Ce qui change
 
@@ -22,12 +25,22 @@ Rien ne casse pour le socle Rust ni pour le paquet d'interface.
 | #153 | Recette : section « Avant le tag », l'exe de la version essayé par l'auteur (essai à blanc ou version d'essai) avant de poser `vX.Y.Z`. Constat d'Aria MD |
 | #154 | Correctif : `tools\empaqueter.ps1` accepte `X.Y.Z-essai.N` ; une release d'essai ne pouvait pas sortir (#122) |
 | #155 | Cœur : le bilan de désinstallation dit « aucune entrée » quand le démarrage avec Windows n'était pas inscrit, au lieu de « retiré ». Constat d'Aria MD |
+| #157 | Cœur : `Aria-<Nom>.exe --quitter` ferme l'appli ouverte comme « Quitter », par l'instance unique, et le note au journal ; sans appli ouverte, ce lancement s'arrête seul, sans fenêtre. `tester-squelettes.ps1` l'essaie sur l'exe compilé. Contrat, « Instance unique ». Proposé par Aria Vault |
+| #158 | Cœur : `Appli::demarrage_attendu()`, pour un service qui doit reprendre à l'ouverture de session ; tant que « Démarrer avec Windows » est décoché, l'icône passe en orange, « ne démarrera pas avec Windows », après l'alerte propre à l'appli (`EtatIcone::avec_attention`). Proposé par Aria Vault |
+| #159 | Cœur et interface : la fenêtre propose d'elle-même, une fois, de ranger l'ancienne version déclarée (témoin `cache\ancienne-version-proposee`, commande `ancienne_version_proposee`), pas par-dessus l'assistant ni la mise à jour. Recette : une refonte déclare `Appli::ancienne_version` avec les restes relevés sur un poste. Restes typiques dans « Ranger l'ancienne version ». Proposé par Aria Vault |
 
 ### À reporter dans les applis
 
 **Socle commun** : `tools/publier.ps1` est ajouté à `tools/socle.txt` ; `.\tools\verifier-socle.ps1` le signale absent
 dans chaque appli, à reprendre tel quel du modèle. `tools/proteger-depot.ps1` et `docs/RECETTE.md` changent aussi : le
 même script les signale en retard.
+
+**Appli qui sert en arrière-plan et doit reprendre à l'ouverture de session** (un coffre, un service local) :
+`.demarrage_attendu()` dans son `main.rs`, à décider avec sa fiche.
+
+**Appli issue d'une refonte** : si elle ne déclare pas encore `Appli::ancienne_version`, relever sur un poste où
+l'ancienne version a tourné ce qu'elle a laissé (exe, journal, entrée de `Run`, dossiers dans `AppData`) et le déclarer
+(voir `socle/LISEZ-MOI.md`, « Ranger l'ancienne version »).
 
 **Workflow « Monter le socle »** (fichier à marqueurs, que `verifier-socle.ps1` ne compare pas) : reprendre
 `.github/workflows/monter-socle.yml` du modèle et retirer le bloc `MODELE:debut` … `MODELE:fin` (le `if:` qui écarte
