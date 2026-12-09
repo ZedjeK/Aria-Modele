@@ -13,9 +13,9 @@ jour quand l'appli change.
 | Socle | la version épinglée dans `appli/Cargo.toml` et `interface/package.json` |
 | Modules en option | aucun, sauf mention ici : à renseigner (fonctions de `aria-coeur` activées) |
 | Moteurs et modèles | aucun, sauf mention ici : à renseigner (moteur, plage de versions acceptée, modèles) |
-| Droits administrateur | non, sauf mention ici : à renseigner (avec le module `droits`, le nom de chaque opération élevée et pourquoi elle les exige) |
+| Droits administrateur | non, sauf mention ici : à renseigner (par opération : avec le module `droits`, le nom de chaque opération élevée et pourquoi elle les exige ; ou « en permanence », avec la raison, décision 0017) |
 | Démarrage automatique | {{DEMARRAGE_AUTO}} |
-| Installation | dans `%USERPROFILE%\.Aria-{{NOM}}\programme`, comme toute appli Aria (décision 0008) |
+| Installation | dans `%USERPROFILE%\.Aria-{{NOM}}\programme`, comme toute appli Aria (décision 0008) ; dans `%ProgramFiles%\Aria-{{NOM}}` si les droits administrateur sont « en permanence » (décision 0017) |
 | Port local (interface web) | {{PORT}} |
 | Données de l'utilisateur | `%USERPROFILE%\.Aria-{{NOM}}` ; secrètes : à renseigner |
 | Écritures hors du dossier de données | à renseigner : démarrage automatique, raccourci du Bureau, dossier commun `%USERPROFILE%\.Aria` s'il sert, associations de fichiers (`HKCU\Software\Classes`, module `fichiers`), inscription aux notifications (`HKCU\Software\Classes\AppUserModelId`, module `notifications`), annonce des échanges (`%USERPROFILE%\.Aria\echanges\<Nom>.json`, module `echanges`), et ce que l'appli modifie |

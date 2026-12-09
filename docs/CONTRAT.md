@@ -148,15 +148,18 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   - **Proposition** : lancé hors de son dossier (zip décompressé), l'exe propose de s'installer. S'il est refusé,
     l'appli se ferme. Il n'y a ni lancement sans installation, ni option `--portable`.
   - **Installer** range l'exe, ce qu'il livre à côté de lui (`fichiers.txt`) et les licences dans
-    `%USERPROFILE%\.Aria-<Nom>\programme`, garde la version précédente, puis relance depuis là.
+    `%USERPROFILE%\.Aria-<Nom>\programme`, garde la version précédente, puis relance depuis là. Une appli élevée en
+    permanence s'installe dans `%ProgramFiles%\Aria-<Nom>` (décision 0017), qui garde aussi la version précédente.
   - **Raccourci** : une case « Créer un raccourci sur le Bureau », décochée d'office : Bureau de l'utilisateur
     seulement, jamais le Bureau public, cible stable d'une version à l'autre. Un raccourci déjà présent est proposé en
     mise à jour s'il pointe vers l'appli, et laissé tel quel sinon : il n'est jamais remplacé en silence.
-  - **Droits du dossier** : une appli qui tourne élevée vérifie, avant de copier, que le dossier des données (et
-    `programme\`) n'est modifiable que par le système et les administrateurs, propriétaire compris, et refuse sinon :
-    on ne lance pas un exe élevé depuis un dossier qu'un programme sans droits peut modifier. Une appli lancée avec
-    les droits de l'utilisateur ne fait pas ce contrôle : elle ne pourrait pas créer un tel dossier, et elle n'a pas
-    de droits élevés à protéger.
+  - **Droits du dossier** : une appli qui tourne élevée vérifie, avant de copier et à son lancement, que son dossier
+    d'installation n'est modifiable que par le système, les administrateurs et TrustedInstaller, propriétaire compris,
+    et refuse de travailler élevée sinon : on ne lance pas un exe élevé depuis un dossier qu'un programme sans droits
+    peut modifier. Un dossier du profil ne convient pas, même verrouillé : un programme sans droits élevés peut le
+    renommer depuis son parent et prendre sa place (décision 0017). Le dossier des données est verrouillé de même, par
+    prudence ; l'appli le traite comme non fiable. Une appli lancée avec les droits de l'utilisateur ne fait pas ce
+    contrôle : elle n'a pas de droits élevés à protéger.
   - **Marque Internet** : les fichiers installés n'héritent pas de la marque « téléchargé depuis Internet » :
     l'utilisateur a lancé l'exe et accepté l'installation.
   - **Fin de l'installation** : la fenêtre se ferme d'elle-même une fois la copie finie, et l'appli se relance depuis
@@ -200,7 +203,7 @@ dans `socle/LISEZ-MOI.md` du dépôt modèle.
 | Raccourcis clavier globaux | déclarés par l'appli, modifiables et désactivables dans les Paramètres (`raccourcis` dans `reglages.json`) ; avec Ctrl, Alt ou Win, jamais une touche de frappe seule ; un conflit avec un autre programme ou dans l'appli est signalé, jamais forcé ; rien ne reste dans Windows une fois l'appli fermée |
 | Fichiers et dossiers | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer ; l'appli ne lit ou n'écrit un fichier de l'utilisateur que s'il l'a désigné (fenêtre, dépôt, ouverture depuis l'Explorateur) ; un fichier réécrit est copié avant dans `sauvegardes\` ; une appli qui réécrit souvent le même fichier (un éditeur) peut ne garder que ses copies les plus récentes, et sa fiche dit combien : c'est la seule suppression de copies ; une association de type de fichier seulement avec accord, dans `HKCU\Software\Classes`, jamais à la place d'une autre appli, retirée à la désinstallation |
 | Échanges entre applis | sur la boucle locale seulement, avec un jeton (voir « Service local ») ; port fixe noté dans `docs/PORTS.md`, port libre s'il est pris ; port et jeton annoncés dans `%USERPROFILE%\.Aria\echanges\<Nom>.json`, retirés à la fermeture ; `POST` seulement, aucun `Origin` accepté ; en lecture par défaut ; une action qui modifie passe par l'accord de l'utilisateur dans l'appli, refusée sans réponse en une minute, et notée au journal |
-| Droits administrateur | seulement si la fiche le dit, et pour la seule opération qui l'exige (voir « Réseau et droits ») : une opération déclarée dans le code, nommée dans la fiche, lancée seule par une copie élevée de l'exe après l'accord de Windows (UAC) ; aucune élévation si l'exe a changé depuis le lancement ou si un `.dll` est posé à côté ; chaque essai est noté au journal |
+| Droits administrateur | seulement si la fiche le dit, et pour la seule opération qui l'exige (voir « Réseau et droits ») : une opération déclarée dans le code, nommée dans la fiche, lancée seule par une copie élevée de l'exe après l'accord de Windows (UAC) ; aucune élévation si l'exe a changé depuis le lancement ou si un `.dll` est posé à côté ; chaque essai est noté au journal. Exception, si la fiche dit « en permanence » : l'appli est élevée dès son lancement, s'installe dans `%ProgramFiles%\Aria-<Nom>` et démarre avec Windows par une tâche planifiée (décision 0017) |
 
 ### Réseau et droits
 
