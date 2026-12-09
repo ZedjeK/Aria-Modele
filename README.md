@@ -205,8 +205,14 @@ connues), installe cargo-deny : `cargo install cargo-deny --version 0.20.2 --loc
 Sans lui, `tester.ps1` saute ce contrôle et le dit.
 
 `tester.ps1` lance les contrôles et les tests de l'interface et du Rust ;
-`build.ps1` construit l'exe dans `.work\sortie\`. Comment vérifier que l'exe
-obtenu est le bon.
+`build.ps1` construit l'exe dans `.work\sortie\`.
+
+L'exe que tu compiles n'est pas identique, octet pour octet, à celui de la page
+des versions : la compilation n'est pas reproductible. Pour compiler une version
+publiée, pars de son tag (`git switch --detach vX.Y.Z`) ; le fichier
+`BUILDINFO.txt` de son zip dit de quel commit elle vient. Pour vérifier l'exe
+publié lui-même, compare l'empreinte du zip à son fichier `.sha256` et lance
+`gh attestation verify` (voir « Si ça ne marche pas »).
 
 ## Structure
 
