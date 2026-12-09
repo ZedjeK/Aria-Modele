@@ -5,6 +5,7 @@
 //! couleurs d'Aria. Le clic gauche ramène la fenêtre principale.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::identite;
@@ -165,15 +166,55 @@ pub fn activer_entree(app: &AppHandle, id: &str, active: bool) {
     let _ = app.emit_to(MENU, RELIRE, ());
 }
 
+/// Ce que l'icône dit quand l'appli attend de démarrer avec Windows et que la case est décochée.
+const DEMARRAGE_COUPE: &str = "ne démarrera pas avec Windows";
+
 /// L'état montré par l'icône, partagé entre les commandes.
 #[derive(Default)]
 pub struct Presence {
+    /// L'état que l'appli et le socle règlent par [`changer`].
     etat: Mutex<EtatIcone>,
+    /// L'appli attend de démarrer avec Windows (`Appli::demarrage_attendu`).
+    demarrage_attendu: bool,
+    /// La case « Démarrer avec Windows », relue dans le registre, est décochée alors que l'appli l'attend.
+    demarrage_coupe: AtomicBool,
 }
 
 impl Presence {
+    pub fn new(demarrage_attendu: bool) -> Self {
+        Self {
+            demarrage_attendu,
+            ..Self::default()
+        }
+    }
+
+    /// L'état à montrer : celui qu'a réglé l'appli, avec l'alerte du socle s'il y a lieu.
+    fn montrer(&self, etat: &EtatIcone) -> EtatIcone {
+        if self.demarrage_coupe.load(Ordering::Relaxed) {
+            etat.avec_attention(DEMARRAGE_COUPE)
+        } else {
+            etat.clone()
+        }
+    }
+
     fn lire(&self) -> EtatIcone {
-        self.etat.lock().map(|etat| etat.clone()).unwrap_or_default()
+        let etat = self.etat.lock().map(|etat| etat.clone()).unwrap_or_default();
+        self.montrer(&etat)
+    }
+}
+
+/// Relit « Démarrer avec Windows » pour une appli qui l'attend, et redessine l'icône si l'alerte change : à la
+/// création de l'icône, quand la case change, et à l'ouverture du menu (une désactivation faite dans Windows).
+pub(crate) fn relire_demarrage(app: &AppHandle) {
+    let Some(presence) = app.try_state::<Presence>() else {
+        return;
+    };
+    if !presence.demarrage_attendu {
+        return;
+    }
+    let coupe = !demarrage_auto::est_actif();
+    if presence.demarrage_coupe.swap(coupe, Ordering::Relaxed) != coupe {
+        changer(app, |_| {});
     }
 }
 
@@ -188,7 +229,7 @@ pub fn changer(app: &AppHandle, modifier: impl FnOnce(&mut EtatIcone)) {
             return;
         };
         modifier(&mut etat);
-        etat.clone()
+        presence.montrer(&etat)
     };
     if let Some(icone) = app.tray_by_id(ICONE) {
         // L'icône et l'infobulle sont de l'affichage : un échec ne doit rien arrêter.
@@ -215,6 +256,7 @@ fn image(app: &AppHandle, etat: &EtatIcone) -> Option<Image<'static>> {
 
 /// Crée l'icône de notification et la fenêtre de son menu, cachée.
 pub fn creer(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
+    relire_demarrage(app);
     let etat = app.state::<Presence>().lire();
     let mut icone = TrayIconBuilder::with_id(ICONE)
         .tooltip(etat.infobulle(identite::nom()))
@@ -267,6 +309,7 @@ fn ouvrir_menu(app: &AppHandle, clic: PhysicalPosition<f64>) {
     let Some(menu) = app.get_webview_window(MENU) else {
         return;
     };
+    relire_demarrage(app);
     let _ = app.emit_to(MENU, RELIRE, ());
     let taille = menu.outer_size().unwrap_or_default();
     let (largeur, hauteur) = (f64::from(taille.width), f64::from(taille.height));
