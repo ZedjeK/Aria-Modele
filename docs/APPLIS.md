@@ -10,7 +10,7 @@ stack `rust-tauri` (décision 0001), une à la fois.
 | --- | --- | --- | --- | --- |
 | Aria-Cockpit | C# | v0.29.1 | 9 fichiers en retard | à décider par l'auteur |
 | Aria-Compagnon | inconnue (aucun code) | aucune | 9 fichiers en retard | à décider par l'auteur |
-| Aria-Etabli | Python | aucune | 5 fichiers en retard | à décider par l'auteur |
+| Aria-Etabli | Rust | aucune | à jour | faite le 9 décembre 2026 |
 | Aria-JDR | Python | v0.3.0 | 8 fichiers en retard | à décider par l'auteur |
 | Aria-MD | Rust | v0.1.0 | 5 fichiers en retard | à décider par l'auteur |
 | Aria-Pilote | Python | v0.27.0 | 9 fichiers en retard | à décider par l'auteur |
