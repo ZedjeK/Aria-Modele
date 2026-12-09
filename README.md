@@ -23,7 +23,8 @@
 
 <!-- MODELE:fin -->
 <p align="center">
-  <img src="docs/logo.png" width="160" alt="Logo d'Aria {{NOM}} : le A néon de la famille Aria dans sa cartouche, avec {{SYMBOLE}} orange">
+  <img src="docs/logo.png" width="160"
+    alt="Logo d'Aria {{NOM}} : le A néon de la famille Aria dans sa cartouche, avec {{SYMBOLE}} orange">
 </p>
 
 <h1 align="center">Aria {{NOM}}</h1>
@@ -51,7 +52,8 @@
 
 <!--
   La capture de l'appli : retire ce commentaire quand docs/capture.png existe (fiche, « Capture du README »).
-  Le texte alternatif décrit ce que montre l'écran ; les données personnelles sont floutées (recette, « Avant le tag »).
+  Le texte alternatif décrit ce que montre l'écran ; les données personnelles sont floutées
+  (recette, « Avant le tag »).
 
 <p align="center">
   <img src="docs/capture.png" width="900" alt="Aria {{NOM}} : ce que montre la capture, en une ou deux phrases">
@@ -137,7 +139,8 @@ Tout est dans `%USERPROFILE%\.Aria-{{NOM}}` :
 - `journal.json` : les 500 dernières opérations ;
 - `sauvegardes\` : une copie datée avant chaque modification, et la version précédente de l'appli ; une copie
   se restaure depuis la page « Journal », après une copie de l'état actuel ;
-- `secrets\` : ce que l'appli garde de secret, chiffré pour ton compte Windows (supprime la ligne si elle n'en garde pas) ;
+- `secrets\` : ce que l'appli garde de secret, chiffré pour ton compte Windows (supprime la ligne si elle n'en
+  garde pas) ;
 - `cache\` : données de l'interface et fichiers de travail, recréés au besoin ;
 - `programme\` : l'appli installée.
 
