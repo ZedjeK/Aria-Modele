@@ -209,6 +209,8 @@ fn modules() -> Vec<&'static str> {
     vec![
         #[cfg(feature = "fichiers")]
         "fichiers",
+        #[cfg(feature = "liens")]
+        "liens",
         #[cfg(feature = "notifications")]
         "notifications",
         #[cfg(feature = "raccourcis")]

@@ -26,6 +26,8 @@ pub mod http;
 pub mod identite;
 pub mod installation;
 pub mod journal;
+#[cfg(feature = "liens")]
+pub mod liens;
 pub mod mises_a_jour;
 #[cfg(feature = "moteur")]
 pub mod moteurs;

@@ -26,6 +26,8 @@ pub mod erreur_fatale;
 pub mod fichiers;
 pub mod icone;
 pub mod installation;
+#[cfg(feature = "liens")]
+pub mod liens;
 mod liste;
 pub mod mise_a_jour;
 #[cfg(feature = "notifications")]
@@ -102,6 +104,8 @@ pub struct Appli {
     raccourcis: &'static [crate::raccourcis::RaccourciDeclare],
     #[cfg(feature = "raccourcis")]
     sur_raccourci: Option<raccourcis::Rappel>,
+    #[cfg(feature = "liens")]
+    liens: &'static [&'static str],
     #[cfg(feature = "droits")]
     operations_elevees: &'static [(&'static str, droits::Operation)],
     #[cfg(feature = "echanges")]
@@ -133,6 +137,8 @@ impl Appli {
             raccourcis: &[],
             #[cfg(feature = "raccourcis")]
             sur_raccourci: None,
+            #[cfg(feature = "liens")]
+            liens: &[],
             #[cfg(feature = "droits")]
             operations_elevees: &[],
             #[cfg(feature = "echanges")]
@@ -155,6 +161,16 @@ impl Appli {
     #[must_use]
     pub fn operations_elevees(mut self, operations: &'static [(&'static str, droits::Operation)]) -> Self {
         self.operations_elevees = operations;
+        self
+    }
+
+    /// Les sites dont l'appli ouvre des pages dans le navigateur (fonction `liens`) : des hôtes seuls
+    /// (`"huggingface.co"`), en HTTPS, ceux que la fiche annonce dans « Connexions sortantes ». Un sous-domaine se
+    /// déclare à part. Un hôte mal formé arrête le lancement avec son explication.
+    #[cfg(feature = "liens")]
+    #[must_use]
+    pub fn liens(mut self, hotes: &'static [&'static str]) -> Self {
+        self.liens = hotes;
         self
     }
 
@@ -377,6 +393,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             raccourcis: raccourcis_declares,
         #[cfg(feature = "raccourcis")]
         sur_raccourci,
+        #[cfg(feature = "liens")]
+            liens: hotes_liens,
         #[cfg(feature = "droits")]
             operations_elevees: _,
         #[cfg(feature = "echanges")]
@@ -384,6 +402,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     } = appli;
     // Une ligne du menu de l'icône mal déclarée se voit dès le premier lancement, pas au premier clic.
     icone::verifier_entrees(menu_icone)?;
+    #[cfg(feature = "liens")]
+    crate::liens::verifier_hotes(hotes_liens)?;
     // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter)
         && let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre)
@@ -437,6 +457,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     #[cfg(feature = "raccourcis")]
     {
         constructeur = constructeur.manage(raccourcis::Raccourcis::new(raccourcis_declares, sur_raccourci));
+    }
+    #[cfg(feature = "liens")]
+    {
+        constructeur = constructeur.manage(liens::Liens::new(hotes_liens));
     }
     #[cfg(feature = "echanges")]
     {
@@ -543,6 +567,8 @@ fn commandes_des_modules() -> Vec<Module> {
             liste::COMMANDES_NOTIFICATIONS,
             Box::new(notifications::commandes()),
         ),
+        #[cfg(feature = "liens")]
+        (liste::COMMANDES_LIENS, Box::new(liens::commandes())),
         #[cfg(feature = "raccourcis")]
         (liste::COMMANDES_RACCOURCIS, Box::new(raccourcis::commandes())),
         #[cfg(feature = "echanges")]
@@ -558,6 +584,10 @@ const CAPACITE_FICHIERS: &str = include_str!("capacite-fichiers.json");
 #[cfg_attr(not(feature = "notifications"), allow(dead_code))]
 const CAPACITE_NOTIFICATIONS: &str = include_str!("capacite-notifications.json");
 
+/// La capacité du module « Liens », ajoutée seulement avec sa fonction.
+#[cfg_attr(not(feature = "liens"), allow(dead_code))]
+const CAPACITE_LIENS: &str = include_str!("capacite-liens.json");
+
 /// La capacité du module « Raccourcis clavier globaux », ajoutée seulement avec sa fonction.
 #[cfg_attr(not(feature = "raccourcis"), allow(dead_code))]
 const CAPACITE_RACCOURCIS: &str = include_str!("capacite-raccourcis.json");
@@ -568,9 +598,10 @@ const CAPACITE_ECHANGES: &str = include_str!("capacite-echanges.json");
 
 /// Chaque module, sa liste de commandes et sa capacité (pour les tests).
 #[cfg(test)]
-const MODULES_ET_CAPACITES: [(&[&str], &str); 4] = [
+const MODULES_ET_CAPACITES: [(&[&str], &str); 5] = [
     (liste::COMMANDES_FICHIERS, CAPACITE_FICHIERS),
     (liste::COMMANDES_NOTIFICATIONS, CAPACITE_NOTIFICATIONS),
+    (liste::COMMANDES_LIENS, CAPACITE_LIENS),
     (liste::COMMANDES_RACCOURCIS, CAPACITE_RACCOURCIS),
     (liste::COMMANDES_ECHANGES, CAPACITE_ECHANGES),
 ];
@@ -592,6 +623,8 @@ fn autoriser(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(CAPACITE_FICHIERS)?;
     #[cfg(feature = "notifications")]
     app.add_capability(CAPACITE_NOTIFICATIONS)?;
+    #[cfg(feature = "liens")]
+    app.add_capability(CAPACITE_LIENS)?;
     #[cfg(feature = "raccourcis")]
     app.add_capability(CAPACITE_RACCOURCIS)?;
     #[cfg(feature = "echanges")]

@@ -52,6 +52,11 @@ pub const COMMANDES_FICHIERS: &[&str] = &[
 #[allow(dead_code)]
 pub const COMMANDES_NOTIFICATIONS: &[&str] = &["notifier"];
 
+/// Les commandes du module « Liens », présentes seulement avec la fonction `liens`.
+// Lue par build.rs et, avec la fonction, par l'aiguillage des appels.
+#[allow(dead_code)]
+pub const COMMANDES_LIENS: &[&str] = &["ouvrir_lien"];
+
 /// Les commandes du module « Raccourcis clavier globaux », présentes seulement avec la fonction `raccourcis`.
 // Lue par build.rs et, avec la fonction, par l'aiguillage des appels.
 #[allow(dead_code)]
@@ -69,6 +74,7 @@ pub const COMMANDES_ECHANGES: &[&str] = &["lire_echanges", "repondre_echange"];
 pub const MODULES: &[(&str, &[&str])] = &[
     ("CARGO_FEATURE_FICHIERS", COMMANDES_FICHIERS),
     ("CARGO_FEATURE_NOTIFICATIONS", COMMANDES_NOTIFICATIONS),
+    ("CARGO_FEATURE_LIENS", COMMANDES_LIENS),
     ("CARGO_FEATURE_RACCOURCIS", COMMANDES_RACCOURCIS),
     ("CARGO_FEATURE_ECHANGES", COMMANDES_ECHANGES),
 ];

@@ -22,7 +22,7 @@ jour quand l'appli change.
 | Données de l'utilisateur | `%USERPROFILE%\.Aria-{{NOM}}` ; secrètes : à renseigner |
 | Écritures hors du dossier de données | à renseigner : démarrage automatique, raccourci du Bureau, dossier commun `%USERPROFILE%\.Aria` s'il sert, associations de fichiers (`HKCU\Software\Classes`, module `fichiers`), inscription aux notifications (`HKCU\Software\Classes\AppUserModelId`, module `notifications`), annonce des échanges (`%USERPROFILE%\.Aria\echanges\<Nom>.json`, module `echanges`), et ce que l'appli modifie |
 | Données reprises d'une ancienne version | aucune, sauf mention ici : à renseigner (ancien dossier, ce qui est repris) |
-| Connexions sortantes | à renseigner : liste complète, destination par destination (les mises à jour intégrées en ajoutent deux : `api.github.com` pour chercher une nouvelle version, et `github.com` avec son hôte de téléchargement pour le zip) |
+| Connexions sortantes | à renseigner : liste complète, destination par destination (les mises à jour intégrées en ajoutent deux : `api.github.com` pour chercher une nouvelle version, et `github.com` avec son hôte de téléchargement pour le zip ; avec le module `liens`, les sites dont l'appli ouvre des pages dans le navigateur) |
 | Composants tiers embarqués | à renseigner |
 | Réussite de la v0.1 | à renseigner : un critère mesurable |
 | Prochaine version : objectif | à renseigner : ce que la prochaine version doit apporter, en une phrase |

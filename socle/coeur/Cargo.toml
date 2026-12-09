@@ -32,6 +32,8 @@ carte-graphique = []
 # Fichiers et dossiers : fenêtres « Ouvrir » et « Enregistrer » de Windows, glisser-déposer, copie avant réécriture,
 # associations de types de fichiers (avec accord, retirées à la désinstallation).
 fichiers = []
+# Liens : ouvrir dans le navigateur une page HTTPS d'un hôte déclaré par l'appli (conditions, jetons, licence).
+liens = []
 # Notifications de Windows : désactivables dans les réglages, montrées seulement quand la fenêtre n'est pas devant.
 notifications = []
 # Raccourcis clavier globaux : déclarés par l'appli, modifiables et désactivables, un conflit signalé, jamais forcé.
