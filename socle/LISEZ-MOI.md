@@ -286,10 +286,31 @@ capacité de sa fenêtre ; les tests vérifient que les trois se suivent.
 
 ## Paquet `aria-interface`
 
-Le thème, les polices, les composants (`Bouton`, `Panneau`, `SousOnglets`, `CarteChoix`, `Dialogue`, `Jauge`,
-`TacheEnCours`…), la fenêtre principale (`Fenetre`), les dialogues (mise à jour, désinstallation, assistant), le
-Journal (avec les sauvegardes à restaurer), les Paramètres, la proposition d'installation et le menu de l'icône.
+Le thème, les polices, les composants (`Bouton`, `MenuDeroulant`, `Panneau`, `SousOnglets`, `CarteChoix`,
+`Dialogue`, `Jauge`, `TacheEnCours`…), la fenêtre principale (`Fenetre`), les dialogues (mise à jour, désinstallation,
+assistant), le Journal (avec les sauvegardes à restaurer), les Paramètres, la proposition d'installation et le menu de
+l'icône.
 L'appli monte sa vue par `demarrer(App)`.
+
+### Menu déroulant
+
+Un bouton qui ouvre une courte liste de choix sous lui : un seul « Exporter » pour plusieurs formats, un dossier parmi
+les récents. Un choix pas encore possible reste visible, grisé.
+
+```svelte
+<MenuDeroulant
+  libelle="Exporter"
+  choix={[
+    { id: 'markdown', libelle: 'Markdown (.md)' },
+    { id: 'pdf', libelle: 'Document PDF (.pdf)', desactive: !pret },
+  ]}
+  surChoix={(format) => exporter(format)}
+/>
+```
+
+Il suit le menu de Windows au clavier (Entrée, Espace ou flèches pour ouvrir, flèches, Début et Fin pour se déplacer,
+Échap pour fermer en rendant le focus au bouton). La liste passe dans la couche du dessus : le cadre d'un panneau ne
+la rogne pas ; un défilement ou un changement de taille de la fenêtre la ferme.
 
 ### Ce que reçoit une page
 

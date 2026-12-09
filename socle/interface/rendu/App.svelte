@@ -1,12 +1,13 @@
 <!--
   Banc de rendu : une appli d'essai qui montre la fenêtre du socle avec des pages proches d'une vraie appli (un
-  panneau accentué, une jauge, une ligne de boutons, des cases). Il ne fait partie d'aucune appli. Avec « ?menu »
-  dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile).
+  panneau accentué, une jauge, une ligne de boutons, un menu déroulant, des cases). Il ne fait partie d'aucune appli.
+  Avec « ?menu » dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile).
 -->
 <script lang="ts">
   import Fenetre from '../src/Fenetre.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
   import Jauge from '../src/composants/Jauge.svelte';
+  import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
   import type { Famille, Outils } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
@@ -49,7 +50,7 @@
 {/snippet}
 
 <Fenetre {logo} {familles} {pastilles} menu={avecMenu ? listeMenu : undefined}>
-  {#snippet contenu(page)}
+  {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
       <h1>Accueil</h1>
       <Panneau titre="Exemple d'action" accentue>
@@ -59,6 +60,17 @@
           <Bouton genre="discret">Annuler</Bouton>
           <Bouton>Secondaire</Bouton>
           <Bouton genre="principal">Mesurer le disque</Bouton>
+        </div>
+        <div class="actions">
+          <MenuDeroulant
+            libelle="Exporter"
+            choix={[
+              { id: 'markdown', libelle: 'Markdown (.md)' },
+              { id: 'html', libelle: 'Page web (.html)', desactive: true },
+              { id: 'pdf', libelle: 'Document PDF (.pdf)' },
+            ]}
+            surChoix={(format) => outils.signaler(`Export choisi : ${format}`)}
+          />
         </div>
       </Panneau>
     {:else if page === 'atelier'}
