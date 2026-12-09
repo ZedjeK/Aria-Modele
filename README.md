@@ -29,12 +29,43 @@
 <h1 align="center">Aria {{NOM}}</h1>
 
 <p align="center">
-  {{PROMESSE}}
+  <strong>{{PROMESSE}}</strong>
 </p>
+
+<p align="center">
+  <a href="https://github.com/ZedjeK/Aria-{{NOM}}/releases/latest">
+    <img src="https://img.shields.io/github/v/release/ZedjeK/Aria-{{NOM}}?label=version&color=f28c28" alt="Dernière version">
+  </a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 ou 11, 64 bits">
+  <img src="https://img.shields.io/badge/t%C3%A9l%C3%A9m%C3%A9trie-aucune-2ea44f" alt="Aucune télémétrie">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/ZedjeK/Aria-{{NOM}}?label=licence&color=5b7cfa" alt="Licence MIT">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ZedjeK/Aria-{{NOM}}/releases/latest"><strong>Télécharger la dernière version</strong></a>
+  · <a href="#installation">Installation</a>
+  · <a href="#limites-à-connaître">Limites à connaître</a>
+</p>
+
+<!--
+  La capture de l'appli : retire ce commentaire quand docs/capture.png existe (fiche, « Capture du README »).
+  Le texte alternatif décrit ce que montre l'écran ; les données personnelles sont floutées (recette, « Avant le tag »).
+
+<p align="center">
+  <img src="docs/capture.png" width="900" alt="Aria {{NOM}} : ce que montre la capture, en une ou deux phrases">
+</p>
+-->
 
 ## Ce qu'il fait
 
-Ce que l'appli permet, en clair, sans jargon.
+Une ou deux phrases d'accroche : ce que l'appli fait pour toi, en clair, sans jargon. Puis l'essentiel, une puce par
+idée, qui commence par son accroche en gras :
+
+- **Ce qu'on y gagne** : comment l'appli le fait, en une ou deux lignes.
+
+Ce qu'il ne fait pas, par choix : les non-objectifs de la fiche projet, en une phrase.
 
 ## Avant de commencer
 
