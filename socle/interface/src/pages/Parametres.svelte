@@ -3,7 +3,7 @@
   travail. Chaque changement est enregistré tout de suite. Pas de bouton orange ici, donc aucun panneau accentué.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import {
     apercuAncienneVersion,
     lireAssociations,
@@ -39,9 +39,11 @@
     signaler: (texte: string, erreur?: boolean) => void;
     /** Rouvre l'assistant de premier lancement. */
     ouvrirAssistant: () => void;
+    /** Les panneaux de réglages propres à l'appli, posés avant « Assistant ». */
+    appli?: Snippet | undefined;
   }
 
-  let { identite, reglages = $bindable(), enregistrer, signaler, ouvrirAssistant }: Props = $props();
+  let { identite, reglages = $bindable(), enregistrer, signaler, ouvrirAssistant, appli }: Props = $props();
   let demarrageAuto = $state(false);
   let dialogueDesinstallation = $state(false);
   const avecFichiers = $derived(identite.modules.includes('fichiers'));
@@ -354,6 +356,8 @@
     </div>
   </Panneau>
 {/if}
+
+{#if appli}{@render appli()}{/if}
 
 <Panneau titre="Assistant">
   <div class="ligne">

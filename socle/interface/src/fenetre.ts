@@ -45,6 +45,19 @@ export function pageExiste(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id));
 }
 
+/**
+ * Ce que reçoivent les panneaux de réglages de l'appli dans la page Paramètres (`parametres` de Fenetre). Les valeurs
+ * vivent sous la clé `appli` de `reglages.json`, à côté de celles du socle.
+ */
+export interface ReglagesAppli {
+  /** La valeur rangée sous ce nom, ou undefined si elle n'a jamais été enregistrée. */
+  lire: (cle: string) => unknown;
+  /** Range la valeur sous ce nom et enregistre les réglages ; la ligne d'état le dit. */
+  ecrire: (cle: string, valeur: unknown) => void;
+  /** Écrit dans la ligne d'état, en rouge pour une erreur. */
+  signaler: (texte: string, erreur?: boolean) => void;
+}
+
 /** Ce que reçoit chaque page de l'appli. */
 export interface Outils {
   /** L'identité de l'appli ; null tant qu'elle n'est pas lue. */

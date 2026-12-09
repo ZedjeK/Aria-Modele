@@ -83,7 +83,12 @@ const reponses: Record<string, unknown> = {
   },
 };
 
-mockIPC((commande) => reponses[commande] ?? null, { shouldMockEvents: true });
+// Comme le cœur, l'enregistrement rend les réglages reçus : les réglages de l'appli gardent leur valeur à l'écran.
+mockIPC(
+  (commande, args) =>
+    commande === 'enregistrer_reglages' && args && 'reglages' in args ? args.reglages : (reponses[commande] ?? null),
+  { shouldMockEvents: true },
+);
 
 // Comme une vraie appli : polices, thème, puis la vue de la fenêtre « principale ».
 demarrer(App);

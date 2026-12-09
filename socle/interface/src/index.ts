@@ -3,7 +3,7 @@
 // L'appli monte sa vue par `demarrer`, la pose sur `Fenetre`, et compose ses pages avec les composants ci-dessous.
 // Sa version est celle du dépôt modèle, la même que celle de la crate aria-coeur.
 export { demarrer } from './demarrer';
-export type { Famille, Outils } from './fenetre';
+export type { Famille, Outils, ReglagesAppli } from './fenetre';
 export * from './api';
 export { NON_MESURE, octetsLisibles, segmentsRemplis, texteJauge } from './jauge';
 export { dateLisible } from './journal';

@@ -9,7 +9,7 @@
   import Jauge from '../src/composants/Jauge.svelte';
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
-  import type { Famille, Outils } from '../src/fenetre';
+  import type { Famille, Outils, ReglagesAppli } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
 
@@ -49,7 +49,23 @@
   {/each}
 {/snippet}
 
-<Fenetre {logo} {familles} {pastilles} menu={avecMenu ? listeMenu : undefined}>
+{#snippet reglagesEssai(reglages: ReglagesAppli)}
+  <Panneau titre="Réglage de l'appli">
+    <label class="ligne-reglage">
+      Éléments par page
+      <select
+        value={String(reglages.lire('parPage') ?? 20)}
+        onchange={(e) => reglages.ecrire('parPage', Number(e.currentTarget.value))}
+      >
+        <option value="10">10</option>
+        <option value="20">20</option>
+        <option value="50">50</option>
+      </select>
+    </label>
+  </Panneau>
+{/snippet}
+
+<Fenetre {logo} {familles} {pastilles} menu={avecMenu ? listeMenu : undefined} parametres={reglagesEssai}>
   {#snippet contenu(page, outils)}
     {#if page === 'accueil'}
       <h1>Accueil</h1>
@@ -84,6 +100,13 @@
 </Fenetre>
 
 <style>
+  .ligne-reglage {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
   .conversation {
     display: block;
     width: 100%;
