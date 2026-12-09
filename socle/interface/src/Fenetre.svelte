@@ -30,6 +30,7 @@
     pageExiste,
     pageLarge,
     pagePleine,
+    pagePleineHauteur,
     pageSeule,
     type Famille,
     type Outils,
@@ -118,6 +119,7 @@
   const titrePage = $derived(famille?.pages.find((p) => p.id === page)?.titre ?? '');
   const large = $derived(pageLarge(toutes, page));
   const pleine = $derived(pagePleine(toutes, page));
+  const pleineHauteur = $derived(pagePleineHauteur(toutes, page));
   const toutesPastilles: Pastille[] = $derived([
     ...pastilles,
     // Une tâche longue en cours : pastille cyan tant qu'elle tourne.
@@ -279,7 +281,7 @@
       </Bandeau>
     {/if}
 
-    <div class="page" class:large class:pleine>
+    <div class="page" class:large class:pleine class:pleine-hauteur={pleineHauteur}>
       {#if cachee && retour && (page === 'journal' || page === 'parametres')}
         <div class="retour">
           <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
@@ -400,6 +402,12 @@
   /* Une page déclarée pleine : toute la largeur de la zone, même sur un très grand écran. */
   .page.pleine {
     max-width: none;
+  }
+
+  /* Une page qui remplit la hauteur ne défile pas : un Panneau ou une ZoneDepot « etire » prend la place qui reste. */
+  .page.pleine-hauteur {
+    min-height: 0;
+    overflow: hidden;
   }
 
   .page :global(h1) {

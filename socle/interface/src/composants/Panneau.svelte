@@ -1,6 +1,8 @@
 <!--
   Panneau à coins coupés, opaque, au liseré cyan fin. « accentue » : le liseré épais et le titre en cyan marquent le
   panneau sur lequel agit le bouton orange de la page. Un seul par page, aucun sur une page sans bouton orange.
+  « etire » : le panneau prend toute la hauteur qui reste (page pleine hauteur), et son dernier élément aussi (la zone
+  de texte d'un éditeur).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -8,13 +10,15 @@
   interface Props {
     titre: string;
     accentue?: boolean;
+    /** Prend toute la hauteur qui reste dans son parent, et la donne à son dernier élément. */
+    etire?: boolean;
     children: Snippet;
   }
 
-  let { titre, accentue = false, children }: Props = $props();
+  let { titre, accentue = false, etire = false, children }: Props = $props();
 </script>
 
-<section class="panneau" class:accentue aria-label={titre}>
+<section class="panneau" class:accentue class:etire aria-label={titre}>
   <div class="dedans">
     <h3>{titre}</h3>
     {@render children()}
@@ -33,12 +37,16 @@
     );
     position: relative;
     z-index: 1;
+    /* Étiré par son parent (une grille), le dedans le suit : pas de bande du liseré sous un contenu plus court. */
+    display: flex;
+    flex-direction: column;
     padding: 1px;
     clip-path: var(--coins);
     background: color-mix(in srgb, var(--cyan) 45%, transparent);
   }
 
   .dedans {
+    flex: 1;
     padding: 18px 22px;
     clip-path: var(--coins);
     background: var(--panneau);
@@ -51,6 +59,22 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--texte-2);
+  }
+
+  .etire {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .etire .dedans {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .etire .dedans > :global(:last-child) {
+    flex: 1;
+    min-height: 0;
   }
 
   .accentue {

@@ -17,12 +17,22 @@ export interface Famille {
      * Elle l'emporte sur `large`.
      */
     pleine?: boolean;
+    /**
+     * Une page de travail qui remplit la hauteur de la fenêtre au lieu de défiler (un éditeur) : un `Panneau etire`
+     * ou une `ZoneDepot etire` y prend toute la place qui reste. Se combine avec `large` ou `pleine`.
+     */
+    pleineHauteur?: boolean;
   }[];
 }
 
 /** La page demandée est-elle déclarée pleine ? Une page inconnue ne l'est pas. */
 export function pagePleine(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id && page.pleine === true));
+}
+
+/** La page demandée remplit-elle la hauteur de la fenêtre ? Une page inconnue ne le fait pas. */
+export function pagePleineHauteur(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id && page.pleineHauteur === true));
 }
 
 /** La page demandée est-elle déclarée large ? Une page inconnue ne l'est pas. */

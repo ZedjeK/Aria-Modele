@@ -20,10 +20,13 @@
       pages: [
         { id: 'accueil', titre: 'Accueil' },
         { id: 'atelier', titre: 'Atelier', large: true },
+        { id: 'editeur', titre: 'Éditeur', large: true, pleineHauteur: true },
       ],
     },
   ];
   const avecMenu = new URLSearchParams(location.search).has('menu');
+  const texteEditeur =
+    'Une page pleine hauteur : ce panneau prend la place qui reste, et la zone de texte aussi.\n'.repeat(4);
   const conversations = Array.from({ length: 24 }, (_, i) =>
     i % 5 === 0 ? `Conversation ${i + 1} avec un titre assez long pour être coupé` : `Conversation ${i + 1}`,
   );
@@ -92,6 +95,11 @@
           />
         </div>
       </Panneau>
+    {:else if page === 'editeur'}
+      <h1>Éditeur</h1>
+      <Panneau titre="Texte" etire>
+        <textarea class="texte" aria-label="Texte du document">{texteEditeur}</textarea>
+      </Panneau>
     {:else if page === 'atelier'}
       <h1>Atelier</h1>
       <div class="deux">
@@ -111,6 +119,16 @@
 {/if}
 
 <style>
+  .texte {
+    width: 100%;
+    resize: none;
+    border: 1px solid var(--ligne);
+    background: var(--fond);
+    color: var(--texte);
+    font: 14px/1.6 var(--police-code);
+    padding: 12px;
+  }
+
   .ligne-reglage {
     display: flex;
     flex-wrap: wrap;
