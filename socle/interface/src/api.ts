@@ -350,6 +350,12 @@ export const ecouterFichiers = (
 export const notifier = (titre: string, texte: string): Promise<boolean> =>
   invoke<boolean>('notifier', { titre, texte });
 
+/**
+ * Ouvre une page dans le navigateur de l'utilisateur (module « liens ») : en HTTPS, vers un hôte que l'appli déclare
+ * (`Appli::liens`). Une autre adresse est refusée avec la raison.
+ */
+export const ouvrirLien = (adresse: string): Promise<void> => invoke<void>('ouvrir_lien', { adresse });
+
 /** Un raccourci clavier global de l'appli (module « raccourcis »), tel que les Paramètres le montrent. */
 export interface EtatRaccourci {
   id: string;

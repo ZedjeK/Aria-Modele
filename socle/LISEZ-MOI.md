@@ -29,6 +29,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `moteur` | moteurs locaux partagés : versions côte à côte, plage acceptée, essai après mise à jour, registre d'usage, effacement sur demande | disponible |
 | `carte-graphique` | mémoire vidéo occupée, déclarée dans le dossier commun | disponible |
 | `fichiers` | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers réglées dans les Paramètres | disponible |
+| `liens` | ouvrir dans le navigateur une page HTTPS d'un hôte déclaré par l'appli (`Appli::liens`) : conditions d'un service, page des jetons, licence | disponible |
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
 | `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
 | `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
@@ -92,6 +93,20 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   et liens suivis : il doit rester sous le chemin accordé. L'appli n'a pas à refaire ce contrôle.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
+
+### Liens
+
+Une appli qui renvoie vers une page web (les conditions d'un service, la page où créer un jeton, une licence) déclare
+ses hôtes, ceux de « Connexions sortantes » dans sa fiche :
+
+```rust
+Appli::new(contexte, commandes).liens(&["huggingface.co"]);
+```
+
+L'interface ouvre la page par `ouvrirLien(adresse)` ; le code Rust par `fenetre::liens::ouvrir(&app, adresse)`. Seule
+une adresse en HTTPS vers l'un de ces hôtes exactement (un sous-domaine se déclare à part) s'ouvre, dans le navigateur
+de l'utilisateur ; ni identifiant, ni port, ni virgule ou caractère hors d'une adresse web. Le journal note l'hôte,
+pas l'adresse. Plus besoin d'un appel à `ShellExecuteW` dans l'appli.
 
 ### Notifications
 
