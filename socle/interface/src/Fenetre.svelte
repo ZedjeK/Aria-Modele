@@ -26,7 +26,15 @@
     type Reglages,
   } from './api';
   import { aProposer } from './ancienne';
-  import { pageExiste, pageLarge, pagePleine, pageSeule, type Famille, type Outils } from './fenetre';
+  import {
+    pageExiste,
+    pageLarge,
+    pagePleine,
+    pageSeule,
+    type Famille,
+    type Outils,
+    type ReglagesAppli,
+  } from './fenetre';
   import type { MotifFond } from './fond';
   import type { Pastille } from './menu';
   import Bandeau from './composants/Bandeau.svelte';
@@ -69,9 +77,14 @@
      * pages.
      */
     retour?: string | undefined;
+    /**
+     * Les panneaux de réglages propres à l'appli, posés dans la page Paramètres avant « Assistant ». Leurs valeurs
+     * vivent sous la clé `appli` de `reglages.json` (voir `ReglagesAppli`).
+     */
+    parametres?: Snippet<[ReglagesAppli]> | undefined;
   }
 
-  let { logo, familles, pastilles = [], contenu, motif, menu, retour }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif, menu, retour, parametres }: Props = $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -149,6 +162,17 @@
     ouvrir,
   };
 
+  /** Ce que reçoivent les réglages de l'appli : leur clé dans `reglages.appli`, puis l'enregistrement. */
+  const reglagesAppli: ReglagesAppli = {
+    lire: (cle) => reglages?.appli[cle],
+    ecrire: (cle, valeur) => {
+      if (!reglages) return;
+      reglages.appli[cle] = valeur;
+      void enregistrer();
+    },
+    signaler,
+  };
+
   onMount(() => {
     // L'interface est là : le cœur cesse de surveiller une fenêtre vide. Ses erreurs ensuite vont au journal.
     void interfaceMontee().catch(() => {});
@@ -217,6 +241,10 @@
   {#if menu}{@render menu(page, outils)}{/if}
 {/snippet}
 
+{#snippet panneauxAppli()}
+  {#if parametres}{@render parametres(reglagesAppli)}{/if}
+{/snippet}
+
 <div class="fenetre" class:menu-large={menu !== undefined}>
   <MenuLateral
     {logo}
@@ -261,7 +289,14 @@
         <Journal {signaler} />
       {:else if page === 'parametres'}
         {#if identite && reglages}
-          <Parametres {identite} bind:reglages {enregistrer} {signaler} ouvrirAssistant={() => (assistant = true)} />
+          <Parametres
+            {identite}
+            bind:reglages
+            {enregistrer}
+            {signaler}
+            ouvrirAssistant={() => (assistant = true)}
+            appli={parametres ? panneauxAppli : undefined}
+          />
         {/if}
       {:else}
         {@render contenu(page, outils)}

@@ -352,6 +352,35 @@ Les pages tiennent dans 1100 px. Une page de travail qui a besoin de largeur le 
 largeur de la zone, même sur un très grand écran, se déclare `pleine: true` (elle l'emporte sur `large`). La largeur
 utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
 
+### Réglages de l'appli dans les Paramètres
+
+Les réglages propres à l'appli se posent dans la page Paramètres, avant « Assistant », par le snippet `parametres` de
+`Fenetre`. Leurs valeurs vivent sous la clé `appli` de `reglages.json` ; `ecrire` les range et enregistre tout, et la
+ligne d'état le dit.
+
+```svelte
+{#snippet mesReglages(reglages: ReglagesAppli)}
+  <Panneau titre="Éditeur">
+    <label>
+      Taille du texte
+      <select
+        value={String(reglages.lire('taille') ?? 14)}
+        onchange={(e) => reglages.ecrire('taille', Number(e.currentTarget.value))}
+      >
+        <option value="12">12</option>
+        <option value="14">14</option>
+        <option value="16">16</option>
+      </select>
+    </label>
+  </Panneau>
+{/snippet}
+
+<Fenetre {logo} {familles} parametres={mesReglages}>
+```
+
+`lire` rend `unknown` : la valeur vient d'un fichier, elle se vérifie avant usage (une valeur absente ou inattendue
+reprend sa valeur par défaut). Côté Rust, l'appli relit les mêmes valeurs dans `Reglages::appli`.
+
 ### Appli à une seule page
 
 Une appli qui n'a qu'une page de travail (un éditeur) peut la cacher du menu latéral, où la famille « Travail » ne
