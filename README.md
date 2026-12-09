@@ -139,6 +139,7 @@ Tout est dans `%USERPROFILE%\.Aria-{{NOM}}` :
 - `journal.json` : les 500 dernières opérations ;
 - `sauvegardes\` : une copie datée avant chaque modification, et la version précédente de l'appli ; une copie
   se restaure depuis la page « Journal », après une copie de l'état actuel ;
+- `recents.json` : les derniers fichiers que tu as ouverts (supprime la ligne si l'appli n'en garde pas) ;
 - `secrets\` : ce que l'appli garde de secret, chiffré pour ton compte Windows (supprime la ligne si elle n'en
   garde pas) ;
 - `cache\` : données de l'interface et fichiers de travail, recréés au besoin ;

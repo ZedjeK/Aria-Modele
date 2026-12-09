@@ -100,6 +100,8 @@ pub struct Appli {
     demarrage_attendu: bool,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
+    #[cfg(feature = "fichiers")]
+    fichiers_recents: bool,
     #[cfg(feature = "raccourcis")]
     raccourcis: &'static [crate::raccourcis::RaccourciDeclare],
     #[cfg(feature = "raccourcis")]
@@ -133,6 +135,8 @@ impl Appli {
             demarrage_attendu: false,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
+            #[cfg(feature = "fichiers")]
+            fichiers_recents: false,
             #[cfg(feature = "raccourcis")]
             raccourcis: &[],
             #[cfg(feature = "raccourcis")]
@@ -197,6 +201,17 @@ impl Appli {
     #[must_use]
     pub fn types_de_fichiers(mut self, types: &'static [crate::fichiers::TypeFichier]) -> Self {
         self.types_fichiers = types;
+        self
+    }
+
+    /// L'appli garde la liste des derniers fichiers ouverts (fonction `fichiers`) : `recents.json` du dossier de
+    /// données, 20 par défaut, réglable dans les Paramètres (10, 20 ou 50). Elle y met un fichier après l'avoir ouvert
+    /// (`noterRecent` dans l'interface, `fichiers::noter_fichier_recent` en Rust) ; le dialogue « Fichiers récents » du
+    /// socle les liste et les rouvre. Sans cet appel, aucune liste n'est tenue.
+    #[cfg(feature = "fichiers")]
+    #[must_use]
+    pub fn fichiers_recents(mut self) -> Self {
+        self.fichiers_recents = true;
         self
     }
 
@@ -389,6 +404,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         demarrage_attendu,
         #[cfg(feature = "fichiers")]
         types_fichiers,
+        #[cfg(feature = "fichiers")]
+        fichiers_recents,
         #[cfg(feature = "raccourcis")]
             raccourcis: raccourcis_declares,
         #[cfg(feature = "raccourcis")]
@@ -452,7 +469,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(mise_a_jour::Occupation::new(empechement));
     #[cfg(feature = "fichiers")]
     {
-        constructeur = constructeur.manage(fichiers::Fichiers::new(types_fichiers, &arguments));
+        constructeur = constructeur.manage(fichiers::Fichiers::new(
+            types_fichiers,
+            &arguments,
+            fichiers_recents,
+        ));
     }
     #[cfg(feature = "raccourcis")]
     {

@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::donnees::{
-    DOSSIER_CACHE, DOSSIER_PROGRAMME, DOSSIER_SAUVEGARDES, DOSSIER_SECRETS, FICHIER_JOURNAL, FICHIER_REGLAGES,
+    DOSSIER_CACHE, DOSSIER_PROGRAMME, DOSSIER_SAUVEGARDES, DOSSIER_SECRETS, FICHIER_JOURNAL, FICHIER_RECENTS,
+    FICHIER_REGLAGES,
 };
 use crate::{Dossier, demarrage, installation, journal, reprise};
 
@@ -141,9 +142,10 @@ pub(crate) fn comparable(chemin: &Path) -> String {
 }
 
 /// Les noms que le socle gère à la racine du dossier de données : jamais rangés.
-const RESERVES: [&str; 6] = [
+const RESERVES: [&str; 7] = [
     FICHIER_REGLAGES,
     FICHIER_JOURNAL,
+    FICHIER_RECENTS,
     DOSSIER_SAUVEGARDES,
     DOSSIER_CACHE,
     DOSSIER_SECRETS,

@@ -18,6 +18,7 @@ export { default as Bandeau } from './composants/Bandeau.svelte';
 export { default as Bouton } from './composants/Bouton.svelte';
 export { default as CarteChoix } from './composants/CarteChoix.svelte';
 export { default as Dialogue } from './composants/Dialogue.svelte';
+export { default as FichiersRecents } from './dialogues/FichiersRecents.svelte';
 export { default as Jauge } from './composants/Jauge.svelte';
 export { default as MenuDeroulant } from './composants/MenuDeroulant.svelte';
 export { default as Panneau } from './composants/Panneau.svelte';

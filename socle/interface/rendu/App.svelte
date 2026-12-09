@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import Fenetre from '../src/Fenetre.svelte';
+  import FichiersRecents from '../src/dialogues/FichiersRecents.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
   import Jauge from '../src/composants/Jauge.svelte';
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
@@ -27,6 +28,8 @@
     i % 5 === 0 ? `Conversation ${i + 1} avec un titre assez long pour être coupé` : `Conversation ${i + 1}`,
   );
   let choisie = $state(conversations[0]);
+  let recentsOuverts = $state(false);
+  let dernierOuvert = $state('');
 
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
@@ -95,9 +98,17 @@
         <Panneau titre="Texte"><p>Une page de travail déclarée large.</p></Panneau>
         <Panneau titre="Aperçu"><p>Ses deux panneaux tiennent côte à côte.</p></Panneau>
       </div>
+      <div class="actions">
+        <Bouton onclick={() => (recentsOuverts = true)}>Fichiers récents</Bouton>
+      </div>
+      {#if dernierOuvert}<p>Ouvert : <span class="code">{dernierOuvert}</span></p>{/if}
     {/if}
   {/snippet}
 </Fenetre>
+
+{#if recentsOuverts}
+  <FichiersRecents ouvrir={(chemin) => (dernierOuvert = chemin)} fermer={() => (recentsOuverts = false)} />
+{/if}
 
 <style>
   .ligne-reglage {

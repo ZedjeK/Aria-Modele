@@ -37,6 +37,8 @@ pub mod plantage;
 pub mod presence;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;
+#[cfg(feature = "fichiers")]
+pub mod recents;
 pub mod reglages;
 pub mod reprise;
 #[cfg(feature = "droits")]
