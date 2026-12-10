@@ -1,6 +1,7 @@
 <!--
   Sous-onglets d'une page, en haut de la zone principale. Forme en encoche (coin haut droit coupé) ; l'onglet actif a
-  un contour cyan et une barre épaisse dessous.
+  un contour cyan et une barre épaisse dessous. Un nom tient sur une ligne ; les onglets qui ne tiennent pas sur la
+  rangée passent à la suivante.
 -->
 <script lang="ts">
   interface Onglet {
@@ -35,6 +36,7 @@
 <style>
   .onglets {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     border-bottom: 1px solid var(--ligne);
   }
@@ -42,6 +44,9 @@
   .onglet {
     --encoche: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
     position: relative;
+    /* Le fond (le span) remplit tout le bouton : sa couleur ne paraît qu'en liseré. */
+    display: flex;
+    max-width: 100%;
     padding: 1px;
     border: 0;
     cursor: pointer;
@@ -54,8 +59,12 @@
   }
 
   .onglet span {
-    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
     padding: 9px 22px 11px 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     clip-path: var(--encoche);
     background: var(--panneau);
   }
