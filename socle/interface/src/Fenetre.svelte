@@ -146,10 +146,17 @@
     erreur = estErreur;
   }
 
+  /** Change de page ; le message de la ligne d'état reste à la page où il a été donné. */
+  function changerPage(id: string) {
+    if (id === page) return;
+    page = id;
+    signaler('');
+  }
+
   /** Ouvre une page du menu, comme un clic dans le menu latéral ; rien si elle n'existe pas. */
   function ouvrir(id: string): boolean {
     if (!pageExiste(toutes, id)) return false;
-    page = id;
+    changerPage(id);
     return true;
   }
 
@@ -205,7 +212,7 @@
     })();
     // « Paramètres », « Voir la mise à jour » et les pages de l'appli dans le menu de l'icône.
     const arretAllerA = ecouter<string>('aller-a', (cible) => {
-      if (cible === 'parametres') page = 'parametres';
+      if (cible === 'parametres') changerPage('parametres');
       else if (cible === 'mise-a-jour') {
         if (miseAJour) dialogueMiseAJour = true;
       } else if (!ouvrir(cible)) signaler(`Page introuvable : ${cible}`, true);
@@ -255,7 +262,7 @@
     familles={montrees}
     familleBas={menu ? familleAppli : undefined}
     contenu={menu ? menuAppli : undefined}
-    bind:page
+    bind:page={() => page, changerPage}
     quitter={identite?.enFond ? () => void quitter() : undefined}
   />
 
@@ -357,9 +364,10 @@
       linear-gradient(90deg, rgb(125 249 255 / 6%) 1px, transparent 1px) 0 0 / 40px 40px;
   }
 
+  /* Le chemin garde une place : quand elle manque, ce sont les pastilles qui se resserrent. */
   .chemin {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -1,9 +1,12 @@
 <!--
   Banc de rendu : une appli d'essai qui montre la fenêtre du socle avec des pages proches d'une vraie appli (un
   panneau accentué, une jauge, une ligne de boutons, un menu déroulant, des cases). Il ne fait partie d'aucune appli.
-  Avec « ?menu » dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile).
+  Avec « ?menu » dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile) ; avec
+  « ?tache », une troisième pastille et une tâche longue au nom long chargent la barre du haut.
 -->
 <script lang="ts">
+  import { emit } from '@tauri-apps/api/event';
+  import { onMount } from 'svelte';
   import Fenetre from '../src/Fenetre.svelte';
   import FichiersRecents from '../src/dialogues/FichiersRecents.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
@@ -24,7 +27,9 @@
       ],
     },
   ];
-  const avecMenu = new URLSearchParams(location.search).has('menu');
+  const parametresAdresse = new URLSearchParams(location.search);
+  const avecMenu = parametresAdresse.has('menu');
+  const avecTache = parametresAdresse.has('tache');
   const texteEditeur =
     'Une page pleine hauteur : ce panneau prend la place qui reste, et la zone de texte aussi.\n'.repeat(4);
   const conversations = Array.from({ length: 24 }, (_, i) =>
@@ -37,7 +42,20 @@
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
+    ...(avecTache ? [{ nom: 'Modèle', detail: 'chargement', ton: 'actif' } satisfies Pastille] : []),
   ];
+
+  // Une tâche longue en cours, comme le chargement d'un gros modèle : sa pastille s'ajoute aux autres.
+  onMount(() => {
+    if (!avecTache) return;
+    void emit('tache', {
+      id: 1,
+      libelle: 'Chargement du modèle',
+      detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf',
+      progression: 0.24,
+      etape: 'en-cours',
+    });
+  });
 </script>
 
 {#snippet listeMenu(page: string, outils: Outils)}

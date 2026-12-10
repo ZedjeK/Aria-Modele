@@ -5,6 +5,7 @@
 // - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
+// - les pastilles ne passent pas sous les boutons de la fenêtre, et le chemin garde une place lisible ;
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
@@ -108,6 +109,18 @@ function mesurer() {
     }
   }
 
+  const etat = document.querySelector('.etat-direct');
+  const boutons = document.querySelector('.barre .boutons');
+  if (etat && boutons) {
+    const visibles = [...etat.querySelectorAll('li')].map((li) => li.getBoundingClientRect()).filter((r) => r.width > 0);
+    const bord = Math.min(etat.getBoundingClientRect().right, Math.max(...visibles.map((r) => r.right)));
+    if (bord > boutons.getBoundingClientRect().left + 1) problemes.push('pastilles sous les boutons de la fenêtre');
+  }
+  const chemin = document.querySelector('.chemin');
+  if (chemin && chemin.getBoundingClientRect().width < 80) {
+    problemes.push(`chemin réduit à ${Math.round(chemin.getBoundingClientRect().width)} px`);
+  }
+
   // Les règles de Tauri (drag.js) : un élément cliquable sans l'attribut bloque ; "deep" attrape tout le sous-arbre ;
   // l'attribut nu n'attrape que l'élément lui-même.
   const cliquables = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY']);
@@ -168,7 +181,8 @@ const navigateur = await lancerNavigateur();
 let echecs = 0;
 try {
   // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
-  for (const [variante, suffixe] of [['', ''], ['menu-', '?menu']])
+  // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
+  for (const [variante, suffixe] of [['', ''], ['menu-', '?menu'], ['tache-', '?menu&tache']])
   for (const [largeur, hauteur] of TAILLES) {
     const page = await navigateur.newPage({ viewport: { width: largeur, height: hauteur } });
     const erreurs = [];

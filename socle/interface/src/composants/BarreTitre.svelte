@@ -48,6 +48,8 @@
     gap: 16px;
     min-width: 0;
     height: 100%;
+    /* Rien de la barre ne passe sous les boutons de la fenêtre. */
+    overflow: hidden;
   }
 
   .boutons {
