@@ -28,7 +28,8 @@ fn main() {
     let mut attributs = tauri_build::Attributes::new().app_manifest(commandes);
     println!("cargo:rerun-if-changed=administrateur.manifest");
     if ELEVEE_EN_PERMANENCE && std::env::var("PROFILE").is_ok_and(|p| p == "release") {
-        let fenetre = tauri_build::WindowsAttributes::new().app_manifest(include_str!("administrateur.manifest"));
+        let fenetre =
+            tauri_build::WindowsAttributes::new().app_manifest(include_str!("administrateur.manifest"));
         attributs = attributs.windows_attributes(fenetre);
     }
     if let Err(erreur) = tauri_build::try_build(attributs) {
