@@ -415,7 +415,16 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     #[cfg(feature = "droits")]
     let mut sans_protection = None;
     #[cfg(feature = "droits")]
-    let dossier = if appli.elevee {
+    // En développement (compilé avec les assertions de débogage), une appli élevée tourne sans droits, comme les
+    // autres : elle n'a ni manifeste ni dossier réservé.
+    let dossier = if appli.elevee && !cfg!(debug_assertions) {
+        if !installation::est_eleve() {
+            return Err(
+                "cette appli doit tourner avec les droits administrateur : son manifeste doit les demander \
+                        (décision 0017)"
+                    .to_owned(),
+            );
+        }
         oublier_reglages_webview2();
         // Avant toute écriture dans le dossier de données.
         sans_protection = refuser_les_redirections().err();

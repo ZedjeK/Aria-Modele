@@ -71,6 +71,11 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
     }
 }
 
+/// L'appli tourne-t-elle avec les droits administrateur ?
+pub(super) fn est_eleve() -> bool {
+    systeme::est_eleve()
+}
+
 /// Installe, puis relance l'appli depuis `programme\` et arrête ce lancement. En cas d'échec, rien n'a changé et
 /// le message dit pourquoi.
 // Sur un fil à part : la copie ne fige pas la fenêtre.

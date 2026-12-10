@@ -187,8 +187,9 @@ l'installation, à la mise à jour et au lancement, ignore les variables `WEBVIE
 créées sans droits. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
 dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charge rien qui s'y trouve (un moteur va dans
 le dossier réservé). « Démarrer avec Windows » pose pour elle une tâche planifiée aux privilèges les plus élevés, à
-l'ouverture de session, que la désinstallation retire. Le manifeste administrateur n'est pas encore apporté par le
-socle.
+l'ouverture de session, que la désinstallation retire. L'exe publié demande aussi les droits à Windows par son manifeste : le squelette l'apporte
+(`appli/administrateur.manifest`), activé par `ELEVEE_EN_PERMANENCE` dans `appli/build.rs`. Les deux vont ensemble ;
+compilée en développement, l'appli tourne sans droits.
 
 ### Échanges entre applis
 
