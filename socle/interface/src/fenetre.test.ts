@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { pageExiste, pageLarge, pagePleine, pagePleineHauteur, pageSeule, type Famille } from './fenetre';
+import {
+  pageExiste,
+  pageLarge,
+  pagePleine,
+  pagePleineHauteur,
+  pageSerree,
+  pageSeule,
+  type Famille,
+} from './fenetre';
 
 const familles: Famille[] = [
   {
@@ -7,7 +15,7 @@ const familles: Famille[] = [
     pages: [
       { id: 'editeur', titre: 'Éditeur', large: true },
       { id: 'accueil', titre: 'Accueil' },
-      { id: 'conversation', titre: 'Conversation', pleine: true, pleineHauteur: true },
+      { id: 'conversation', titre: 'Conversation', pleine: true, pleineHauteur: true, serree: true },
     ],
   },
   { titre: 'Appli', pages: [{ id: 'journal', titre: 'Journal' }] },
@@ -32,6 +40,14 @@ describe('pageLarge', () => {
   it('est fausse pour une page inconnue ou sans familles', () => {
     expect(pageLarge(familles, 'absente')).toBe(false);
     expect(pageLarge([], 'editeur')).toBe(false);
+  });
+});
+
+describe('pageSerree', () => {
+  it('est vraie pour une page déclarée serrée seulement', () => {
+    expect(pageSerree(familles, 'conversation')).toBe(true);
+    expect(pageSerree(familles, 'editeur')).toBe(false);
+    expect(pageSerree(familles, 'absente')).toBe(false);
   });
 });
 

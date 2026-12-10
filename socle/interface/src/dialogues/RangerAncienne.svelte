@@ -52,6 +52,10 @@
       peux le remettre à la main. Les entrées de démarrage y sont notées avant d'être retirées.
     </ASavoir>
 
+    {#if apercu.avertissement}
+      <p class="alerte">{apercu.avertissement}</p>
+    {/if}
+
     {#if !apercu.repriseFaite}
       <p class="alerte">Les données de l'ancienne version ne sont pas encore reprises : rien ne se range avant.</p>
     {:else if apercu.enCours.length > 0}

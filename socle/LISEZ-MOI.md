@@ -280,6 +280,9 @@ Appli::new(contexte, commandes)
     })
 ```
 
+Une phrase que le socle ne peut pas deviner (l'ancienne version ne se lancera plus, une fonction attend encore d'être
+reprise) se dit avant le rangement, dans le dialogue : `.avertir_ancienne_version("…")`.
+
 Restes vus sur les postes après une refonte : l'exe et le journal de l'ancienne version à la racine de son dossier,
 son entrée de `Run`, et dans `AppData` son WebView (`Roaming\<Nom>.exe\EBWebView`), son installation
 (`Local\Programs\<Nom>`) et son cache (`Local\<Nom>`). Une ancienne version qui n'est pas déclarée n'est jamais
@@ -400,6 +403,10 @@ seule ou avec `large` ou `pleine`. Un `Panneau etire` ou une `ZoneDepot etire` y
 la donne à son dernier élément (la zone de texte). Ils gardent une hauteur plancher (220 px et 280 px) : fenêtre trop
 basse, c'est la page qui défile. Un bloc de l'appli posé entre la page et eux ne porte pas `min-height: 0`, qui
 annulerait ce plancher.
+
+Pour rendre encore de la place au contenu, `serree: true` réduit les marges et les écarts de la page, et
+`<Panneau titre="Document" titreCache>` ne montre plus son titre quand un onglet le dit déjà ; les lecteurs d'écran le
+lisent toujours.
 
 ```svelte
 <ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>

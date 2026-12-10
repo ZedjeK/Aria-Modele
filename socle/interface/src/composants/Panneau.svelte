@@ -2,7 +2,8 @@
   Panneau à coins coupés, opaque, au liseré cyan fin. « accentue » : le liseré épais et le titre en cyan marquent le
   panneau sur lequel agit le bouton orange de la page. Un seul par page, aucun sur une page sans bouton orange.
   « etire » : le panneau prend toute la hauteur qui reste (page pleine hauteur), et son dernier élément aussi (la zone
-  de texte d'un éditeur).
+  de texte d'un éditeur). « titreCache » : le titre n'est plus montré, seuls les lecteurs d'écran le lisent (un onglet
+  ou la page le dit déjà).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -12,15 +13,17 @@
     accentue?: boolean;
     /** Prend toute la hauteur qui reste dans son parent, et la donne à son dernier élément. */
     etire?: boolean;
+    /** Le titre n'est lu que par les lecteurs d'écran : quand un onglet ou la page le dit déjà. */
+    titreCache?: boolean;
     children: Snippet;
   }
 
-  let { titre, accentue = false, etire = false, children }: Props = $props();
+  let { titre, accentue = false, etire = false, titreCache = false, children }: Props = $props();
 </script>
 
 <section class="panneau" class:accentue class:etire aria-label={titre}>
   <div class="dedans">
-    <h3>{titre}</h3>
+    <h3 class:cache={titreCache}>{titre}</h3>
     {@render children()}
   </div>
 </section>
@@ -62,6 +65,16 @@
   }
 
   /* Une hauteur plancher : fenêtre basse, c'est la page qui défile, le panneau ne s'écrase pas. */
+  h3.cache {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .etire {
     flex: 1;
     min-height: 220px;
