@@ -42,6 +42,8 @@
     inset: 0;
     z-index: 20;
     display: grid;
+    /* La colonne tient dans la fenêtre : un contenu trop long ne pousse plus le cadre hors de l'écran. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     padding: 24px;
     background: color-mix(in srgb, var(--fond) 72%, transparent);

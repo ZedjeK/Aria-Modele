@@ -23,7 +23,8 @@
 <style>
   .bandeau {
     position: relative;
-    z-index: 2;
+    /* Au niveau de la page, qui vient après : un dialogue ouvert depuis une page passe devant le bandeau. */
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 16px;

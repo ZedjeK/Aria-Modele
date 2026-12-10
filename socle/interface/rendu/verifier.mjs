@@ -1,7 +1,7 @@
 // Banc de rendu du socle : compile l'appli d'essai (rendu/), la montre dans un navigateur à cinq tailles, de la plus
 // petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, une page large (Atelier),
 // le Journal et les Paramètres, et vérifie :
-// - rien ne déborde sur le côté ;
+// - rien ne déborde sur le côté, dialogue « Restaurer » du Journal compris ;
 // - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
@@ -141,6 +141,23 @@ function mesurer() {
   return problemes;
 }
 
+/** Le dialogue ouvert : tout son cadre, boutons compris, dans la fenêtre, sans défilement sur le côté. */
+function mesurerDialogue() {
+  const cadre = document.querySelector('[role="dialog"]');
+  if (!cadre) return ['dialogue introuvable'];
+  const problemes = [];
+  const r = cadre.getBoundingClientRect();
+  if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) {
+    problemes.push(`cadre hors de la fenêtre : ${Math.round(r.left)}..${Math.round(r.right)} sur ${innerWidth}`);
+  }
+  const titre = cadre.querySelector('h2').getBoundingClientRect();
+  const devant = document.elementFromPoint(titre.left + 40, titre.top + titre.height / 2);
+  if (!devant || !cadre.contains(devant)) problemes.push('titre du dialogue caché');
+  const dedans = cadre.querySelector('.dedans');
+  if (dedans && dedans.scrollWidth > dedans.clientWidth + 1) problemes.push('contenu plus large que le dialogue');
+  return problemes;
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -188,6 +205,20 @@ try {
       else {
         echecs += problemes.length;
         for (const p of problemes) console.log(`  ÉCHEC  ${etiquette} : ${p}`);
+      }
+      if (nom === 'journal') {
+        // Le dialogue de restauration, avec un chemin et un JSON longs : entièrement dans la fenêtre.
+        await page.getByRole('button', { name: 'Restaurer', exact: true }).first().click();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-restaurer.png`) });
+        const dialogue = await page.evaluate(mesurerDialogue);
+        if (dialogue.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, dialogue`);
+        else {
+          echecs += dialogue.length;
+          for (const p of dialogue) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, dialogue : ${p}`);
+        }
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
       }
     }
     await page.close();
