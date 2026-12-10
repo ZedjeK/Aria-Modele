@@ -6,19 +6,40 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
-## v2.7.1
+## v2.8.0
 
-Un durcissement de la release : elle se construit à partir d'un état propre, sans restaurer aucun cache de
-dépendances. Rien ne casse et les tests de CI gardent le leur ; la release d'une appli peut prendre quelques minutes
-de plus.
+Ce que les applis ont vu à l'usage (Aria Atrium, Aria Cockpit, Aria Etabli, Aria MD et Aria Vault), surtout à
+l'affichage : pastilles sous les boutons de la fenêtre, chemins longs, dialogue hors de l'écran, fenêtre basse,
+sous-onglets. Rien ne casse : une appli passe de la v2.7.x à la v2.8.0 par la PR « Monter le socle » et reçoit ces
+corrections sans rien faire. Les contournements qu'elle avait posés peuvent partir (voir plus bas).
+
+- **Interface** : la barre du haut, les dialogues, le Journal, le menu latéral, les pages pleine hauteur, les
+  sous-onglets et la ZoneDepot tiennent dans la fenêtre, jusqu'à 900 × 600 ; le banc de rendu le vérifie.
+- **En option** : page `serree`, `Panneau titreCache`, `Appli::avertir_ancienne_version`.
+- **Release** : elle se construit à partir d'un état propre, sans restaurer aucun cache de dépendances ; elle peut
+  prendre quelques minutes de plus. Les tests de CI gardent le leur.
+- **Applis élevées en permanence** (décision 0017) : la suite du code, qui ne sert pas encore. Il manque le manifeste
+  administrateur : n'appelle pas `Appli::elevee_en_permanence()` avant la version qui l'apportera.
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
+| #181 | Cœur, décision 0017 : `Appli::elevee_en_permanence()` (fonction `droits`). Programme, mises à jour, version gardée et dossier de WebView2 dans `%ProgramFiles%\Aria-<Nom>`, droits de ce dossier contrôlés, variables `WEBVIEW2_*` ignorées, jonctions créées sans droits non suivies. Contrat mis à jour. Pour toutes les applis : l'effacement des données appelle `ping` et `cmd` par leur chemin entier |
 | #182 | CI : `release.yml` prend ses outils d'un bloc à part (`_socle/outils-release.txt`), sans cache ; `socle-release.yml` n'en restaure plus non plus ; `tools\tester.ps1` vérifie les deux, et que tests et release installent les mêmes outils |
+| #183 | Cœur, décision 0017 : « Démarrer avec Windows » d'une appli élevée en permanence pose une tâche planifiée aux privilèges les plus élevés, que la désinstallation retire. Les autres applis gardent leur entrée de `Run` |
+| #190 | Gabarit de PR : le mot-clé qui ferme une issue s'écrit sans accents graves, sinon GitHub ne la ferme pas. Constat d'Aria Etabli |
+| #191 | Dépendances : serde 1.0.230 et pin-project-lite 0.2.19 ; les versions d'avant ont été retirées de crates.io. Constat d'Aria Cockpit |
+| #192 | Interface : quand la place manque, les pastilles de la barre du haut se resserrent (sans le détail, puis le point seul, le reste dans l'infobulle) au lieu de passer sous Réduire, Agrandir et Fermer ; le chemin garde sa place (#148). Changer de page efface la ligne d'état. Constat d'Aria Atrium, d'Aria Cockpit et d'Aria Vault |
+| #193 | Interface : un chemin long passe à la ligne (Journal, Paramètres, « Premiers pas ») ; un dialogue reste dans la fenêtre et passe devant le bandeau de mise à jour (#142). Cœur : les chemins des sauvegardes s'affichent sans le préfixe de Windows (`donnees::chemin_lisible`). Constat d'Aria Atrium, d'Aria Cockpit et d'Aria MD |
+| #194 | Interface : `Panneau etire` (220 px) et `ZoneDepot etire` (280 px) gardent une hauteur plancher, la page défile en dessous ; le contenu de l'appli dans le menu latéral garde 140 px, et le menu se resserre dans une fenêtre basse ; le contenu d'une `ZoneDepot` s'espace comme celui de la page. Constat d'Aria MD, d'Aria Atrium et d'Aria Etabli |
+| #200 | Interface : le nom d'un sous-onglet tient sur une ligne, les onglets en trop passent à la rangée suivante, plus de barres épaisses autour du fond (#199). Constat d'Aria Atrium |
+| #201 | Interface : `serree` sur une page réduit ses marges ; `titreCache` sur un `Panneau` ne laisse son titre qu'aux lecteurs d'écran. Cœur : `Appli::avertir_ancienne_version`, une phrase de l'appli dans le dialogue « Ranger l'ancienne version ». Demandé par Aria MD et Aria Atrium |
 
 ### À reporter dans les applis
+
+**Socle commun** : `.\tools\verifier-socle.ps1` signale en retard `docs/CONTRAT.md` et
+`.github/pull_request_template.md`, à reprendre tels quels du modèle.
 
 **Workflow `release.yml`** (fichier à marqueurs, que `verifier-socle.ps1` ne compare pas et que la PR « Monter le
 socle » ne touche pas) : à faire à la main dans chaque appli sur `rust-tauri`, par une PR :
@@ -27,6 +48,25 @@ socle » ne touche pas) : à faire à la main dans chaque appli sur `rust-tauri`
 - retirer l'étape `Swatinem/rust-cache` avec son bloc `with:`.
 
 `tests.yml` ne change pas.
+
+**Contournements à retirer**, une fois le socle monté :
+
+- **Aria Atrium** : les règles `.onglets` et `.onglet span` de la page Réglages, et l'ajustement voisin du volet droit ;
+- **Aria Etabli** : le bloc `.pile` de `Inspecter.svelte` ;
+- **Aria MD** : les règles qui visent `main .page` et le titre du Panneau de l'éditeur, remplacées par `serree` et
+  `titreCache` ;
+- **Aria Vault** : la limite à deux pastilles (PR ZedjeK/Aria-Vault#65), si elle veut en montrer plus.
+
+**Code de l'appli** :
+
+- une page `pleineHauteur` dont un bloc, entre la page et un `Panneau etire`, porte `min-height: 0` n'a pas la hauteur
+  plancher : retirer cette règle, ou donner au bloc sa propre hauteur minimale ;
+- une appli issue d'une refonte dont l'ancienne version ne se lancera plus une fois rangée le dit :
+  `.avertir_ancienne_version("…")` dans son `main.rs` ;
+- une appli qui appelle `fenetre::demarrage_auto::est_actif()` lui passe son dossier : `est_actif(&etat.dossier)`.
+
+**Recette** : regarder chaque page à 900 × 600, taille en pixels logiques (1125 × 750 pixels sur un écran à 125 %),
+pendant une tâche longue si l'appli en a.
 
 ## v2.7.0
 
