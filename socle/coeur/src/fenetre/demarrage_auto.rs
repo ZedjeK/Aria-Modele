@@ -1,5 +1,6 @@
-//! « Démarrer avec Windows », côté appli : l'état relu dans le registre à chaque fois, et la case des réglages et
-//! du menu de l'icône. Seulement pour une appli qui sert en arrière-plan (`identite::en_fond()`).
+//! « Démarrer avec Windows », côté appli : l'état relu à chaque fois (registre, ou planificateur de tâches pour une
+//! appli élevée en permanence), et la case des réglages et du menu de l'icône. Seulement pour une appli qui sert en
+//! arrière-plan (`identite::en_fond()`).
 
 use crate::{identite, journal};
 use tauri::{AppHandle, Emitter, State};
@@ -8,13 +9,23 @@ use super::Etat;
 use super::icone::MENU;
 
 /// Windows lancera-t-il l'appli à l'ouverture de session ?
-pub fn est_actif() -> bool {
+pub fn est_actif(dossier: &crate::Dossier) -> bool {
+    if !identite::en_fond() {
+        return false;
+    }
+    #[cfg(all(windows, feature = "droits"))]
+    if let Some(reserve) = dossier.reserve() {
+        let exe = reserve.join(crate::installation::nom_exe());
+        return crate::demarrage::tache::windows::est_inscrite(crate::demarrage::nom_valeur(), &exe);
+    }
     #[cfg(windows)]
     {
-        identite::en_fond() && crate::demarrage::windows::est_inscrit()
+        let _ = dossier;
+        crate::demarrage::windows::est_inscrit()
     }
     #[cfg(not(windows))]
     {
+        let _ = dossier;
         false
     }
 }
@@ -42,10 +53,37 @@ pub fn suivre(dossier: &crate::Dossier, exe: &std::path::Path) {
     }
 }
 
-fn inscrire(actif: bool) -> Result<(), String> {
+/// La tâche élevée vise l'exe installé, et lui seul : jamais une copie lancée d'ailleurs.
+#[cfg(all(windows, feature = "droits"))]
+fn regler_tache(dossier: &crate::Dossier, reserve: &std::path::Path, actif: bool) -> Result<(), String> {
+    use crate::demarrage::{nom_valeur, tache::windows as tache};
+    if !actif {
+        return tache::oublier(nom_valeur())
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if !exe
+        .parent()
+        .is_some_and(|d| crate::installation::meme_dossier(d, reserve))
+    {
+        return Err("installe d'abord l'appli".to_owned());
+    }
+    if let Some(raison) = super::non_reservee(dossier) {
+        return Err(raison);
+    }
+    tache::inscrire(nom_valeur(), &exe, reserve).map_err(|e| e.to_string())
+}
+
+fn inscrire(dossier: &crate::Dossier, actif: bool) -> Result<(), String> {
     if !identite::en_fond() {
         return Err("cette appli ne démarre pas avec Windows".to_owned());
     }
+    #[cfg(all(windows, feature = "droits"))]
+    if let Some(reserve) = dossier.reserve() {
+        return regler_tache(dossier, reserve, actif);
+    }
+    let _ = dossier;
     #[cfg(windows)]
     {
         use crate::demarrage::windows;
@@ -64,14 +102,15 @@ fn inscrire(actif: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn lire_demarrage_auto() -> bool {
-    est_actif()
+pub fn lire_demarrage_auto(etat: State<'_, Etat>) -> bool {
+    est_actif(&etat.dossier)
 }
 
 /// Coche ou décoche « Démarrer avec Windows », et renvoie l'état relu ensuite.
 #[tauri::command]
 pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool) -> Result<bool, String> {
-    inscrire(actif).map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))?;
+    inscrire(&etat.dossier, actif)
+        .map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))?;
     let bilan = if actif {
         "démarrage avec Windows activé"
     } else {
@@ -81,5 +120,5 @@ pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool)
     // L'alerte « ne démarrera pas avec Windows » suit la case, pour une appli qui attend de démarrer avec lui.
     super::icone::relire_demarrage(&app);
     let _ = app.emit_to(MENU, "etat-icone", ());
-    Ok(est_actif())
+    Ok(est_actif(&etat.dossier))
 }

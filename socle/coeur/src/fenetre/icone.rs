@@ -20,7 +20,7 @@ use tauri::{
 };
 
 use super::mise_a_jour::{self, Disponible};
-use super::{FENETRE, demarrage_auto, ramener};
+use super::{Etat, FENETRE, demarrage_auto, ramener};
 
 /// L'identifiant de l'icône de notification.
 const ICONE: &str = "principale";
@@ -212,7 +212,10 @@ pub(crate) fn relire_demarrage(app: &AppHandle) {
     if !presence.demarrage_attendu {
         return;
     }
-    let coupe = !demarrage_auto::est_actif();
+    let Some(partage) = app.try_state::<Etat>() else {
+        return;
+    };
+    let coupe = !demarrage_auto::est_actif(&partage.dossier);
     if presence.demarrage_coupe.swap(coupe, Ordering::Relaxed) != coupe {
         changer(app, |_| {});
     }
@@ -383,6 +386,7 @@ pub fn etat_menu(
     presence: State<'_, Presence>,
     disponible: State<'_, Disponible>,
     menu: State<'_, MenuAppli>,
+    partage: State<'_, Etat>,
 ) -> EtatMenu {
     let inactives = menu.inactives();
     let lignes = presence
@@ -404,7 +408,7 @@ pub fn etat_menu(
         lignes,
         agir: lignes_du_bloc(menu.entrees, &inactives, Bloc::Agir),
         aller_a: lignes_du_bloc(menu.entrees, &inactives, Bloc::AllerA),
-        demarrage_auto: demarrage_auto::est_actif(),
+        demarrage_auto: demarrage_auto::est_actif(&partage.dossier),
         mise_a_jour: mise_a_jour::mise_a_jour_disponible(disponible).map(|m| m.version),
     }
 }

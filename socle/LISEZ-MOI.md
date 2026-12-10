@@ -186,7 +186,9 @@ les mises à jour, la version gardée et le dossier de WebView2 dans `%ProgramFi
 l'installation, à la mise à jour et au lancement, ignore les variables `WEBVIEW2_*` et ne suit plus les jonctions
 créées sans droits. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
 dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charge rien qui s'y trouve (un moteur va dans
-le dossier réservé). Le manifeste administrateur et le démarrage avec Windows ne sont pas encore apportés par le socle.
+le dossier réservé). « Démarrer avec Windows » pose pour elle une tâche planifiée aux privilèges les plus élevés, à
+l'ouverture de session, que la désinstallation retire. Le manifeste administrateur n'est pas encore apporté par le
+socle.
 
 ### Échanges entre applis
 

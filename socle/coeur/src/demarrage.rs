@@ -88,16 +88,342 @@ where
         .any(|a| a.as_ref().eq_ignore_ascii_case(ARGUMENT_QUITTER))
 }
 
+/// Le démarrage d'une appli élevée en permanence (décision 0017) : une tâche planifiée aux privilèges les plus
+/// élevés, lancée à l'ouverture de session de l'utilisateur. Une entrée de `Run` ne le peut pas : Windows ne lance pas
+/// ainsi un exe qui demande les droits. L'état est relu du planificateur à chaque fois.
+#[cfg(feature = "droits")]
+pub mod tache {
+    use std::path::Path;
+
+    use super::ARGUMENT_SILENCIEUX;
+    use crate::installation;
+
+    /// La description XML de la tâche : `exe`, en silencieux, à l'ouverture de session de `utilisateur` (son SID),
+    /// avec les droits les plus élevés, sur batterie comme sur secteur et sans limite de durée.
+    pub fn xml(exe: &Path, utilisateur: &str) -> String {
+        let commande = echapper(&exe.display().to_string());
+        let dossier = echapper(&exe.parent().map_or_else(String::new, |d| d.display().to_string()));
+        let utilisateur = echapper(utilisateur);
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <LogonTrigger>
+      <UserId>{utilisateur}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{utilisateur}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{commande}</Command>
+      <Arguments>{ARGUMENT_SILENCIEUX}</Arguments>
+      <WorkingDirectory>{dossier}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"#
+        )
+    }
+
+    /// La tâche relue lancera-t-elle cet exe, élevé ? Faux si elle est désactivée (la tâche ou son déclencheur), si
+    /// elle vise un autre programme ou si elle ne demande plus les droits les plus élevés.
+    pub fn lance_et_activee(xml: &str, exe: &Path) -> bool {
+        let commande = xml
+            .split_once("<Command>")
+            .and_then(|(_, reste)| reste.split_once("</Command>"))
+            .map(|(commande, _)| rendre(commande.trim().trim_matches('"')));
+        !xml.contains("<Enabled>false</Enabled>")
+            && xml.contains("<RunLevel>HighestAvailable</RunLevel>")
+            && commande.is_some_and(|vise| {
+                installation::chemin_comparable(Path::new(&vise)) == installation::chemin_comparable(exe)
+            })
+    }
+
+    fn echapper(texte: &str) -> String {
+        texte
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    }
+
+    fn rendre(texte: &str) -> String {
+        texte
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+    }
+
+    /// Le planificateur de Windows, par `schtasks` de `System32`. Poser et retirer la tâche demandent les droits
+    /// administrateur, que l'appli élevée a.
+    #[cfg(windows)]
+    pub mod windows {
+        use std::io;
+        use std::path::Path;
+        use std::process::{Command, Output};
+
+        use ::windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+        use ::windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use ::windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+        use ::windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        use ::windows::core::PWSTR;
+
+        use super::{lance_et_activee, xml};
+        use crate::demarrage::windows::systeme32;
+
+        fn schtasks(arguments: &[&std::ffi::OsStr]) -> io::Result<Output> {
+            use std::os::windows::process::CommandExt;
+            /// Pas de console.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let systeme = systeme32();
+            Command::new(systeme.join("schtasks.exe"))
+                .args(arguments)
+                .current_dir(&systeme)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+        }
+
+        /// La description de la tâche `nom` ; rien si elle n'existe pas. `schtasks` la rend en octets simples : seules
+        /// ses parties sans accents sont lues.
+        fn lire(nom: &str) -> io::Result<Option<String>> {
+            let sortie = schtasks(&["/query".as_ref(), "/tn".as_ref(), nom.as_ref(), "/xml".as_ref()])?;
+            Ok(sortie
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&sortie.stdout).into_owned()))
+        }
+
+        /// Windows lancera-t-il `exe`, élevé, à l'ouverture de session ?
+        pub fn est_inscrite(nom: &str, exe: &Path) -> bool {
+            lire(nom)
+                .ok()
+                .flatten()
+                .is_some_and(|lue| lance_et_activee(&lue, exe))
+        }
+
+        /// Pose, ou remplace, la tâche `nom` qui lance `exe` pour l'utilisateur en cours. Sa description passe par un
+        /// fichier de `reserve`, que seuls les administrateurs modifient : écrite dans le profil, un programme sans
+        /// droits pourrait la changer avant sa lecture et obtenir une tâche élevée à lui.
+        ///
+        /// # Errors
+        /// Un fichier qui ne s'écrit pas, ou le refus du planificateur (sans les droits administrateur, notamment).
+        pub fn inscrire(nom: &str, exe: &Path, reserve: &Path) -> io::Result<()> {
+            if !exe.is_absolute() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "chemin de l'exe attendu en entier",
+                ));
+            }
+            let description = xml(exe, &utilisateur()?);
+            let fichier = reserve.join("tache-demarrage.xml");
+            let mut octets = vec![0xFF, 0xFE];
+            octets.extend(description.encode_utf16().flat_map(u16::to_le_bytes));
+            std::fs::write(&fichier, octets)?;
+            let sortie = schtasks(&[
+                "/create".as_ref(),
+                "/tn".as_ref(),
+                nom.as_ref(),
+                "/xml".as_ref(),
+                fichier.as_os_str(),
+                "/f".as_ref(),
+            ]);
+            let _ = std::fs::remove_file(&fichier);
+            reussie(sortie?)
+        }
+
+        /// Retire la tâche `nom`. Vrai s'il y en avait une.
+        ///
+        /// # Errors
+        /// Le refus du planificateur.
+        pub fn oublier(nom: &str) -> io::Result<bool> {
+            if lire(nom)?.is_none() {
+                return Ok(false);
+            }
+            reussie(schtasks(&[
+                "/delete".as_ref(),
+                "/tn".as_ref(),
+                nom.as_ref(),
+                "/f".as_ref(),
+            ])?)?;
+            Ok(true)
+        }
+
+        fn reussie(sortie: Output) -> io::Result<()> {
+            if sortie.status.success() {
+                return Ok(());
+            }
+            let message = String::from_utf8_lossy(&sortie.stderr).trim().to_owned();
+            Err(io::Error::other(format!(
+                "le planificateur de tâches a refusé ({}) : {message}",
+                sortie.status
+            )))
+        }
+
+        /// Le SID de l'utilisateur du processus, demandé à son jeton : `%USERNAME%` peut être changé sans droits.
+        #[allow(unsafe_code)]
+        fn utilisateur() -> io::Result<String> {
+            let mut jeton = HANDLE::default();
+            // SAFETY : le pseudo-handle du processus en cours est toujours valide ; le jeton ouvert est fermé plus bas.
+            unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut jeton) }
+                .map_err(io::Error::other)?;
+            // Assez grand et aligné pour un `TOKEN_USER` et son SID.
+            let mut tampon = [0u64; 32];
+            let mut longueur = 0;
+            // SAFETY : Windows écrit au plus la taille donnée, dans un tampon qui vit pendant l'appel.
+            let lecture = unsafe {
+                GetTokenInformation(
+                    jeton,
+                    TokenUser,
+                    Some(tampon.as_mut_ptr().cast()),
+                    u32::try_from(std::mem::size_of_val(&tampon)).unwrap_or(0),
+                    &raw mut longueur,
+                )
+            };
+            // SAFETY : le jeton ouvert ci-dessus, fermé une seule fois.
+            let _ = unsafe { CloseHandle(jeton) };
+            lecture.map_err(io::Error::other)?;
+            // SAFETY : l'appel a réussi : le tampon commence par un `TOKEN_USER`, dont le SID pointe dans ce tampon.
+            let sid = unsafe { (*tampon.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+            let mut texte = PWSTR::null();
+            // SAFETY : le SID vit autant que le tampon ; Windows alloue la chaîne, libérée juste après sa copie.
+            unsafe { ConvertSidToStringSidW(sid, &raw mut texte) }.map_err(io::Error::other)?;
+            // SAFETY : Windows vient d'écrire une chaîne UTF-16 terminée par un zéro.
+            let copie = unsafe { texte.to_string() }.map_err(io::Error::other);
+            // SAFETY : le bloc vient de ConvertSidToStringSidW et n'est libéré qu'ici.
+            unsafe { LocalFree(Some(HLOCAL(texte.0.cast()))) };
+            copie
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            /// La tâche d'essai est retirée même si le test échoue.
+            struct Tache(String);
+
+            impl Drop for Tache {
+                fn drop(&mut self) {
+                    let _ = oublier(&self.0);
+                }
+            }
+
+            /// Essai réel du planificateur, sur la machine de la CI seulement : il pose une vraie tâche élevée, ce
+            /// qu'un test ne fait pas sur le PC de quelqu'un.
+            #[test]
+            fn la_tache_se_pose_se_relit_et_se_retire() {
+                if std::env::var_os("GITHUB_ACTIONS").is_none() {
+                    return;
+                }
+                let temp = tempfile::tempdir().unwrap();
+                let nom = Tache(format!("Aria-Essai-tache-{}", std::process::id()));
+                let exe = temp.path().join("Aria-Essai.exe");
+                assert!(!est_inscrite(&nom.0, &exe));
+                assert!(!oublier(&nom.0).unwrap());
+                inscrire(&nom.0, &exe, temp.path()).unwrap();
+                assert!(est_inscrite(&nom.0, &exe), "{:?}", lire(&nom.0));
+                assert!(!est_inscrite(&nom.0, &temp.path().join("autre.exe")));
+                assert!(!temp.path().join("tache-demarrage.xml").exists());
+                assert!(oublier(&nom.0).unwrap());
+                assert!(!est_inscrite(&nom.0, &exe));
+            }
+
+            #[test]
+            fn l_utilisateur_est_un_sid() {
+                assert!(utilisateur().unwrap().starts_with("S-1-5-"));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const EXE: &str = r"C:\Program Files\Aria-Essai\Aria-Essai.exe";
+
+        #[test]
+        fn la_tache_lance_l_exe_eleve_en_silencieux() {
+            let texte = xml(Path::new(EXE), "S-1-5-21-1");
+            for attendu in [
+                r"<Command>C:\Program Files\Aria-Essai\Aria-Essai.exe</Command>",
+                "<Arguments>--silencieux</Arguments>",
+                "<RunLevel>HighestAvailable</RunLevel>",
+                "<UserId>S-1-5-21-1</UserId>",
+                "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+            ] {
+                assert!(texte.contains(attendu), "{attendu} : {texte}");
+            }
+            assert!(lance_et_activee(&texte, Path::new(EXE)));
+        }
+
+        #[test]
+        fn une_tache_desactivee_detournee_ou_sans_droits_ne_compte_pas() {
+            let exe = Path::new(EXE);
+            let texte = xml(exe, "S-1-5-21-1");
+            let desactivee = texte.replace("<Priority>", "<Enabled>false</Enabled><Priority>");
+            assert!(!lance_et_activee(&desactivee, exe));
+            let sans_droits = texte.replace("HighestAvailable", "LeastPrivilege");
+            assert!(!lance_et_activee(&sans_droits, exe));
+            assert!(!lance_et_activee(
+                &texte,
+                Path::new(r"C:\Ailleurs\Aria-Essai.exe")
+            ));
+            assert!(!lance_et_activee("", exe));
+        }
+
+        #[test]
+        fn un_chemin_avec_une_esperluette_se_relit() {
+            let exe = Path::new(r"C:\A & B\Aria-Essai.exe");
+            let texte = xml(exe, "S-1-5-21-1");
+            assert!(texte.contains("A &amp; B"), "{texte}");
+            assert!(lance_et_activee(&texte, exe));
+        }
+    }
+}
+
 /// L'accès au registre, sous `HKEY_CURRENT_USER` : sans droits administrateur.
 #[cfg(windows)]
 pub mod windows {
     use std::io;
     use std::path::Path;
 
+    #[cfg(any(feature = "fenetre", feature = "droits"))]
+    use ::windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
     use super::{CLE_APPROUVES, CLE_RUN, commande_pour, est_actif, lance, nom_valeur};
+
+    /// Le dossier des programmes de Windows (`System32`), demandé à Windows : une variable d'environnement peut être
+    /// changée sans droits.
+    #[cfg(any(feature = "fenetre", feature = "droits"))]
+    #[allow(unsafe_code)]
+    pub(crate) fn systeme32() -> std::path::PathBuf {
+        let mut tampon = [0u16; 260];
+        // SAFETY : Windows écrit au plus la longueur du tampon donné.
+        let longueur = unsafe { GetSystemDirectoryW(Some(&mut tampon)) } as usize;
+        tampon
+            .get(..longueur)
+            .filter(|chemin| !chemin.is_empty())
+            .map_or_else(
+                || std::path::PathBuf::from(r"C:\Windows\System32"),
+                |chemin| std::path::PathBuf::from(String::from_utf16_lossy(chemin)),
+            )
+    }
 
     /// Windows lancera-t-il cet exe à l'ouverture de session ? Relu à chaque fois. Une entrée qui lance un autre exe
     /// (copie d'avant l'installation, ancienne version) ne compte pas : ce n'est pas cette appli qui démarrerait.
