@@ -373,7 +373,8 @@ la rogne pas ; un défilement ou un changement de taille de la fenêtre la ferme
 Le snippet `contenu(page, outils)` de `Fenetre` donne à chaque page de l'appli ses `Outils` : `identite`,
 `reglages`, `signaler(texte, erreur?)` pour la ligne d'état, et `ouvrir(page)`, qui ouvre une autre page du menu
 comme un clic dans le menu latéral (une carte de l'accueil qui mène à sa page, un lien vers « parametres »). `ouvrir`
-rend `false` sans rien changer si la page n'est pas dans le menu.
+rend `false` sans rien changer si la page n'est pas dans le menu. Le message de la ligne d'état reste à la page où il
+a été donné : changer de page l'efface.
 
 ```svelte
 <Bouton onclick={() => outils.ouvrir('https')}>Régler le HTTPS</Bouton>
@@ -381,9 +382,10 @@ rend `false` sans rien changer si la page n'est pas dans le menu.
 
 Le banc de rendu, `npm run rendu` dans `socle/interface`, monte la fenêtre avec des données factices dans Edge (Chrome
 hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 × 600 à 2560 × 1440, sur l'Accueil, le
-Journal et les Paramètres. Il échoue si quelque chose déborde sur le côté, si le chemin ou une pastille passe sur deux
-lignes, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si un point de la bande du
-haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
+Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`). Il échoue si quelque chose déborde sur
+le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
+si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
+un point de la bande du haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
 dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
