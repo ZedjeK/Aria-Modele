@@ -45,18 +45,21 @@
 </div>
 
 <style>
+  /* Son contenu s'espace comme celui de la page. */
   .zone {
     position: relative;
-  }
-
-  .zone.etire {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    min-height: 0;
+    gap: 16px;
   }
 
-  .zone.etire > :global(*:not(.voile)) {
+  /* Une hauteur plancher, comme un Panneau étiré : fenêtre basse, c'est la page qui défile. */
+  .zone.etire {
+    flex: 1;
+    min-height: 280px;
+  }
+
+  .zone.etire > :global(*:not(.voile, h1, .sous-titre)) {
     flex: 1;
     min-height: 0;
   }

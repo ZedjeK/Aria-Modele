@@ -412,10 +412,10 @@
     max-width: none;
   }
 
-  /* Une page qui remplit la hauteur ne défile pas : un Panneau ou une ZoneDepot « etire » prend la place qui reste. */
+  /* Une page qui remplit la hauteur : un Panneau ou une ZoneDepot « etire » prend la place qui reste. Elle ne défile
+     que si la fenêtre est trop basse pour leur hauteur plancher. */
   .page.pleine-hauteur {
     min-height: 0;
-    overflow: hidden;
   }
 
   .page :global(h1) {

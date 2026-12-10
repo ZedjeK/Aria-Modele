@@ -396,8 +396,10 @@ largeur de la zone, même sur un très grand écran, se déclare `pleine: true` 
 utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
 
 Une page qui doit remplir la hauteur de la fenêtre au lieu de défiler (un éditeur) se déclare `pleineHauteur: true`,
-seule ou avec `large` ou `pleine`. La page ne défile plus : un `Panneau etire` ou une `ZoneDepot etire` y prend toute
-la hauteur qui reste, et la donne à son dernier élément (la zone de texte).
+seule ou avec `large` ou `pleine`. Un `Panneau etire` ou une `ZoneDepot etire` y prend toute la hauteur qui reste, et
+la donne à son dernier élément (la zone de texte). Ils gardent une hauteur plancher (220 px et 280 px) : fenêtre trop
+basse, c'est la page qui défile. Un bloc de l'appli posé entre la page et eux ne porte pas `min-height: 0`, qui
+annulerait ce plancher.
 
 ```svelte
 <ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>
