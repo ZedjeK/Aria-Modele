@@ -116,7 +116,7 @@ pub fn desinstaller(
     #[cfg(feature = "notifications")]
     suivi.noter("Notifications", super::notifications::retirer_inscription());
 
-    let sort = desinstallation::sort_de_programme(&exe, &programme);
+    let sort = sort_du_programme(&etat.dossier, &exe);
     let issue = match sort {
         Programme::Absent => Ok(PORTABLE.to_owned()),
         Programme::Maintenant => desinstallation::vider_programme(&programme).resume(&programme),
@@ -202,9 +202,44 @@ pub fn a_la_sortie(etat: &Etat) {
     if !desinstallee && !effacer {
         return;
     }
-    if let Err(e) = confier(&etat.dossier, effacer) {
+    let resultat = if etat.dossier.reserve().is_some() {
+        confier_sans_copie(&etat.dossier, effacer, etat.garder_a_l_effacement)
+    } else {
+        confier(&etat.dossier, effacer)
+    };
+    if let Err(e) = resultat {
         journal::consigner(&etat.dossier, GENRE, &format!("Programme : {e}"));
     }
+}
+
+/// Ce qu'il advient du programme. Celui d'une appli élevée part toujours à la fermeture, dossier entier : il porte
+/// aussi le dossier de WebView2, ouvert même quand l'appli tourne depuis le zip.
+fn sort_du_programme(dossier: &Dossier, exe: &Path) -> Programme {
+    match desinstallation::sort_de_programme(exe, &dossier.programme()) {
+        Programme::Maintenant if dossier.reserve().is_some() => Programme::ALaFermeture,
+        sort => sort,
+    }
+}
+
+/// Pour une appli élevée : aucune copie de l'exe dans le profil, d'où un programme sans droits pourrait la remplacer
+/// avant son lancement. `cmd`, de Windows, retire le dossier réservé une fois l'appli fermée.
+fn confier_sans_copie(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
+    let programme = dossier.programme();
+    if sort_du_programme(dossier, &exe) == Programme::ALaFermeture {
+        let a_la_main = format!(
+            "Supprime {} à la main, une fois l'appli fermée.",
+            programme.display()
+        );
+        let commande = systeme::commande_effacement(&programme).ok_or_else(|| a_la_main.clone())?;
+        systeme::effacer_apres(&commande)
+            .map_err(|e| format!("Préparation impossible : {e}. {a_la_main}"))?;
+        journal::consigner(dossier, GENRE, "Programme : retiré à la fermeture");
+    }
+    if effacer {
+        effacer_donnees(dossier, gardes);
+    }
+    Ok(())
 }
 
 /// Lance la copie de l'exe qui videra `programme\` (si l'appli tourne depuis là) et, avec `effacer`, tout le dossier
@@ -270,7 +305,7 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, 
 /// `cache\` s'il y a des dossiers gardés. Rien n'est effacé si le dossier n'est pas celui d'une appli Aria.
 fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     let racine = dossier.racine();
-    let Some(profil) = profil().filter(|_| effacable(racine)) else {
+    let Some(_profil) = profil().filter(|_| effacable(racine)) else {
         journal::consigner(
             dossier,
             GENRE,
@@ -291,7 +326,7 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     } else {
         dossier.cache()
     };
-    let Some(commande) = desinstallation::commande_effacement(&cible) else {
+    let Some(commande) = systeme::commande_effacement(&cible) else {
         // Le journal a déjà été effacé : il est recréé pour dire ce qui reste.
         journal::consigner(
             dossier,
@@ -319,7 +354,7 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
             restes.join(" ; ")
         ));
     }
-    if let Err(e) = systeme::effacer_apres(&commande, &profil) {
+    if let Err(e) = systeme::effacer_apres(&commande) {
         note.push_str(&format!(" (cmd n'a pas pu être lancé : {e})"));
     }
     journal::consigner(dossier, GENRE, &note);
@@ -332,6 +367,7 @@ mod systeme {
     use std::time::Duration;
 
     use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 
     /// Retire le démarrage automatique : `Run` et `StartupApproved`. Vrai s'il y avait une entrée à retirer.
@@ -339,18 +375,37 @@ mod systeme {
         crate::demarrage::windows::oublier_et_dire()
     }
 
-    /// Lance `cmd` avec cette ligne, sans fenêtre, depuis `dossier`, sans l'attendre.
-    pub fn effacer_apres(ligne: &str, dossier: &std::path::Path) -> io::Result<()> {
+    /// Le dossier des programmes de Windows (`System32`), demandé à Windows : une variable d'environnement peut être
+    /// changée sans droits.
+    #[allow(unsafe_code)]
+    fn systeme32() -> std::path::PathBuf {
+        let mut tampon = [0u16; 260];
+        // SAFETY : Windows écrit au plus la longueur du tampon donné.
+        let longueur = unsafe { GetSystemDirectoryW(Some(&mut tampon)) } as usize;
+        tampon
+            .get(..longueur)
+            .filter(|chemin| !chemin.is_empty())
+            .map_or_else(
+                || std::path::PathBuf::from(r"C:\Windows\System32"),
+                |chemin| std::path::PathBuf::from(String::from_utf16_lossy(chemin)),
+            )
+    }
+
+    /// La ligne que `cmd` exécutera pour effacer `chemin` ; rien si elle ne peut pas l'écrire sans risque.
+    pub fn commande_effacement(chemin: &std::path::Path) -> Option<String> {
+        crate::desinstallation::commande_effacement(chemin, &systeme32().join("ping.exe"))
+    }
+
+    /// Lance `cmd` avec cette ligne, sans fenêtre, depuis `System32`, sans l'attendre : ni lui ni `ping` ne se
+    /// cherchent dans un dossier de l'utilisateur.
+    pub fn effacer_apres(ligne: &str) -> io::Result<()> {
         use std::os::windows::process::CommandExt;
         /// Pas de console pour cmd.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let systeme = std::env::var_os("SystemRoot").map_or_else(
-            || std::path::PathBuf::from(r"C:\Windows"),
-            std::path::PathBuf::from,
-        );
-        std::process::Command::new(systeme.join("System32").join("cmd.exe"))
+        let systeme = systeme32();
+        std::process::Command::new(systeme.join("cmd.exe"))
             .raw_arg(ligne)
-            .current_dir(dossier)
+            .current_dir(&systeme)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map(|_| ())
@@ -389,7 +444,11 @@ mod systeme {
         true
     }
 
-    pub fn effacer_apres(_ligne: &str, _dossier: &std::path::Path) -> io::Result<()> {
+    pub fn commande_effacement(chemin: &std::path::Path) -> Option<String> {
+        crate::desinstallation::commande_effacement(chemin, std::path::Path::new("ping"))
+    }
+
+    pub fn effacer_apres(_ligne: &str) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Windows seulement"))
     }
 }

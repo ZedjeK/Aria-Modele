@@ -197,8 +197,8 @@ impl Chemins {
     pub fn du_dossier(dossier: &Dossier) -> Self {
         Self {
             programme: dossier.programme(),
-            versions: dossier.sauvegardes().join(DOSSIER_VERSIONS),
-            travail: dossier.cache().join("installation"),
+            versions: dossier.versions(),
+            travail: dossier.travail_installation(),
         }
     }
 }

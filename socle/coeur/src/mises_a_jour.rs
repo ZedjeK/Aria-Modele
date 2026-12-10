@@ -194,7 +194,7 @@ pub fn analyser(json: &str, actuelle: impl Into<Actuelle>) -> Option<MiseAJour> 
 
 /// Le dossier de travail des mises à jour, dans le cache.
 pub fn dossier_travail(dossier: &crate::Dossier) -> PathBuf {
-    dossier.cache().join("mise-a-jour")
+    dossier.travail_mise_a_jour()
 }
 
 /// Vide le dossier de travail (zip ou extraction laissés par une mise à jour interrompue). Ne lève jamais.

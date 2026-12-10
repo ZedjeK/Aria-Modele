@@ -107,6 +107,10 @@ pub mod windows {
         ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, INHERIT_ONLY_ACE,
         OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
+    use ::windows::Win32::System::Com::CoTaskMemFree;
+    use ::windows::Win32::System::SystemServices::PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY;
+    use ::windows::Win32::System::Threading::{ProcessRedirectionTrustPolicy, SetProcessMitigationPolicy};
+    use ::windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     use ::windows::core::{HSTRING, PWSTR};
 
     use super::{Droits, Regle, juger};
@@ -115,6 +119,44 @@ pub mod windows {
     /// comme une autorisation sans limite : ce module ne sait pas le lire, et le doute refuse.
     const AUTORISE: u8 = 0;
     const REFUSE: [u8; 4] = [1, 6, 10, 12];
+
+    /// Le processus ne suit plus les jonctions créées sans les droits administrateur. Une appli élevée écrit dans son
+    /// dossier de données, dans le profil : un programme sans droits pourrait y poser une jonction pour détourner ces
+    /// écritures, ou un effacement, vers un dossier de Windows. Sans retour, pour toute la vie du processus.
+    ///
+    /// # Errors
+    /// Un Windows qui n'a pas cette protection.
+    #[allow(unsafe_code)]
+    pub fn refuser_les_redirections() -> io::Result<()> {
+        let mut regle = PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY::default();
+        // Le premier bit : « EnforceRedirectionTrust ».
+        regle.Anonymous.Flags = 1;
+        // SAFETY : la structure vit pendant l'appel, qui la lit sur la taille donnée.
+        unsafe {
+            SetProcessMitigationPolicy(
+                ProcessRedirectionTrustPolicy,
+                std::ptr::from_ref(&regle).cast(),
+                std::mem::size_of_val(&regle),
+            )
+        }
+        .map_err(io::Error::other)
+    }
+
+    /// `Program Files`, demandé à Windows : une variable d'environnement peut être changée sans droits.
+    ///
+    /// # Errors
+    /// Windows ne connaît pas ce dossier.
+    #[allow(unsafe_code)]
+    pub fn programmes() -> io::Result<std::path::PathBuf> {
+        // SAFETY : l'identifiant est une constante ; Windows alloue le chemin, libéré juste après sa copie.
+        let chemin = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }
+            .map_err(io::Error::other)?;
+        // SAFETY : Windows vient d'écrire une chaîne UTF-16 terminée par un zéro.
+        let texte = unsafe { chemin.to_string() }.map_err(io::Error::other);
+        // SAFETY : le bloc vient de SHGetKnownFolderPath et n'est libéré qu'ici.
+        unsafe { CoTaskMemFree(Some(chemin.0.cast())) };
+        texte.map(std::path::PathBuf::from)
+    }
 
     /// Pourquoi `chemin` (un dossier ou un fichier), ou l'un de ses parents, n'est pas réservé aux administrateurs ;
     /// rien s'il l'est. À demander pour le dossier de l'appli et pour chaque fichier lancé ou chargé : un fichier
@@ -269,9 +311,34 @@ pub mod windows {
             assert_eq!(pourquoi_non_reserve(Path::new(&windows)).unwrap(), None);
         }
 
+        /// Essai à lancer seul et sans droits administrateur (la protection vaut pour tout le processus, et une
+        /// jonction créée en administrateur reste suivie) :
+        /// `cargo test --all-features une_jonction_posee_sans_droits -- --ignored`.
+        #[test]
+        #[ignore = "pose une protection sur tout le processus ; à lancer seul, sans droits administrateur"]
+        fn une_jonction_posee_sans_droits_n_est_plus_suivie() {
+            let temp = tempfile::tempdir().unwrap();
+            let (cible, jonction) = (temp.path().join("cible"), temp.path().join("jonction"));
+            std::fs::create_dir(&cible).unwrap();
+            std::fs::write(cible.join("temoin"), b"1").unwrap();
+            let pose = std::process::Command::new("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(&jonction)
+                .arg(&cible)
+                .status()
+                .unwrap();
+            assert!(pose.success());
+            assert!(std::fs::read(jonction.join("temoin")).is_ok(), "avant : suivie");
+            refuser_les_redirections().unwrap();
+            let apres = std::fs::read(jonction.join("temoin"));
+            assert!(apres.is_err(), "après : refusée, lu {apres:?}");
+            assert!(std::fs::write(jonction.join("detourne"), b"2").is_err());
+            assert!(!cible.join("detourne").exists());
+        }
+
         #[test]
         fn program_files_est_reserve() {
-            let programmes = std::env::var_os("ProgramFiles").unwrap();
+            let programmes = programmes().unwrap();
             assert_eq!(pourquoi_non_reserve(Path::new(&programmes)).unwrap(), None);
         }
 
