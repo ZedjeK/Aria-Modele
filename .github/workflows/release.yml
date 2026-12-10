@@ -79,7 +79,8 @@ jobs:
             throw "Le tag $env:GITHUB_REF_NAME pointe sur un commit qui n'est pas dans $env:BRANCHE : aucune release."
           }
 
-      # <<STACK:outils>>
+      # Les outils de la stack, sans aucun cache : une release se construit à partir d'un état propre.
+      # <<STACK:outils-release>>
 
       - name: Le tag est celui de la version
         if: github.event_name == 'push'

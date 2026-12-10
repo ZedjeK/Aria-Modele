@@ -6,6 +6,28 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.7.1
+
+Un durcissement de la release : elle se construit à partir d'un état propre, sans restaurer aucun cache de
+dépendances. Rien ne casse et les tests de CI gardent le leur ; la release d'une appli peut prendre quelques minutes
+de plus.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #181 | CI : `release.yml` prend ses outils d'un bloc à part (`_socle/outils-release.txt`), sans cache ; `socle-release.yml` n'en restaure plus non plus ; `tools\tester.ps1` vérifie les deux, et que tests et release installent les mêmes outils |
+
+### À reporter dans les applis
+
+**Workflow `release.yml`** (fichier à marqueurs, que `verifier-socle.ps1` ne compare pas et que la PR « Monter le
+socle » ne touche pas) : à faire à la main dans chaque appli sur `rust-tauri`, par une PR :
+
+- dans l'étape `actions/setup-node`, sous `with:`, ajouter `package-manager-cache: false` ;
+- retirer l'étape `Swatinem/rust-cache` avec son bloc `with:`.
+
+`tests.yml` ne change pas.
+
 ## v2.7.0
 
 Les retours des refontes d'Aria MD, d'Aria Vault et d'Aria Pilote, et la vitrine GitHub des applis. Rien ne casse :

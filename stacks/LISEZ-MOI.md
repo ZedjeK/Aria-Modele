@@ -48,7 +48,8 @@ nom dans le socle ; un fichier absent supprime simplement la ligne.
 | `gitignore.txt` | `.gitignore` |
 | `gitattributes.txt` | `.gitattributes` |
 | `dependabot.txt` | `.github\dependabot.yml` (blocs indentés de deux espaces) |
-| `outils.txt` | `tests.yml` et `release.yml` (étapes d'installation des outils, indentées de six espaces) ; chaque action y garde le SHA épinglé dans `squelettes.yml`, que Dependabot tient à jour (`tools\tester.ps1` refuse un écart) |
+| `outils.txt` | `tests.yml` (étapes d'installation des outils, indentées de six espaces) ; chaque action y garde le SHA épinglé dans `squelettes.yml`, que Dependabot tient à jour (`tools\tester.ps1` refuse un écart) |
+| `outils-release.txt` | `release.yml` : les mêmes outils aux mêmes versions, sans aucun cache (pas d'action de cache, `package-manager-cache: false` pour `setup-node`) ; `tools\tester.ps1` le vérifie |
 | `codeql.txt` | `codeql.yml` (une entrée de matrice, indentée de dix espaces) |
 | `licences.txt` | `LICENCES-TIERS.txt` (un bloc par composant que l'exe de la stack embarque : polices, runtime, bibliothèques ; ce qui dépend du build reste « à renseigner », et `verifier-release.ps1` le fait compléter avant chaque version) |
 | `stack.json` | réglages lus par `init.ps1` : `{ "nom": "Rust, Tauri 2, Svelte 5 (TypeScript)", "runsOn": "windows-latest" }` |
