@@ -44,12 +44,14 @@ accordés arrivent d'eux-mêmes avec la montée ; le reste attend qu'une appli s
 | #171 | Module `fichiers` : `Appli::fichiers_recents()`, les derniers fichiers ouverts dans `recents.json`, réglage `fichiersRecents` (20 par défaut, 10, 20 ou 50 dans les Paramètres), dialogue `FichiersRecents` qui les rouvre. Seul un chemin accordé entre dans la liste. Demandé par l'auteur pour Aria MD |
 | #172 | Module en option `liens` : `Appli::liens(&[hôtes])` et `ouvrirLien`, une page HTTPS d'un hôte déclaré dans le navigateur de l'utilisateur, l'adresse vérifiée en entier. Proposé par Aria Pilote |
 | #173 | `telechargement::telecharger_avec_jeton` : le jeton d'une source à compte vers son seul hôte, jamais vers une redirection ailleurs ; sa valeur n'apparaît dans aucun message. Proposé par Aria Pilote |
+| #176 | Interface : page `pleineHauteur` (elle ne défile plus), `Panneau etire` et `ZoneDepot etire` qui prennent la hauteur qui reste ; l'intérieur d'un panneau étiré par une grille remplit sa hauteur, plus de bande du liseré (#147). Demandé par Aria MD |
+| #177 | Socle commun : `tools\nettoyer.ps1`, la place des compilations (dossiers `target` de Cargo, `.work\sortie`, `.work\release`, `dist`), pour un dépôt ou tous les `Aria-*` d'un dossier, après accord ; jamais à travers une jonction. Proposé par Aria Vault |
 
 ### À reporter dans les applis
 
 **Socle commun** : `tools/publier.ps1` est ajouté à `tools/socle.txt` ; `.\tools\verifier-socle.ps1` le signale absent
 dans chaque appli, à reprendre tel quel du modèle. `tools/proteger-depot.ps1` et `docs/RECETTE.md` changent aussi : le
-même script les signale en retard. Puis `tools/vitrine.ps1` (nouveau), `tools/verifier-release.ps1`, `CONTRIBUTING.md`,
+même script les signale en retard. Puis `tools/vitrine.ps1` et `tools/nettoyer.ps1` (nouveaux), `tools/verifier-release.ps1`, `CONTRIBUTING.md`,
 `.github/pull_request_template.md` et `docs/CONTRAT.md`, signalés de la même façon.
 
 **README et fiche** (fichiers à marqueurs, que `verifier-socle.ps1` ne compare pas) : reprendre du squelette l'en-tête
@@ -64,7 +66,8 @@ caractères. Dans la fiche, ajouter « Topics GitHub » et « Capture du README 
 `Appli::fichiers_recents()` pour une appli à documents (Aria MD peut retirer son `appli/src/recents.rs`) ; la fonction
 `liens` et `Appli::liens` pour une appli qui ouvre des pages web (son propre appel à `ShellExecuteW` disparaît, et ses
 hôtes vont dans « Connexions sortantes ») ; `telecharger_avec_jeton` pour un téléchargement à compte (Aria Pilote peut
-retirer le suivi des redirections à la main de `appli/src/huggingface.rs`).
+retirer le suivi des redirections à la main de `appli/src/huggingface.rs`). ; `pleineHauteur` et `etire` pour une page qui
+remplit la fenêtre (Aria MD peut retirer ses règles qui visent `.page`, `.zone` et `.dedans`).
 
 **Appli qui sert en arrière-plan et doit reprendre à l'ouverture de session** (un coffre, un service local) :
 `.demarrage_attendu()` dans son `main.rs`, à décider avec sa fiche.
