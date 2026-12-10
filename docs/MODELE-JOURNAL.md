@@ -16,7 +16,7 @@ de plus.
 
 | PR | Sujet |
 | --- | --- |
-| #181 | CI : `release.yml` prend ses outils d'un bloc à part (`_socle/outils-release.txt`), sans cache ; `socle-release.yml` n'en restaure plus non plus ; `tools\tester.ps1` vérifie les deux, et que tests et release installent les mêmes outils |
+| #182 | CI : `release.yml` prend ses outils d'un bloc à part (`_socle/outils-release.txt`), sans cache ; `socle-release.yml` n'en restaure plus non plus ; `tools\tester.ps1` vérifie les deux, et que tests et release installent les mêmes outils |
 
 ### À reporter dans les applis
 
