@@ -114,9 +114,9 @@
       <tbody>
         {#each operations as operation, i (i)}
           <tr>
-            <td class="code">{dateLisible(operation.date)}</td>
+            <td class="code quand">{dateLisible(operation.date)}</td>
             <td>{operation.type}</td>
-            <td>{operation.bilan}</td>
+            <td class="bilan">{operation.bilan}</td>
           </tr>
         {/each}
       </tbody>
@@ -176,9 +176,9 @@
           <tbody>
             {#each comparaison.differences as difference (difference.champ)}
               <tr>
-                <td class="code">{difference.champ}</td>
-                <td class="code">{difference.avant ?? '(absent)'}</td>
-                <td class="code">{difference.apres ?? '(absent)'}</td>
+                <td class="code champ">{difference.champ}</td>
+                <td class="code"><div class="valeur">{difference.avant ?? '(absent)'}</div></td>
+                <td class="code"><div class="valeur">{difference.apres ?? '(absent)'}</div></td>
               </tr>
             {/each}
           </tbody>
@@ -240,7 +240,25 @@
 
   td.code {
     color: var(--texte-2);
+  }
+
+  /* La date reste d'un bloc ; un chemin, un bilan ou une valeur passe à la ligne. */
+  td.quand {
     white-space: nowrap;
+  }
+
+  td.bilan {
+    overflow-wrap: anywhere;
+  }
+
+  td.champ {
+    min-width: 12ch;
+  }
+
+  /* Une valeur très longue (tout un JSON) défile dans sa cellule. */
+  .valeur {
+    max-height: 10em;
+    overflow-y: auto;
   }
 
   .actions {

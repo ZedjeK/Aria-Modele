@@ -41,8 +41,10 @@ body {
 }
 
 code,
+/* Un chemin long passe à la ligne au lieu d'élargir la page. */
 .code {
   font-family: var(--police-code);
+  overflow-wrap: anywhere;
 }
 
 input,

@@ -146,7 +146,7 @@ pub fn lister(dossier: &Dossier) -> Vec<Sauvegarde> {
         .filter(|nom| nom != INDEX)
         .map(|nom| Sauvegarde {
             taille: fs::metadata(racine.join(&nom)).map(|m| m.len()).unwrap_or(0),
-            origine: index.get(&nom).map(|o| o.display().to_string()),
+            origine: index.get(&nom).map(|o| donnees::chemin_lisible(o)),
             nom,
         })
         .collect();
@@ -227,13 +227,16 @@ pub fn restaurer(dossier: &Dossier, nom: &str) -> Result<PathBuf, String> {
     }
     let contenu = fs::read(&copie).map_err(|e| format!("la sauvegarde ne se lit pas : {e}"))?;
     if let Some(parent) = origine.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{} : {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("{} : {e}", donnees::chemin_lisible(parent)))?;
     }
     donnees::ecrire_entier(&origine, &contenu).map_err(|e| e.to_string())?;
     journal::consigner(
         dossier,
         "restauration",
-        &format!("{} remis depuis la sauvegarde {nom}", origine.display()),
+        &format!(
+            "{} remis depuis la sauvegarde {nom}",
+            donnees::chemin_lisible(&origine)
+        ),
     );
     Ok(origine)
 }
@@ -394,7 +397,10 @@ mod tests {
         let nom = copie.file_name().unwrap().to_string_lossy().into_owned();
         let liste = lister(&dossier);
         assert_eq!(liste.len(), 1);
-        assert!(liste[0].origine.as_deref().unwrap().ends_with("notes.txt"));
+        let origine = liste[0].origine.as_deref().unwrap();
+        assert!(origine.ends_with("notes.txt"));
+        // Le registre garde le chemin complet, que Windows préfixe de `\\?\` ; l'utilisateur lit le sien.
+        assert!(!origine.starts_with(r"\\?\"), "{origine}");
         restaurer(&dossier, &nom).unwrap();
         assert_eq!(fs::read_to_string(&fichier).unwrap(), "ancien");
         // L'état d'avant la restauration est gardé : deux copies, aucune perdue.

@@ -6,6 +6,9 @@ import App from './App.svelte';
 
 mockWindows('principale');
 
+// Un chemin long et sans tiret : il doit passer à la ligne partout où il se montre.
+const DOSSIER = 'C:\\Users\\essai\\Desktop\\UnDossierAuNomVraimentTresLongSansAucunTiret\\.Aria-Essai';
+
 const reglages = {
   format: 2,
   fond: { actif: true, vitesse: 'normale', minimum: 6, maximum: 14 },
@@ -23,7 +26,7 @@ const reponses: Record<string, unknown> = {
     version: '0.1.0',
     promesse: "Vérifie ce que fait le socle, de l'installation aux mises à jour.",
     enFond: true,
-    dossier: 'C:\\Users\\zeman\\.Aria-Essai',
+    dossier: DOSSIER,
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
     garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
   },
@@ -47,7 +50,24 @@ const reponses: Record<string, unknown> = {
     },
     { chemin: 'D:\\Clé USB\\ancien.md', nom: 'ancien.md', existe: false },
   ],
-  lister_sauvegardes: [{ nom: '2026-11-29 07-30-12 reglages.json', origine: 'reglages.json', taille: 812 }],
+  lister_sauvegardes: [
+    { nom: '2026-11-29_07-30-12_1.json', origine: `${DOSSIER}\\conversations\\1.json`, taille: 8_120 },
+    { nom: '2026-11-28_19-02-44_reglages.json', origine: `${DOSSIER}\\reglages.json`, taille: 812 },
+    { nom: '2026-11-20_10-00-00_ancien.json', origine: null, taille: 96 },
+  ],
+  comparer_sauvegarde: {
+    json: true,
+    differences: [
+      { champ: 'format', avant: null, apres: '1' },
+      {
+        champ: 'messages',
+        avant: null,
+        apres: JSON.stringify(
+          Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', contenu: `Message ${i + 1}` })),
+        ),
+      },
+    ],
+  },
   lire_demarrage_auto: false,
   lire_associations: [
     { extension: 'md', description: 'Document Markdown', associee: true, parDefaut: false },

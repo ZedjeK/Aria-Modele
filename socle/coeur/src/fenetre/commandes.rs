@@ -5,7 +5,7 @@
 
 use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
-use crate::{Reglages, ancienne_version, diagnostic, identite, installation, journal, reprise};
+use crate::{Reglages, ancienne_version, diagnostic, donnees, identite, installation, journal, reprise};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -120,8 +120,9 @@ pub fn lister_sauvegardes(etat: State<'_, Etat>) -> Vec<Sauvegarde> {
 #[tauri::command(async)]
 pub fn restaurer_sauvegarde(app: AppHandle, etat: State<'_, Etat>, nom: String) -> Result<String, String> {
     let fichier = sauvegardes::restaurer(&etat.dossier, &nom)?;
-    let _ = app.emit("restauree", fichier.display().to_string());
-    Ok(fichier.display().to_string())
+    let fichier = donnees::chemin_lisible(&fichier);
+    let _ = app.emit("restauree", &fichier);
+    Ok(fichier)
 }
 
 /// Ce que la restauration d'une sauvegarde changerait, champ par champ, pour un fichier JSON.

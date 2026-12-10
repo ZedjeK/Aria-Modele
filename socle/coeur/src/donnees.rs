@@ -152,6 +152,19 @@ impl Dossier {
     }
 }
 
+/// Un chemin tel que l'utilisateur le lit : sans le préfixe `\\?\` que Windows donne aux chemins complets
+/// (`\\?\UNC\serveur\partage` redevient `\\serveur\partage`).
+pub fn chemin_lisible(chemin: &Path) -> String {
+    let texte = chemin.display().to_string();
+    if let Some(reste) = texte.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{reste}");
+    }
+    match texte.strip_prefix(r"\\?\") {
+        Some(reste) => reste.to_owned(),
+        None => texte,
+    }
+}
+
 /// Écrit un fichier en entier sans jamais le laisser à moitié écrit : à côté d'abord, puis remplacement.
 ///
 /// # Errors
@@ -176,6 +189,18 @@ pub fn ecrire_entier(chemin: &Path, contenu: &[u8]) -> Result<(), Erreur> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_chemin_se_lit_sans_le_prefixe_de_windows() {
+        let lisible = |chemin: &str| chemin_lisible(Path::new(chemin));
+        assert_eq!(lisible(r"\\?\C:\Users\notes.md"), r"C:\Users\notes.md");
+        assert_eq!(
+            lisible(r"\\?\UNC\serveur\partage\a.txt"),
+            r"\\serveur\partage\a.txt"
+        );
+        assert_eq!(lisible(r"C:\Users\notes.md"), r"C:\Users\notes.md");
+        assert_eq!(lisible(r"\\serveur\partage"), r"\\serveur\partage");
+    }
 
     #[test]
     fn une_appli_elevee_ne_garde_rien_a_lancer_dans_le_profil() {
