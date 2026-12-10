@@ -63,6 +63,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: stacks/rust-tauri/.node-version
+          # Aucun cache dans une release : elle se construit à partir d'un état propre.
+          package-manager-cache: false
 
       - name: Tests du paquet de l'interface
         working-directory: socle/interface

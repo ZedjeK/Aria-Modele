@@ -15,8 +15,9 @@ Neuf scénarios, les six premiers et le dernier chacun dans sa propre copie du d
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
      Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; le version.ps1 de la stack rust-tauri
      lit une version d'essai ;
-  7. les actions recopiées dans les _socle\outils.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
-     version exacte de Node.js dans le .node-version de la stack ;
+  7. les actions recopiées dans les _socle\outils*.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
+     version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
+     outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée.
 
@@ -117,7 +118,8 @@ try {
     Verifier ((Texte $c '.github\workflows\tests.yml').Contains('Outils de la stack essai')) "les outils de la stack sont dans tests.yml"
     Verifier ((Texte $c '.github\workflows\tests.yml').Contains('runs-on: ubuntu-24.04')) "tests.yml tourne sur la machine demandée par la stack"
     Verifier ((Texte $c '.github\workflows\tests.yml').Contains('  tests: #')) "le job s'appelle toujours « tests »"
-    Verifier ((Texte $c '.github\workflows\release.yml').Contains('Outils de la stack essai')) "les outils de la stack sont dans release.yml"
+    Verifier ((Texte $c '.github\workflows\release.yml').Contains('Outils de release de la stack essai')) "les outils de release de la stack sont dans release.yml"
+    Verifier (-not (Texte $c '.github\workflows\release.yml').Contains('Outils de la stack essai')) "release.yml ne prend pas les outils des tests, qui gardent leur cache"
     Verifier ((Texte $c '.github\workflows\release.yml').Contains('release/Aria-Essai-$version.zip')) "release.yml nomme le zip de l'appli"
     # Signature Authenticode (SignPath) : avant le zip, l'empreinte et l'attestation, et coupée sans SIGNPATH_ACTIF.
     $release = Texte $c '.github\workflows\release.yml'
@@ -330,7 +332,7 @@ try {
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock modifié après la liste : refusé"
 
     Write-Host "7. Les actions des blocs de stack gardent le SHA des workflows"
-    # Dependabot ne lit que .github\workflows : un SHA recopié dans un _socle\outils.txt resterait en arrière.
+    # Dependabot ne lit que .github\workflows : un SHA recopié dans un bloc d'outils resterait en arrière.
     $motif = 'uses:\s*([^\s@]+)@([0-9a-f]{40})'
     $epingles = @{}
     Get-ChildItem -LiteralPath (Join-Path $racine '.github\workflows') -Filter '*.yml' | ForEach-Object {
@@ -342,7 +344,7 @@ try {
     }
     $doubles = @($epingles.Keys | Where-Object { $epingles[$_].Count -gt 1 })
     Verifier ($doubles.Count -eq 0) "chaque action a un seul SHA dans les workflows ($($doubles -join ', '))"
-    $fragments = @(Get-ChildItem -LiteralPath (Join-Path $racine 'stacks') -Recurse -File -Filter 'outils.txt' |
+    $fragments = @(Get-ChildItem -LiteralPath (Join-Path $racine 'stacks') -Recurse -File -Filter 'outils*.txt' |
         Where-Object { $_.Directory.Name -eq '_socle' })
     foreach ($f in $fragments) {
         $relatif = $f.FullName.Substring($racine.Length + 1)
@@ -367,6 +369,34 @@ try {
         if ([IO.File]::ReadAllText($f.FullName) -notmatch 'actions/setup-node@') { continue }
         $ok = (Test-Path -LiteralPath $versionNode) -and ([IO.File]::ReadAllText($versionNode).Trim() -match '\A\d+\.\d+\.\d+\z')
         Verifier $ok "$($f.Directory.Parent.Name) : .node-version donne une version exacte (X.Y.Z)"
+    }
+
+    # Une release part d'un état propre : ni action de cache, ni cache que setup-node activerait de lui-même.
+    $actionCache = 'uses:\s*(actions/cache|Swatinem/rust-cache)[@/]'
+    $deRelease = @($fragments | Where-Object Name -eq 'outils-release.txt' | ForEach-Object FullName) +
+        @('release.yml', 'socle-release.yml' | ForEach-Object { Join-Path $racine ".github\workflows\$_" })
+    foreach ($chemin in $deRelease) {
+        $texte = [IO.File]::ReadAllText($chemin)
+        $relatif = $chemin.Substring($racine.Length + 1)
+        Verifier ($texte -notmatch $actionCache -and $texte -notmatch '(?m)^\s*cache\s*:') "${relatif} : la release ne restaure aucun cache"
+        $poses = [regex]::Matches($texte, 'uses:\s*actions/setup-node@').Count
+        $coupes = [regex]::Matches($texte, '(?m)^\s*package-manager-cache\s*:\s*false\s*$').Count
+        Verifier ($coupes -ge $poses) "${relatif} : setup-node a package-manager-cache: false"
+    }
+    $release = Texte $racine '.github\workflows\release.yml'
+    Verifier ($release.Contains('# <<STACK:outils-release>>') -and -not $release.Contains('<<STACK:outils>>')) "release.yml prend les outils de release de la stack"
+    # Les deux blocs d'une stack installent les mêmes outils aux mêmes versions : seul le cache les sépare.
+    foreach ($f in @($fragments | Where-Object Name -eq 'outils.txt')) {
+        $stack = $f.Directory.Parent.Name
+        $blocRelease = Join-Path $f.Directory.FullName 'outils-release.txt'
+        $existe = Test-Path -LiteralPath $blocRelease
+        Verifier $existe "$stack : outils-release.txt donne ses outils à la release"
+        if (-not $existe) { continue }
+        $installe = @($f.FullName, $blocRelease | ForEach-Object {
+                @([IO.File]::ReadAllLines($_) | Where-Object { $_ -match '^\s*(-\s+)?(uses|run|tool|node-version-file)\s*:' -and $_ -notmatch $actionCache } |
+                    ForEach-Object { $_.Trim() }) -join "`n"
+            })
+        Verifier ($installe[0] -ceq $installe[1]) "$stack : outils.txt et outils-release.txt installent les mêmes outils"
     }
 
     Write-Host "8. Chaque script PowerShell du dépôt se lit sans erreur de syntaxe"

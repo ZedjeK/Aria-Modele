@@ -9,7 +9,7 @@
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Seule main enregistre le cache ; les PR et les tags le lisent sans pouvoir le remplacer.
+          # Seule main enregistre le cache ; les PR le lisent sans pouvoir le remplacer. La release n'en restaure aucun.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # cargo-deny (tools\tester.ps1, deny.toml) et cargo-about (tools\licences-rust.ps1), à des versions exactes,
