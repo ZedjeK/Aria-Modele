@@ -97,7 +97,7 @@ pub fn desinstaller(
         etapes: Vec::new(),
     };
 
-    let demarrage = systeme::oublier_demarrage()
+    let demarrage = oublier_demarrage(&etat.dossier)
         .map(|retire| if retire { "retiré" } else { "aucune entrée" }.to_owned())
         .map_err(|e| format!("pas retiré : {e}"));
     suivi.noter("Démarrage avec Windows", demarrage);
@@ -210,6 +210,19 @@ pub fn a_la_sortie(etat: &Etat) {
     if let Err(e) = resultat {
         journal::consigner(&etat.dossier, GENRE, &format!("Programme : {e}"));
     }
+}
+
+/// Retire le démarrage avec Windows : l'entrée du registre et, pour une appli élevée, sa tâche planifiée. Vrai s'il y
+/// avait quelque chose à retirer.
+fn oublier_demarrage(dossier: &Dossier) -> std::io::Result<bool> {
+    let entree = systeme::oublier_demarrage()?;
+    #[cfg(all(windows, feature = "droits"))]
+    if dossier.reserve().is_some() {
+        let tache = crate::demarrage::tache::windows::oublier(crate::demarrage::nom_valeur())?;
+        return Ok(tache | entree);
+    }
+    let _ = dossier;
+    Ok(entree)
 }
 
 /// Ce qu'il advient du programme. Celui d'une appli élevée part toujours à la fermeture, dossier entier : il porte
@@ -367,28 +380,13 @@ mod systeme {
     use std::time::Duration;
 
     use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
-    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+    use crate::demarrage::windows::systeme32;
 
     /// Retire le démarrage automatique : `Run` et `StartupApproved`. Vrai s'il y avait une entrée à retirer.
     pub fn oublier_demarrage() -> io::Result<bool> {
         crate::demarrage::windows::oublier_et_dire()
-    }
-
-    /// Le dossier des programmes de Windows (`System32`), demandé à Windows : une variable d'environnement peut être
-    /// changée sans droits.
-    #[allow(unsafe_code)]
-    fn systeme32() -> std::path::PathBuf {
-        let mut tampon = [0u16; 260];
-        // SAFETY : Windows écrit au plus la longueur du tampon donné.
-        let longueur = unsafe { GetSystemDirectoryW(Some(&mut tampon)) } as usize;
-        tampon
-            .get(..longueur)
-            .filter(|chemin| !chemin.is_empty())
-            .map_or_else(
-                || std::path::PathBuf::from(r"C:\Windows\System32"),
-                |chemin| std::path::PathBuf::from(String::from_utf16_lossy(chemin)),
-            )
     }
 
     /// La ligne que `cmd` exécutera pour effacer `chemin` ; rien si elle ne peut pas l'écrire sans risque.
