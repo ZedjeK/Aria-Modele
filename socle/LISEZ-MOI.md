@@ -181,6 +181,13 @@ administrateurs. `reserve::windows::pourquoi_non_reserve(dossier)` dit pourquoi 
 juge le chemin demandé (le dossier, puis chaque fichier lancé ou chargé) et tous ses parents : pouvoir renommer un parent suffit à remplacer l'exe. Il refuse un partage
 réseau, un lien, un lecteur virtuel et un dossier sans droits ; une erreur de lecture vaut refus. Il ne pose aucun droit.
 
+L'appli le déclare par `Appli::new(…).elevee_en_permanence()` (fonction `droits`). Le socle range alors le programme,
+les mises à jour, la version gardée et le dossier de WebView2 dans `%ProgramFiles%\Aria-<Nom>`, contrôle ce dossier à
+l'installation, à la mise à jour et au lancement, ignore les variables `WEBVIEW2_*` et ne suit plus les jonctions
+créées sans droits. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
+dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charge rien qui s'y trouve (un moteur va dans
+le dossier réservé). Le manifeste administrateur et le démarrage avec Windows ne sont pas encore apportés par le socle.
+
 ### Échanges entre applis
 
 ```toml

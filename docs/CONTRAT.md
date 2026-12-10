@@ -152,7 +152,8 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
     l'appli se ferme. Il n'y a ni lancement sans installation, ni option `--portable`.
   - **Installer** range l'exe, ce qu'il livre à côté de lui (`fichiers.txt`) et les licences dans
     `%USERPROFILE%\.Aria-<Nom>\programme`, garde la version précédente, puis relance depuis là. Une appli élevée en
-    permanence s'installe dans `%ProgramFiles%\Aria-<Nom>` (décision 0017), qui garde aussi la version précédente.
+    permanence s'installe dans `%ProgramFiles%\Aria-<Nom>` (décision 0017), qui reçoit aussi la version précédente,
+    le téléchargement des mises à jour et le dossier de WebView2.
   - **Raccourci** : une case « Créer un raccourci sur le Bureau », décochée d'office : Bureau de l'utilisateur
     seulement, jamais le Bureau public, cible stable d'une version à l'autre. Un raccourci déjà présent est proposé en
     mise à jour s'il pointe vers l'appli, et laissé tel quel sinon : il n'est jamais remplacé en silence.
@@ -163,6 +164,9 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
     renommer depuis son parent et prendre sa place (décision 0017). Le dossier des données est verrouillé de même, par
     prudence ; l'appli le traite comme non fiable. Une appli lancée avec les droits de l'utilisateur ne fait pas ce
     contrôle : elle n'a pas de droits élevés à protéger.
+  - **Ce qu'une appli élevée refuse en plus** : les réglages de WebView2 posés dans l'environnement
+    (`WEBVIEW2_*`), et les jonctions créées sans les droits administrateur, qui détourneraient ses écritures ou ses
+    effacements hors de son dossier de données (sur un Windows qui sait le refuser ; sinon le journal le dit).
   - **Marque Internet** : les fichiers installés n'héritent pas de la marque « téléchargé depuis Internet » :
     l'utilisateur a lancé l'exe et accepté l'installation.
   - **Fin de l'installation** : la fenêtre se ferme d'elle-même une fois la copie finie, et l'appli se relance depuis
@@ -180,7 +184,8 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   releases immuables et l'attestation jointe, et le README le dit dans « Limites à connaître ».
 - **Désinstallation** : un bouton « Désinstaller » dans les Paramètres retire tout ce que l'appli a écrit hors de
   son dossier de données (démarrage automatique, raccourci du Bureau s'il pointe vers elle, association de fichiers
-  qu'elle a posée), puis supprime `programme\` une fois l'appli fermée. Les données restent, et l'appli dit où elles
+  qu'elle a posée), puis supprime `programme\` une fois l'appli fermée ; une appli élevée en permanence retire son
+  dossier de `%ProgramFiles%` en entier, sans passer par une copie de l'exe dans le profil. Les données restent, et l'appli dit où elles
   sont. Une case « Supprimer aussi mes données », décochée d'office, dit ce qui part (réglages, journal, sauvegardes,
   secrets) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
   l'appli fermée, elle comprise. Le dossier commun `%USERPROFILE%\.Aria` n'est jamais touché. Une appli dont le

@@ -310,18 +310,19 @@ pub fn effacer_donnees_sauf_aide(racine: &Path, garder: &[&str]) -> Vec<String> 
 /// La ligne de commande qui efface le dossier de données une fois la copie de fin arrêtée : `cmd`, qui attend trois
 /// secondes puis supprime le dossier, et réessaie dix secondes plus tard s'il reste. `None` si le chemin contient un caractère que `cmd` interpréterait : rien
 /// n'est alors lancé, et le dossier reste.
-pub fn commande_effacement(racine: &Path) -> Option<String> {
+pub fn commande_effacement(racine: &Path, ping: &Path) -> Option<String> {
     let chemin = racine.to_str()?;
-    if chemin
-        .chars()
-        .any(|c| matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '%' | '!' | '\n' | '\r'))
-    {
+    // `ping` par son chemin entier : cmd chercherait sinon d'abord dans le dossier d'où il est lancé. Sans
+    // guillemets autour, qui changeraient la lecture de la ligne : un chemin avec une espace est refusé.
+    let ping = ping.to_str()?;
+    let special = |c| matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '%' | '!' | '\n' | '\r');
+    if chemin.chars().any(special) || ping.chars().any(|c| special(c) || c == ' ') {
         return None;
     }
-    // Deux essais : WebView2 peut tenir `cache\` quelques secondes après la fin de l'appli.
+    // Deux essais : WebView2 peut tenir son cache quelques secondes après la fin de l'appli.
     Some(format!(
-        "/d /c ping -n 4 127.0.0.1 >nul & rmdir /s /q \"{chemin}\" & if exist \"{chemin}\" \
-         (ping -n 11 127.0.0.1 >nul & rmdir /s /q \"{chemin}\")"
+        "/d /c {ping} -n 4 127.0.0.1 >nul & rmdir /s /q \"{chemin}\" & if exist \"{chemin}\" \
+         ({ping} -n 11 127.0.0.1 >nul & rmdir /s /q \"{chemin}\")"
     ))
 }
 
@@ -581,13 +582,14 @@ mod tests {
 
     #[test]
     fn la_commande_d_effacement_refuse_les_caracteres_de_cmd() {
-        let commande = commande_effacement(Path::new(r"C:\Users\Jean Dupont\.Aria-Atlas")).unwrap();
+        let ping = Path::new(r"C:\Windows\System32\ping.exe");
+        let commande = commande_effacement(Path::new(r"C:\Users\Jean Dupont\.Aria-Atlas"), ping).unwrap();
         assert!(
             commande.ends_with(r#"rmdir /s /q "C:\Users\Jean Dupont\.Aria-Atlas")"#),
             "{commande}"
         );
         assert!(
-            commande.starts_with("/d /c ping -n 4 127.0.0.1 >nul & rmdir"),
+            commande.starts_with(r"/d /c C:\Windows\System32\ping.exe -n 4 127.0.0.1 >nul & rmdir"),
             "{commande}"
         );
         for chemin in [
@@ -595,8 +597,11 @@ mod tests {
             r"C:\Users\a%b%\.Aria-X",
             r#"C:\Users\a"b\.Aria-X"#,
         ] {
-            assert!(commande_effacement(Path::new(chemin)).is_none(), "{chemin}");
+            assert!(commande_effacement(Path::new(chemin), ping).is_none(), "{chemin}");
         }
+        // Un `ping` au chemin que cmd couperait : refusé plutôt qu'exécuté de travers.
+        let avec_espace = Path::new(r"C:\Mes outils\ping.exe");
+        assert!(commande_effacement(Path::new(r"C:\x"), avec_espace).is_none());
     }
 
     #[test]

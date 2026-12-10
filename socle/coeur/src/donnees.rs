@@ -26,6 +26,9 @@ pub const FICHIER_RECENTS: &str = "recents.json";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dossier {
     racine: PathBuf,
+    /// Pour une appli élevée en permanence (décision 0017) : son dossier de `Program Files`, que seuls les
+    /// administrateurs modifient. Le programme, les versions gardées et le travail des mises à jour y vont.
+    reserve: Option<PathBuf>,
 }
 
 impl Dossier {
@@ -45,7 +48,21 @@ impl Dossier {
     pub fn a(racine: impl Into<PathBuf>) -> Self {
         Self {
             racine: racine.into(),
+            reserve: None,
         }
+    }
+
+    /// Le même dossier, pour une appli élevée en permanence : tout ce qui se lance ou se remet en place va dans
+    /// `programme`, hors du profil.
+    #[must_use]
+    pub fn avec_programme_reserve(mut self, programme: impl Into<PathBuf>) -> Self {
+        self.reserve = Some(programme.into());
+        self
+    }
+
+    /// Le dossier réservé d'une appli élevée en permanence ; rien pour une autre.
+    pub fn reserve(&self) -> Option<&Path> {
+        self.reserve.as_deref()
     }
 
     /// Crée le dossier et ses sous-dossiers s'ils manquent.
@@ -89,9 +106,13 @@ impl Dossier {
         self.racine.join(DOSSIER_CACHE)
     }
 
-    /// `cache\webview\` : le dossier de WebView2, qui sinon irait dans `%LOCALAPPDATA%`.
+    /// `cache\webview\` : le dossier de WebView2, qui sinon irait dans `%LOCALAPPDATA%`. Dans le dossier réservé
+    /// pour une appli élevée : un programme sans droits ne doit pas toucher à ce qu'affiche sa fenêtre.
     pub fn cache_webview(&self) -> PathBuf {
-        self.cache().join("webview")
+        match &self.reserve {
+            Some(reserve) => reserve.join("webview"),
+            None => self.cache().join("webview"),
+        }
     }
 
     /// `secrets\`.
@@ -99,9 +120,35 @@ impl Dossier {
         self.racine.join(DOSSIER_SECRETS)
     }
 
-    /// `programme\`.
+    /// `programme\`, ou le dossier réservé d'une appli élevée.
     pub fn programme(&self) -> PathBuf {
-        self.racine.join(DOSSIER_PROGRAMME)
+        self.reserve
+            .clone()
+            .unwrap_or_else(|| self.racine.join(DOSSIER_PROGRAMME))
+    }
+
+    /// Les versions gardées : `sauvegardes\versions\`, ou `versions\` à côté du programme d'une appli élevée.
+    pub fn versions(&self) -> PathBuf {
+        match &self.reserve {
+            Some(reserve) => reserve.join(crate::installation::DOSSIER_VERSIONS),
+            None => self.sauvegardes().join(crate::installation::DOSSIER_VERSIONS),
+        }
+    }
+
+    /// Le dossier de travail de l'installation.
+    pub fn travail_installation(&self) -> PathBuf {
+        self.reserve
+            .clone()
+            .unwrap_or_else(|| self.cache())
+            .join("installation")
+    }
+
+    /// Le dossier de travail d'une mise à jour : le zip y est téléchargé, vérifié et décompressé.
+    pub fn travail_mise_a_jour(&self) -> PathBuf {
+        self.reserve
+            .clone()
+            .unwrap_or_else(|| self.cache())
+            .join("mise-a-jour")
     }
 }
 
@@ -129,6 +176,30 @@ pub fn ecrire_entier(chemin: &Path, contenu: &[u8]) -> Result<(), Erreur> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn une_appli_elevee_ne_garde_rien_a_lancer_dans_le_profil() {
+        let profil = Dossier::a("profil");
+        let reserve = Path::new("programmes");
+        let eleve = profil.clone().avec_programme_reserve(reserve);
+        assert_eq!(profil.reserve(), None);
+        assert_eq!(eleve.reserve(), Some(reserve));
+        for chemin in [
+            eleve.programme(),
+            eleve.versions(),
+            eleve.travail_installation(),
+            eleve.travail_mise_a_jour(),
+            eleve.cache_webview(),
+        ] {
+            assert!(chemin.starts_with(reserve), "{}", chemin.display());
+        }
+        // Les données restent dans le profil.
+        assert_eq!(eleve.reglages(), profil.reglages());
+        assert_eq!(eleve.sauvegardes(), profil.sauvegardes());
+        for chemin in [profil.programme(), profil.versions(), profil.cache_webview()] {
+            assert!(chemin.starts_with("profil"), "{}", chemin.display());
+        }
+    }
 
     #[test]
     fn preparer_cree_les_sous_dossiers() {

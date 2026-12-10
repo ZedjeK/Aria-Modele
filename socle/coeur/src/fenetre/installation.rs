@@ -78,15 +78,36 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
 pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Result<(), String> {
     // Contrat : un exe élevé ne se lance pas depuis un dossier qu'un programme sans droits peut modifier. Une
     // appli lancée normalement n'a pas besoin des droits administrateur pour se ranger dans le dossier de données.
-    if systeme::est_eleve() {
+    // Une appli élevée en permanence (décision 0017) fait l'inverse : elle s'installe avec les droits, dans
+    // `Program Files`.
+    let reservee = etat.dossier.reserve().is_some();
+    if !reservee && systeme::est_eleve() {
         return Err(
             "L'appli tourne avec les droits administrateur : l'installation se fait sans eux. Ferme-la et \
                     relance l'exe d'un simple double-clic."
                 .to_owned(),
         );
     }
+    if reservee {
+        if !systeme::est_eleve() {
+            return Err(
+                "Cette appli s'installe avec les droits administrateur : relance l'exe et accepte la \
+                        demande de Windows."
+                    .to_owned(),
+            );
+        }
+        let programme = etat.dossier.programme();
+        std::fs::create_dir_all(&programme)
+            .map_err(|e| format!("Le dossier du programme n'a pas pu être créé : {e}"))?;
+        if let Some(raison) = super::non_reservee(&etat.dossier) {
+            return Err(raison);
+        }
+    }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
     let installe = installation::installer(&exe, &Chemins::du_dossier(&etat.dossier)).map_err(|e| e.0)?;
+    if let Some(raison) = super::non_reservee(&etat.dossier) {
+        return Err(raison);
+    }
     let mut bilan = format!(
         "version {} installée dans {}",
         identite::version(),

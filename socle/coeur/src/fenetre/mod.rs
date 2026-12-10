@@ -110,6 +110,8 @@ pub struct Appli {
     liens: &'static [&'static str],
     #[cfg(feature = "droits")]
     operations_elevees: &'static [(&'static str, droits::Operation)],
+    #[cfg(feature = "droits")]
+    elevee: bool,
     #[cfg(feature = "echanges")]
     echanges: (u16, &'static [crate::echanges::Echange]),
 }
@@ -145,6 +147,8 @@ impl Appli {
             liens: &[],
             #[cfg(feature = "droits")]
             operations_elevees: &[],
+            #[cfg(feature = "droits")]
+            elevee: false,
             #[cfg(feature = "echanges")]
             echanges: (0, &[]),
         }
@@ -283,6 +287,17 @@ impl Appli {
     /// qu'ils contiennent, pour le dialogue (`("models", "les modèles de la version 0.27, 26 Go")`) : une ancienne
     /// version reprise sur place, des fichiers lourds partagés. Des noms seuls, à la racine ; ni `cache` ni
     /// `programme`. Sans cet appel, tout le dossier s'efface.
+    /// L'appli tourne en administrateur en permanence (son manifeste le demande, décision 0017). Son programme, ses
+    /// mises à jour, la version gardée et le dossier de WebView2 vont alors dans `Program Files\Aria-<Nom>`, que seuls
+    /// les administrateurs modifient ; ses données restent dans le profil, à lire comme venant de dehors. Elle ne se
+    /// lance pas si ce dossier est modifiable sans droits.
+    #[cfg(feature = "droits")]
+    #[must_use]
+    pub fn elevee_en_permanence(mut self) -> Self {
+        self.elevee = true;
+        self
+    }
+
     #[must_use]
     pub fn garder_a_l_effacement(mut self, gardes: &'static [(&'static str, &'static str)]) -> Self {
         self.garder_a_l_effacement = gardes;
@@ -314,6 +329,81 @@ pub fn lancer(identite: Identite, appli: Appli) {
     }
 }
 
+/// Une appli élevée ne prend pas ses réglages de WebView2 dans l'environnement : un programme sans droits peut y
+/// poser un autre moteur d'affichage ou des options, qui tourneraient alors avec les droits administrateur.
+#[cfg(feature = "droits")]
+#[allow(unsafe_code)]
+fn oublier_reglages_webview2() {
+    for (nom, _) in std::env::vars_os() {
+        if nom_de_webview2(&nom.to_string_lossy()) {
+            // SAFETY : sous Windows, l'environnement se lit et s'écrit sans risque entre fils ; l'appel a lieu avant
+            // la fenêtre.
+            unsafe { std::env::remove_var(&nom) };
+        }
+    }
+}
+
+#[cfg(all(windows, feature = "droits"))]
+fn refuser_les_redirections() -> std::io::Result<()> {
+    crate::reserve::windows::refuser_les_redirections()
+}
+
+#[cfg(all(not(windows), feature = "droits"))]
+fn refuser_les_redirections() -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(feature = "droits")]
+fn nom_de_webview2(nom: &str) -> bool {
+    nom.to_ascii_uppercase().starts_with("WEBVIEW2_")
+}
+
+/// Le dossier d'une appli élevée : son programme dans `Program Files\Aria-<Nom>`.
+#[cfg(all(windows, feature = "droits"))]
+fn reserver(dossier: Dossier) -> Result<Dossier, String> {
+    let programmes = crate::reserve::windows::programmes()
+        .map_err(|e| format!("le dossier des programmes de Windows est introuvable : {e}"))?;
+    // Le nom de l'exe, sans extension : « Aria-Nom ».
+    Ok(dossier.avec_programme_reserve(programmes.join(identite::nom_exe())))
+}
+
+#[cfg(all(not(windows), feature = "droits"))]
+fn reserver(dossier: Dossier) -> Result<Dossier, String> {
+    Ok(dossier)
+}
+
+/// Contrôle du lancement d'une appli élevée (décision 0017) : le dossier et chaque fichier livré ne sont modifiables
+/// que par les administrateurs. Rien à dire pour une autre appli.
+#[cfg(all(windows, feature = "droits"))]
+pub(crate) fn non_reservee(dossier: &Dossier) -> Option<String> {
+    let programme = dossier.reserve()?;
+    let livres = crate::installation::lire_liste(programme)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| vec![crate::installation::nom_exe()]);
+    // Avant la première installation, aucun de ces fichiers n'existe : le dossier seul se juge. Toute autre erreur
+    // de lecture reste un refus.
+    let presents = livres.iter().map(|nom| programme.join(nom)).filter(
+        |c| !matches!(std::fs::symlink_metadata(c), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+    );
+    std::iter::once(programme.to_path_buf())
+        .chain(presents)
+        .find_map(
+            |chemin| match crate::reserve::windows::pourquoi_non_reserve(&chemin) {
+                Ok(raison) => raison,
+                Err(e) => Some(format!("« {} » : droits illisibles ({e})", chemin.display())),
+            },
+        )
+        .map(|raison| {
+            format!("l'appli ne se lance pas : un programme sans droits pourrait la remplacer. {raison}")
+        })
+}
+
+#[cfg(not(all(windows, feature = "droits")))]
+pub(crate) fn non_reservee(_dossier: &Dossier) -> Option<String> {
+    None
+}
+
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
@@ -322,6 +412,17 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         crate::reglages::definir_fond_par_defaut(minimum, maximum)?;
     }
     let dossier = Dossier::du_profil().map_err(|e| e.to_string())?;
+    #[cfg(feature = "droits")]
+    let mut sans_protection = None;
+    #[cfg(feature = "droits")]
+    let dossier = if appli.elevee {
+        oublier_reglages_webview2();
+        // Avant toute écriture dans le dossier de données.
+        sans_protection = refuser_les_redirections().err();
+        reserver(dossier)?
+    } else {
+        dossier
+    };
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     // Copie de l'exe qui finit une désinstallation : ni fenêtre ni Tauri ; elle vide programme\ et s'arrête.
     if let Some(processus) = crate::desinstallation::processus_a_attendre(&arguments) {
@@ -356,6 +457,14 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             identite::VERSION_SOCLE
         ),
     );
+    #[cfg(feature = "droits")]
+    if let Some(e) = sans_protection {
+        journal::consigner(
+            &dossier,
+            "lancement",
+            &format!("ce Windows ne sait pas refuser les jonctions posées sans droits : {e}"),
+        );
+    }
     // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
     crate::installation::nettoyer(&dossier.programme());
     // La copie qui a fini une désinstallation précédente : elle ne pouvait pas se supprimer elle-même.
@@ -383,8 +492,15 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         Lancement::AInstaller => !silencieux && !quitter,
         Lancement::Installee if quitter => false,
         Lancement::Installee => {
+            if let Some(raison) = non_reservee(&dossier) {
+                journal::consigner(&dossier, "lancement", &raison);
+                return Err(raison);
+            }
             // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
-            demarrage_auto::suivre(&dossier, &exe);
+            // Une appli élevée ne démarre pas par `Run` : Windows ne lance pas ainsi un exe qui demande les droits.
+            if dossier.reserve().is_none() {
+                demarrage_auto::suivre(&dossier, &exe);
+            }
             false
         }
         Lancement::Developpement => false,
@@ -414,6 +530,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             liens: hotes_liens,
         #[cfg(feature = "droits")]
             operations_elevees: _,
+        #[cfg(feature = "droits")]
+            elevee: _,
         #[cfg(feature = "echanges")]
             echanges: (port_echanges, echanges_proposes),
     } = appli;
@@ -789,6 +907,45 @@ mod tests {
             .filter(|c| !c.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    #[cfg(feature = "droits")]
+    #[test]
+    fn une_appli_elevee_ne_prend_pas_webview2_dans_l_environnement() {
+        for nom in [
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER",
+            "WebView2_Additional_Browser_Arguments",
+        ] {
+            assert!(nom_de_webview2(nom), "{nom}");
+        }
+        for nom in ["PATH", "WEBVIEW2", "ARIA_WEBVIEW2_X"] {
+            assert!(!nom_de_webview2(nom), "{nom}");
+        }
+    }
+
+    #[cfg(all(windows, feature = "droits"))]
+    #[test]
+    fn une_appli_elevee_refuse_un_dossier_modifiable_sans_droits() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join("donnees"));
+        assert_eq!(
+            non_reservee(&dossier),
+            None,
+            "une appli ordinaire n'est pas concernée"
+        );
+        let programme = temp.path().join("programme");
+        std::fs::create_dir_all(&programme).unwrap();
+        let raison = non_reservee(&dossier.avec_programme_reserve(programme)).unwrap();
+        assert!(raison.starts_with("l'appli ne se lance pas"), "{raison}");
+    }
+
+    #[cfg(all(windows, feature = "droits"))]
+    #[test]
+    fn une_appli_elevee_accepte_un_dossier_reserve_encore_vide() {
+        // Avant la première installation, ni liste ni exe : `Program Files` lui-même, réservé et sans eux.
+        let programmes = crate::reserve::windows::programmes().unwrap();
+        let dossier = Dossier::a("donnees").avec_programme_reserve(programmes);
+        assert_eq!(non_reservee(&dossier), None);
     }
 
     #[test]

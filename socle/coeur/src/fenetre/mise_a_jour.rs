@@ -176,8 +176,16 @@ fn installer(
     let dossier_exe = exe
         .parent()
         .ok_or_else(|| "le dossier de l'exe est introuvable".to_owned())?;
+    // Appli élevée : l'exe remplacé est celui du dossier réservé, jamais une copie laissée ailleurs.
+    if dossier.reserve().is_some() && !crate::installation::meme_dossier(dossier_exe, &dossier.programme()) {
+        return Err("installe d'abord l'appli : elle ne se met à jour que dans son dossier".to_owned());
+    }
     let travail = mises_a_jour::dossier_travail(dossier);
     std::fs::create_dir_all(&travail).map_err(|e| format!("dossier de travail : {e}"))?;
+    // Le zip y est vérifié puis décompressé : ce qui est contrôlé doit rester ce qui sera installé.
+    if let Some(raison) = super::non_reservee(dossier) {
+        return Err(raison);
+    }
     let zip = travail.join(&maj.paquet.nom);
     let mut reponse = client(Duration::from_secs(600))
         .get(&maj.paquet.adresse)
@@ -195,7 +203,7 @@ fn installer(
         let _ = std::fs::remove_file(&zip);
         return Err(raison);
     }
-    let versions = dossier.sauvegardes().join(crate::installation::DOSSIER_VERSIONS);
+    let versions = dossier.versions();
     let installe = mises_a_jour::installer_zip(&zip, dossier_exe, &versions, &travail).map_err(|e| e.0)?;
     journal::consigner(
         dossier,
@@ -271,6 +279,33 @@ mod tests {
         assert_eq!(
             occupation.verifier(&()),
             Err(format!("mise à jour impossible pour l'instant : {OCCUPEE}"))
+        );
+    }
+
+    #[test]
+    fn une_appli_elevee_ne_met_a_jour_que_son_dossier_reserve() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier =
+            Dossier::a(temp.path().join("donnees")).avec_programme_reserve(temp.path().join("reserve"));
+        let exe = temp.path().join("ailleurs").join("Aria-Essai.exe");
+        let maj = MiseAJour {
+            version: (9, 9, 9),
+            page: String::new(),
+            paquet: mises_a_jour::Paquet {
+                nom: "Aria-Essai-9.9.9.zip".to_owned(),
+                adresse: format!(
+                    "{}v9.9.9/Aria-Essai-9.9.9.zip",
+                    mises_a_jour::prefixe_telechargement()
+                ),
+                taille: 1,
+                sha256: String::new(),
+            },
+        };
+        let echec = installer(&maj, &dossier, &exe, &|| Ok(())).unwrap_err();
+        assert!(echec.starts_with("installe d'abord l'appli"), "{echec}");
+        assert!(
+            !dossier.travail_mise_a_jour().exists(),
+            "rien n'est préparé ni téléchargé"
         );
     }
 

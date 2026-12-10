@@ -71,10 +71,16 @@ fn exclus(dossier: &Dossier, ancien: &Path) -> Vec<String> {
     if !installation::meme_dossier(ancien, dossier.racine()) {
         return Vec::new();
     }
-    [dossier.sauvegardes(), dossier.cache(), dossier.programme()]
-        .iter()
-        .map(|d| installation::chemin_comparable(d))
-        .collect()
+    // `programme\` du profil compte aussi pour une appli élevée, dont le programme est ailleurs.
+    [
+        dossier.sauvegardes(),
+        dossier.cache(),
+        dossier.programme(),
+        dossier.racine().join(crate::donnees::DOSSIER_PROGRAMME),
+    ]
+    .iter()
+    .map(|d| installation::chemin_comparable(d))
+    .collect()
 }
 
 /// Reprend une seule fois les données de l'ancien dossier `ancien` : le copie, appelle `reprendre` sur la copie,
