@@ -259,6 +259,8 @@ export interface ApercuAncienneVersion {
   enCours: string[];
   /** Le rangement a déjà été proposé à l'ouverture de la fenêtre (une fois seulement). */
   proposee: boolean;
+  /** Ce que l'appli veut dire avant le rangement (« l'ancienne version ne se lancera plus »), ou null. */
+  avertissement?: string | null;
 }
 
 /** Ce que le rangement a fait. */

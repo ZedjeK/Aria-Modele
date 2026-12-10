@@ -184,9 +184,10 @@ pub fn bilan_reprise(etat: State<'_, Etat>) -> Option<reprise::Bilan> {
 /// de l'interface : les tailles et la liste des processus se lisent sur le disque et dans Windows.
 #[tauri::command(async)]
 pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version::Apercu> {
-    etat.ancienne
-        .as_ref()
-        .map(|restes| ancienne_version::apercu(&etat.dossier, restes))
+    etat.ancienne.as_ref().map(|restes| ancienne_version::Apercu {
+        avertissement: etat.avertissement_ancienne.clone(),
+        ..ancienne_version::apercu(&etat.dossier, restes)
+    })
 }
 
 /// Note que la fenêtre a proposé d'elle-même de ranger l'ancienne version : elle ne le refera plus, le rangement

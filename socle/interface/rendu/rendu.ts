@@ -110,6 +110,7 @@ const reponses: Record<string, unknown> = {
     enCours: [],
     // Déjà proposée : le banc montre les pages, sans le dialogue posé dessus à l'ouverture.
     proposee: true,
+    avertissement: "L'ancienne version ne se lancera plus une fois rangée.",
   },
 };
 

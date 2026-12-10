@@ -31,6 +31,7 @@
     pageLarge,
     pagePleine,
     pagePleineHauteur,
+    pageSerree,
     pageSeule,
     type Famille,
     type Outils,
@@ -120,6 +121,7 @@
   const large = $derived(pageLarge(toutes, page));
   const pleine = $derived(pagePleine(toutes, page));
   const pleineHauteur = $derived(pagePleineHauteur(toutes, page));
+  const serree = $derived(pageSerree(toutes, page));
   const toutesPastilles: Pastille[] = $derived([
     ...pastilles,
     // Une tâche longue en cours : pastille cyan tant qu'elle tourne.
@@ -288,7 +290,7 @@
       </Bandeau>
     {/if}
 
-    <div class="page" class:large class:pleine class:pleine-hauteur={pleineHauteur}>
+    <div class="page" class:large class:pleine class:pleine-hauteur={pleineHauteur} class:serree>
       {#if cachee && retour && (page === 'journal' || page === 'parametres')}
         <div class="retour">
           <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
@@ -416,6 +418,12 @@
      que si la fenêtre est trop basse pour leur hauteur plancher. */
   .page.pleine-hauteur {
     min-height: 0;
+  }
+
+  /* Une page déclarée serrée : des marges et des écarts réduits, la place va au contenu. */
+  .page.serree {
+    gap: 10px;
+    padding: 10px 16px 12px;
   }
 
   .page :global(h1) {

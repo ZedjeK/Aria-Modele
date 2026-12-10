@@ -25,7 +25,7 @@
       pages: [
         { id: 'accueil', titre: 'Accueil' },
         { id: 'atelier', titre: 'Atelier', large: true },
-        { id: 'editeur', titre: 'Éditeur', large: true, pleineHauteur: true },
+        { id: 'editeur', titre: 'Éditeur', large: true, pleineHauteur: true, serree: true },
       ],
     },
   ];
@@ -124,7 +124,7 @@
       <ZoneDepot texte="Dépose ton document ici" deposer={() => outils.signaler('Document déposé.')} etire>
         <h1>Éditeur</h1>
         <p class="sous-titre">Une page pleine hauteur, dans une zone où l'on dépose un fichier.</p>
-        <Panneau titre="Texte" etire>
+        <Panneau titre="Texte" etire titreCache>
           <textarea class="texte" aria-label="Texte du document">{texteEditeur}</textarea>
         </Panneau>
       </ZoneDepot>

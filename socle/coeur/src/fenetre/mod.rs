@@ -67,6 +67,8 @@ pub struct Etat {
     pub effacer_donnees: AtomicBool,
     /// Ce que l'ancienne version a laissé, déclaré par l'appli (`Appli::ancienne_version`).
     pub ancienne: Option<crate::ancienne_version::Restes>,
+    /// Ce que l'appli veut dire avant de la ranger (`Appli::avertir_ancienne_version`).
+    pub avertissement_ancienne: Option<String>,
     /// Les dossiers que l'effacement des données garde (`Appli::garder_a_l_effacement`).
     pub garder_a_l_effacement: &'static [(&'static str, &'static str)],
     /// L'interface de la fenêtre principale s'est montée (commande `interface_montee`) : sans elle, la fenêtre est
@@ -94,6 +96,7 @@ pub struct Appli {
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
+    avertissement_ancienne: Option<String>,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     empechement: Option<mise_a_jour::Empechement>,
@@ -131,6 +134,7 @@ impl Appli {
             menu_icone: &[],
             sur_menu: None,
             ancienne: None,
+            avertissement_ancienne: None,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             empechement: None,
@@ -261,6 +265,14 @@ impl Appli {
     #[must_use]
     pub fn ancienne_version(mut self, restes: crate::ancienne_version::Restes) -> Self {
         self.ancienne = Some(restes);
+        self
+    }
+
+    /// Une phrase de l'appli, montrée avant de ranger l'ancienne version : ce que le socle ne peut pas savoir
+    /// (« L'ancienne version ne se lancera plus. »). Sans effet sans [`Appli::ancienne_version`].
+    #[must_use]
+    pub fn avertir_ancienne_version(mut self, phrase: impl Into<String>) -> Self {
+        self.avertissement_ancienne = Some(phrase.into());
         self
     }
 
@@ -514,6 +526,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         menu_icone,
         sur_menu,
         ancienne,
+        avertissement_ancienne,
         fond_par_defaut: _,
         garder_a_l_effacement,
         empechement,
@@ -576,6 +589,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             desinstallee: AtomicBool::new(false),
             effacer_donnees: AtomicBool::new(false),
             ancienne,
+            avertissement_ancienne,
             garder_a_l_effacement,
             interface_montee: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),

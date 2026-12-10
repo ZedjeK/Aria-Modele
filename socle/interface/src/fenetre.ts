@@ -22,6 +22,11 @@ export interface Famille {
      * ou une `ZoneDepot etire` y prend toute la place qui reste. Se combine avec `large` ou `pleine`.
      */
     pleineHauteur?: boolean;
+    /**
+     * Une page aux marges et aux écarts réduits, pour rendre la place au contenu (un éditeur). Se combine avec
+     * toutes les autres.
+     */
+    serree?: boolean;
   }[];
 }
 
@@ -33,6 +38,11 @@ export function pagePleine(familles: Famille[], id: string): boolean {
 /** La page demandée remplit-elle la hauteur de la fenêtre ? Une page inconnue ne le fait pas. */
 export function pagePleineHauteur(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id && page.pleineHauteur === true));
+}
+
+/** La page demandée est-elle déclarée serrée ? Une page inconnue ne l'est pas. */
+export function pageSerree(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id && page.serree === true));
 }
 
 /** La page demandée est-elle déclarée large ? Une page inconnue ne l'est pas. */
