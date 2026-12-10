@@ -377,7 +377,7 @@ Le snippet `contenu(page, outils)` de `Fenetre` donne à chaque page de l'appli 
 `reglages`, `signaler(texte, erreur?)` pour la ligne d'état, et `ouvrir(page)`, qui ouvre une autre page du menu
 comme un clic dans le menu latéral (une carte de l'accueil qui mène à sa page, un lien vers « parametres »). `ouvrir`
 rend `false` sans rien changer si la page n'est pas dans le menu. Le message de la ligne d'état reste à la page où il
-a été donné : changer de page l'efface.
+a été donné : changer de page l'efface. Sur une page qui défile, il reste en vue en bas de la zone.
 
 ```svelte
 <Bouton onclick={() => outils.ouvrir('https')}>Régler le HTTPS</Bouton>

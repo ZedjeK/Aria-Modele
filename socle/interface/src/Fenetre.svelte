@@ -313,7 +313,7 @@
         {@render contenu(page, outils)}
       {/if}
 
-      <p class="etat" class:erreur role="status">{etat}</p>
+      <p class="etat" class:erreur class:message={etat !== ''} role="status">{etat}</p>
     </div>
   </main>
 </div>
@@ -450,5 +450,23 @@
 
   .etat.erreur {
     color: var(--rouge);
+  }
+
+  /* Un message se lit là où l'on agit : page qui défile, il reste en bas de la zone, par-dessus le contenu. Son cadre
+     est une ombre, pour que la page ne bouge pas quand il paraît. */
+  .etat.message {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--fond);
+    box-shadow:
+      0 0 0 8px var(--fond),
+      0 0 0 9px var(--ligne);
+  }
+
+  .etat.message.erreur {
+    box-shadow:
+      0 0 0 8px var(--fond),
+      0 0 0 9px var(--rouge);
   }
 </style>
