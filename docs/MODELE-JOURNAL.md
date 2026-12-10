@@ -35,6 +35,7 @@ corrections sans rien faire. Les contournements qu'elle avait posés peuvent par
 | #194 | Interface : `Panneau etire` (220 px) et `ZoneDepot etire` (280 px) gardent une hauteur plancher, la page défile en dessous ; le contenu de l'appli dans le menu latéral garde 140 px, et le menu se resserre dans une fenêtre basse ; le contenu d'une `ZoneDepot` s'espace comme celui de la page. Constat d'Aria MD, d'Aria Atrium et d'Aria Etabli |
 | #200 | Interface : le nom d'un sous-onglet tient sur une ligne, les onglets en trop passent à la rangée suivante, plus de barres épaisses autour du fond (#199). Constat d'Aria Atrium |
 | #201 | Interface : `serree` sur une page réduit ses marges ; `titreCache` sur un `Panneau` ne laisse son titre qu'aux lecteurs d'écran. Cœur : `Appli::avertir_ancienne_version`, une phrase de l'appli dans le dialogue « Ranger l'ancienne version ». Demandé par Aria MD et Aria Atrium |
+| #204 | Interface : sur une page qui défile, le message de la ligne d'état reste en vue en bas de la zone, une erreur dans un cadre rouge (#203). Demandé par Aria Cockpit |
 
 ### À reporter dans les applis
 
@@ -55,6 +56,7 @@ socle » ne touche pas) : à faire à la main dans chaque appli sur `rust-tauri`
 - **Aria Etabli** : le bloc `.pile` de `Inspecter.svelte` ;
 - **Aria MD** : les règles qui visent `main .page` et le titre du Panneau de l'éditeur, remplacées par `serree` et
   `titreCache` ;
+- **Aria Cockpit** : ce que l'appli a posé pour montrer le message sur une page longue ;
 - **Aria Vault** : la limite à deux pastilles (PR ZedjeK/Aria-Vault#65), si elle veut en montrer plus.
 
 **Code de l'appli** :
