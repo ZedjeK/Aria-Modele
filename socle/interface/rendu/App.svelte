@@ -14,6 +14,7 @@
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
   import SousOnglets from '../src/composants/SousOnglets.svelte';
+  import ZoneDepot from '../src/composants/ZoneDepot.svelte';
   import type { Famille, Outils, ReglagesAppli } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
@@ -120,10 +121,13 @@
         </div>
       </Panneau>
     {:else if page === 'editeur'}
-      <h1>Éditeur</h1>
-      <Panneau titre="Texte" etire>
-        <textarea class="texte" aria-label="Texte du document">{texteEditeur}</textarea>
-      </Panneau>
+      <ZoneDepot texte="Dépose ton document ici" deposer={() => outils.signaler('Document déposé.')} etire>
+        <h1>Éditeur</h1>
+        <p class="sous-titre">Une page pleine hauteur, dans une zone où l'on dépose un fichier.</p>
+        <Panneau titre="Texte" etire>
+          <textarea class="texte" aria-label="Texte du document">{texteEditeur}</textarea>
+        </Panneau>
+      </ZoneDepot>
     {:else if page === 'atelier'}
       <h1>Atelier</h1>
       <SousOnglets {onglets} bind:actif={onglet} />

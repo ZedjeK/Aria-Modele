@@ -105,14 +105,11 @@
     border-right: 1px solid var(--ligne);
   }
 
-  /* Avec un contenu d'appli, le menu ne défile plus d'un bloc : seul ce contenu défile, le reste reste en place. */
-  .menu.avec-contenu {
-    overflow-y: hidden;
-  }
-
+  /* Avec un contenu d'appli, seul ce contenu défile, le reste reste en place ; il garde une hauteur utile, et c'est
+     alors tout le menu qui défile si la fenêtre est trop basse. */
   .contenu {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 140px;
+    min-height: 140px;
     margin-top: 12px;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -257,5 +254,25 @@
     font-weight: 400;
     letter-spacing: normal;
     text-transform: none;
+  }
+
+  /* Fenêtre basse : le menu se resserre pour laisser sa place au contenu de l'appli. */
+  @media (max-height: 720px) {
+    .avec-contenu .marque {
+      padding: 10px 18px 4px;
+    }
+
+    .avec-contenu .famille {
+      padding: 10px 20px 4px;
+    }
+
+    .avec-contenu .entree {
+      height: 34px;
+    }
+
+    .avec-contenu .zone-quitter {
+      margin-top: 0;
+      padding-top: 4px;
+    }
   }
 </style>

@@ -1,6 +1,6 @@
 // Banc de rendu du socle : compile l'appli d'essai (rendu/), la montre dans un navigateur à cinq tailles, de la plus
 // petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, une page large (Atelier),
-// le Journal et les Paramètres, et vérifie :
+// l'Éditeur (pleine hauteur), le Journal et les Paramètres, et vérifie :
 // - rien ne déborde sur le côté, dialogue « Restaurer » du Journal compris ;
 // - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
@@ -33,6 +33,7 @@ const TAILLES = [
 const PAGES = [
   ['accueil', null],
   ['atelier', 'Atelier'],
+  ['editeur', 'Éditeur'],
   ['journal', 'Journal'],
   ['parametres', 'Paramètres'],
 ];
@@ -120,6 +121,24 @@ function mesurer() {
   const chemin = document.querySelector('.chemin');
   if (chemin && chemin.getBoundingClientRect().width < 80) {
     problemes.push(`chemin réduit à ${Math.round(chemin.getBoundingClientRect().width)} px`);
+  }
+
+  // Sous un titre, le sous-titre garde son écart, dans une page comme dans une ZoneDepot.
+  const titre = document.querySelector('.page h1');
+  const sousTitre = document.querySelector('.page .sous-titre');
+  if (titre && sousTitre && sousTitre.getBoundingClientRect().top - titre.getBoundingClientRect().bottom < 4) {
+    problemes.push('sous-titre collé au titre');
+  }
+  const etire = document.querySelector('.page .panneau.etire');
+  const ligneEtat = document.querySelector('.page > .etat');
+  if (etire && ligneEtat) {
+    const r = etire.getBoundingClientRect();
+    if (r.height < 150) problemes.push(`panneau étiré écrasé à ${Math.round(r.height)} px`);
+    if (r.bottom > ligneEtat.getBoundingClientRect().top + 1) problemes.push("panneau étiré par-dessus la ligne d'état");
+  }
+  const contenuMenu = document.querySelector('.menu > .contenu');
+  if (contenuMenu && contenuMenu.getBoundingClientRect().height < 130) {
+    problemes.push(`contenu du menu écrasé à ${Math.round(contenuMenu.getBoundingClientRect().height)} px`);
   }
 
   for (const onglet of document.querySelectorAll('.onglets .onglet')) {

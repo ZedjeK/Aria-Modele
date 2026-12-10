@@ -61,9 +61,10 @@
     color: var(--texte-2);
   }
 
+  /* Une hauteur plancher : fenêtre basse, c'est la page qui défile, le panneau ne s'écrase pas. */
   .etire {
     flex: 1;
-    min-height: 0;
+    min-height: 220px;
   }
 
   .etire .dedans {
