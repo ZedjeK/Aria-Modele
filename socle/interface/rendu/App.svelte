@@ -13,6 +13,7 @@
   import Jauge from '../src/composants/Jauge.svelte';
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
+  import SousOnglets from '../src/composants/SousOnglets.svelte';
   import type { Famille, Outils, ReglagesAppli } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
@@ -38,6 +39,11 @@
   let choisie = $state(conversations[0]);
   let recentsOuverts = $state(false);
   let dernierOuvert = $state('');
+  // Sept sous-onglets, dont un au nom en deux mots : à 900 × 600, ils ne tiennent pas sur une rangée.
+  const onglets = ['Modèles', 'Découvrir', 'Moteurs', 'Linux isolé', 'Agent', 'Extensions', 'Instructions'].map(
+    (titre) => ({ id: titre, titre }),
+  );
+  let onglet = $state('Modèles');
 
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
@@ -120,6 +126,7 @@
       </Panneau>
     {:else if page === 'atelier'}
       <h1>Atelier</h1>
+      <SousOnglets {onglets} bind:actif={onglet} />
       <div class="deux">
         <Panneau titre="Texte"><p>Une page de travail déclarée large.</p></Panneau>
         <Panneau titre="Aperçu"><p>Ses deux panneaux tiennent côte à côte.</p></Panneau>

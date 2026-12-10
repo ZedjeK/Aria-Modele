@@ -8,6 +8,7 @@
 // - les pastilles ne passent pas sous les boutons de la fenêtre, et le chemin garde une place lisible ;
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
+// - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé), sinon Chrome ; la variable
@@ -119,6 +120,13 @@ function mesurer() {
   const chemin = document.querySelector('.chemin');
   if (chemin && chemin.getBoundingClientRect().width < 80) {
     problemes.push(`chemin réduit à ${Math.round(chemin.getBoundingClientRect().width)} px`);
+  }
+
+  for (const onglet of document.querySelectorAll('.onglets .onglet')) {
+    const fond = onglet.querySelector('span');
+    const vide = onglet.getBoundingClientRect().height - fond.getBoundingClientRect().height;
+    if (vide > 3) problemes.push(`sous-onglet « ${fond.textContent} » : ${Math.round(vide)} px de barres autour du fond`);
+    if (fond.getBoundingClientRect().height > 50) problemes.push(`sous-onglet « ${fond.textContent} » sur deux lignes`);
   }
 
   // Les règles de Tauri (drag.js) : un élément cliquable sans l'attribut bloque ; "deep" attrape tout le sous-arbre ;
