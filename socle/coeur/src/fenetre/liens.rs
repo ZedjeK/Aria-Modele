@@ -57,7 +57,7 @@ pub fn ouvrir(app: &AppHandle, adresse: &str) -> Result<(), String> {
 }
 
 /// Ouvre une page d'un hôte déclaré (voir [`ouvrir`]).
-#[tauri::command]
+#[tauri::command(rename = "socle_ouvrir_lien")]
 fn ouvrir_lien(app: AppHandle, adresse: String) -> Result<(), String> {
     ouvrir(&app, &adresse)
 }
@@ -69,10 +69,11 @@ mod tests {
         let source = include_str!("liens.rs");
         let debut = source.find("generate_handler![").unwrap() + "generate_handler![".len();
         let fin = debut + source[debut..].find(']').unwrap();
-        let gestionnaire: Vec<&str> = source[debut..fin]
+        let gestionnaire: Vec<String> = source[debut..fin]
             .split(',')
             .map(str::trim)
             .filter(|c| !c.is_empty())
+            .map(|c| format!("socle_{c}"))
             .collect();
         assert_eq!(gestionnaire, super::super::liste::COMMANDES_LIENS);
     }

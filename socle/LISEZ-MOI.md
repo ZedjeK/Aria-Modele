@@ -311,14 +311,14 @@ Appli::new(…).empecher_mise_a_jour(|app| {
 
 - `empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend
   `Some(raison)` quand la mise à jour doit attendre, `None` sinon.
-- `installer_mise_a_jour` la demande avant le téléchargement, puis de nouveau juste avant de remplacer l'exe (le zip
+- `socle_installer_mise_a_jour` la demande avant le téléchargement, puis de nouveau juste avant de remplacer l'exe (le zip
   téléchargé est alors effacé). Le dialogue de mise à jour montre « mise à jour impossible pour l'instant :
   <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
 - Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
 
 ### Fenêtre vide
 
-L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `interface_montee`, ligne
+L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
 sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
@@ -342,6 +342,11 @@ compilé.
 les siennes ; les capacités des fenêtres du socle (`src/fenetre/capacite-*.json`) sont ajoutées au lancement. Une
 commande ajoutée au socle s'ajoute dans `liste.rs`, dans `commandes_du_socle` (`src/fenetre/mod.rs`) et dans la
 capacité de sa fenêtre ; les tests vérifient que les trois se suivent.
+
+Le nom d'une commande du socle commence par `socle_` (`#[tauri::command(rename = "socle_identite")]` sur la fonction
+`identite`) : le socle répond avant l'appli, et une commande d'appli de même nom ne serait plus jamais appelée. Une appli
+ne prend donc jamais ce préfixe. Son interface n'a rien à savoir de ces noms : elle passe par les fonctions du paquet
+`aria-interface`, qui se monte toujours avec la crate.
 
 ## Paquet `aria-interface`
 
@@ -448,7 +453,7 @@ ligne d'état le dit.
 `lire` rend `unknown` : la valeur vient d'un fichier, elle se vérifie avant usage (une valeur absente ou inattendue
 reprend sa valeur par défaut). Côté Rust, l'appli relit les mêmes valeurs dans `Reglages::appli`.
 
-La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`enregistrer_reglages` reçoit les réglages lus) : une
+La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`socle_enregistrer_reglages` reçoit les réglages lus) : une
 appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée
 à la fois par la fenêtre et par l'appli prend celle de la fenêtre. La fenêtre, elle, ne les relit qu'à son ouverture.
 
@@ -537,7 +542,7 @@ Ce que reçoit le motif (`ElementFond`) :
 
 Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs : coupé si `fond.actif` est faux ou si
 Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
-`visibilite` et la commande `fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
+`visibilite` et la commande `socle_fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
 au plus (`IMAGES_PAR_SECONDE`), durée d'un passage selon `fond.vitesse`, nombre
 d'éléments entre `fond.minimum` et `fond.maximum`. Un motif qui lève une erreur arrête le fond, qui le dit une fois dans
 la console.

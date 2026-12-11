@@ -185,7 +185,7 @@ impl Drop for Tache {
 }
 
 /// Demande l'annulation d'une tâche ; le travail s'arrête à son prochain pas.
-#[tauri::command]
+#[tauri::command(rename = "socle_annuler_tache")]
 pub fn annuler_tache(taches: State<'_, Taches>, id: u64) -> bool {
     taches.annuler(id)
 }

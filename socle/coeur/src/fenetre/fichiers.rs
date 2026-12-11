@@ -261,7 +261,7 @@ pub fn noter_fichier_recent(app: &AppHandle, chemin: &Path) -> Result<(), String
 }
 
 /// Les fichiers récents, le plus récent d'abord ; rien si l'appli n'en garde pas.
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_recents")]
 pub fn lire_recents(app: AppHandle, etat: State<'_, Etat>) -> Option<Vec<FichierRecent>> {
     recents_declares(&app).ok()?;
     Some(
@@ -280,14 +280,14 @@ pub fn lire_recents(app: AppHandle, etat: State<'_, Etat>) -> Option<Vec<Fichier
 }
 
 /// Met un fichier ouvert par l'appli en tête des récents (voir [`noter_fichier_recent`]).
-#[tauri::command]
+#[tauri::command(rename = "socle_noter_recent")]
 pub fn noter_recent(app: AppHandle, chemin: PathBuf) -> Result<(), String> {
     noter_fichier_recent(&app, &chemin)
 }
 
 /// Rend un fichier de la liste de nouveau accessible, pour que l'appli le rouvre sans repasser par « Ouvrir ».
 /// Seul un fichier de la liste, qui existe encore, est accordé.
-#[tauri::command]
+#[tauri::command(rename = "socle_rouvrir_recent")]
 pub fn rouvrir_recent(app: AppHandle, etat: State<'_, Etat>, chemin: PathBuf) -> Result<(), String> {
     recents_declares(&app)?;
     let liste = crate::recents::lire(&etat.dossier);
@@ -304,7 +304,7 @@ pub fn rouvrir_recent(app: AppHandle, etat: State<'_, Etat>, chemin: PathBuf) ->
 }
 
 /// Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas.
-#[tauri::command]
+#[tauri::command(rename = "socle_vider_recents")]
 pub fn vider_recents(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
     recents_declares(&app)?;
     crate::recents::vider(&etat.dossier).map_err(|e| format!("liste des récents non vidée : {e}"))?;
@@ -313,7 +313,7 @@ pub fn vider_recents(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String
 }
 
 /// La fenêtre « Ouvrir » de Windows ; une liste vide si l'utilisateur annule.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_choisir_fichiers")]
 pub fn choisir_fichiers(app: AppHandle, options: OptionsOuvrir) -> Result<Vec<String>, String> {
     let demande = dialogues::Demande {
         proprietaire: proprietaire(&app)?,
@@ -328,7 +328,7 @@ pub fn choisir_fichiers(app: AppHandle, options: OptionsOuvrir) -> Result<Vec<St
 }
 
 /// La fenêtre « Choisir un dossier » de Windows ; `None` si l'utilisateur annule.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_choisir_dossier")]
 pub fn choisir_dossier(app: AppHandle, titre: Option<String>) -> Result<Option<String>, String> {
     let demande = dialogues::Demande {
         proprietaire: proprietaire(&app)?,
@@ -342,7 +342,7 @@ pub fn choisir_dossier(app: AppHandle, titre: Option<String>) -> Result<Option<S
 
 /// La fenêtre « Enregistrer sous » de Windows ; `None` si l'utilisateur annule. Rien n'est écrit : l'appli écrit
 /// ensuite par [`crate::fichiers::reecrire`], qui copie d'abord un fichier existant.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_choisir_enregistrement")]
 pub fn choisir_enregistrement(app: AppHandle, options: OptionsEnregistrer) -> Result<Option<String>, String> {
     let demande = dialogues::Demande {
         proprietaire: proprietaire(&app)?,
@@ -355,21 +355,21 @@ pub fn choisir_enregistrement(app: AppHandle, options: OptionsEnregistrer) -> Re
 }
 
 /// Les fichiers passés à l'exe au lancement, une seule fois : l'interface les lit quand elle est prête.
-#[tauri::command]
+#[tauri::command(rename = "socle_fichiers_ouverts")]
 pub fn fichiers_ouverts(fichiers: State<'_, Fichiers>) -> Vec<String> {
     let mut ouverts = fichiers.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
     chemins_en_texte(&std::mem::take(&mut *ouverts))
 }
 
 /// Les types de fichiers que l'appli déclare, et leur association.
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_associations")]
 pub fn lire_associations(fichiers: State<'_, Fichiers>) -> Vec<EtatAssociation> {
     associations::etat(&Cles::utilisateur(), identite::identite().nom, fichiers.types)
 }
 
 /// Associe ou dissocie un type déclaré, à la demande de l'utilisateur. L'association vise l'exe installé : une
 /// appli qui n'est pas installée ne s'associe pas.
-#[tauri::command]
+#[tauri::command(rename = "socle_regler_association")]
 pub fn regler_association(
     etat: State<'_, Etat>,
     fichiers: State<'_, Fichiers>,
@@ -677,10 +677,11 @@ mod tests {
         let source = include_str!("fichiers.rs");
         let debut = source.find("generate_handler![").unwrap() + "generate_handler![".len();
         let fin = debut + source[debut..].find(']').unwrap();
-        let mut gestionnaire: Vec<&str> = source[debut..fin]
+        let mut gestionnaire: Vec<String> = source[debut..fin]
             .split(',')
             .map(str::trim)
             .filter(|c| !c.is_empty())
+            .map(|c| format!("socle_{c}"))
             .collect();
         let mut liste = super::super::liste::COMMANDES_FICHIERS.to_vec();
         gestionnaire.sort_unstable();
