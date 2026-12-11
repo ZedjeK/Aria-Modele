@@ -14,7 +14,8 @@ Puis, pour chaque dossier de stacks\ qui a un _socle\stack.json (ou seulement ce
      les tests de la stack ;
   2. tools\icone.ps1, si la stack le fournit, assemble la cartouche et en tire l'icône Windows ; build.ps1 compile l'exe ;
      tools\empaqueter.ps1 en fait le zip et son empreinte ;
-  3. le zip contient l'exe, BUILDINFO.txt et LICENCES-TIERS.txt ; tools\version.ps1 répond X.Y.Z.
+  3. le zip contient l'exe, BUILDINFO.txt et LICENCES-TIERS.txt ; tools\version.ps1 répond X.Y.Z ;
+  4. sur la CI, tools\essais\elevee.ps1 joue la même appli élevée en permanence (décision 0017).
 
 Il faut les outils de chaque stack (Rust et Node.js pour rust-tauri). Tous les squelettes tournent ; le code de
 retour est non nul si un seul contrôle est manqué.
@@ -239,6 +240,18 @@ try {
         # sans fichiers.txt à côté de lui, il ouvre sa fenêtre principale et attend.
         Essayer-Exe $exeSortie "$($s.Name) : l'exe compilé (fenêtre principale)" -Interface -Quitter
 
+        # Les bibliothèques de Windows viennent de System32 (appli\build.rs) : des fichiers de même nom, illisibles,
+        # posés à côté de l'exe ne l'empêchent pas de s'ouvrir.
+        if (Test-Path -LiteralPath $exeSortie) {
+            $dossierDll = Join-Path $c '.work\bibliotheques'
+            New-Item -ItemType Directory -Path $dossierDll -Force | Out-Null
+            Copy-Item -LiteralPath $exeSortie -Destination $dossierDll
+            foreach ($nom in 'dwmapi', 'secur32') {
+                [IO.File]::WriteAllText((Join-Path $dossierDll "$nom.dll"), 'illisible')
+            }
+            Essayer-Exe (Join-Path $dossierDll 'Aria-Essai.exe') "$($s.Name) : l'exe, d'autres bibliothèques à côté de lui"
+        }
+
         & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'tools\empaqueter.ps1') | Out-Host
         $zip = Join-Path $c ".work\release\Aria-Essai-$version.zip"
         Verifier (Test-Path $zip) "$($s.Name) : empaqueter.ps1 produit Aria-Essai-$version.zip"
@@ -259,6 +272,14 @@ try {
             if ($exe) { Write-Host "        taille de l'exe : $([math]::Round($exe.Length / 1MB, 1)) Mo, zip : $([math]::Round((Get-Item $zip).Length / 1MB, 1)) Mo" }
             # Décompressé en entier, avec son fichiers.txt : l'exe propose de s'installer et attend.
             if ($exe) { Essayer-Exe $exe.FullName "$($s.Name) : l'exe du zip décompressé (proposition d'installation)" }
+        }
+
+        # La même appli, élevée en permanence (décision 0017) : installée dans Program Files, lancée, désinstallée.
+        # Sur la CI seulement, où la machine est jetable et déjà administrateur.
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $s.Name -eq 'rust-tauri') {
+            & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $racine 'tools\essais\elevee.ps1') -Appli $c `
+                -Captures (Join-Path $racine 'socle\interface\rendu\captures') | Out-Host
+            Verifier ($LASTEXITCODE -eq 0) "$($s.Name) : l'appli élevée en permanence s'installe, se lance et se désinstalle"
         }
     }
 }

@@ -365,6 +365,16 @@ fn refuser_les_redirections() -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(all(windows, feature = "droits"))]
+fn charger_depuis_windows() -> std::io::Result<()> {
+    crate::reserve::windows::charger_depuis_windows()
+}
+
+#[cfg(all(not(windows), feature = "droits"))]
+fn charger_depuis_windows() -> std::io::Result<()> {
+    Ok(())
+}
+
 #[cfg(feature = "droits")]
 fn nom_de_webview2(nom: &str) -> bool {
     nom.to_ascii_uppercase().starts_with("WEBVIEW2_")
@@ -430,6 +440,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // En développement (compilé avec les assertions de débogage), une appli élevée tourne sans droits, comme les
     // autres : elle n'a ni manifeste ni dossier réservé.
     let dossier = if appli.elevee && !cfg!(debug_assertions) {
+        // Le plus tôt possible : avant que l'appli ne charge d'autres bibliothèques de Windows.
+        charger_depuis_windows()
+            .map_err(|e| format!("Windows n'a pas protégé le chargement de ses bibliothèques : {e}"))?;
         if !installation::est_eleve() {
             return Err(
                 "cette appli doit tourner avec les droits administrateur : son manifeste doit les demander \

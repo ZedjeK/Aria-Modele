@@ -1,0 +1,221 @@
+﻿<#
+.SYNOPSIS
+Essai d'une appli élevée en permanence (décision 0017), sur une machine jetable qui tourne en administrateur (la CI).
+
+.DESCRIPTION
+Fichier du dépôt modèle seulement : init.ps1 retire tools\essais\ de l'appli créée. Lancé par
+tools\tester-squelettes.ps1, sur l'appli « Essai » qu'il vient de créer ; il peut se lancer seul sur la CI.
+
+Il passe l'appli en « élevée en permanence », la compile et l'empaquette, puis joue, dans la vraie fenêtre, par
+l'accessibilité de Windows :
+  1. l'exe demande les droits administrateur dans son manifeste ;
+  2. à côté de bibliothèques illisibles, « Installer » la range dans Program Files et la relance de là ;
+  3. « Démarrer avec Windows » pose une tâche planifiée élevée, qui lance l'appli ;
+  4. « Désinstaller » retire le dossier de Program Files et la tâche, et garde les données.
+
+Il écrit dans Program Files et dans le planificateur : il refuse de tourner hors de la CI.
+
+    .\tools\essais\elevee.ps1 -Appli C:\chemin\de\l\appli\essai
+#>
+[CmdletBinding()]
+param(
+    # Le dossier de l'appli « Essai » créée par init.ps1.
+    [Parameter(Mandatory)][string]$Appli,
+    # Où enregistrer les captures de la fenêtre.
+    [string]$Captures = (Join-Path $Appli '.work')
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+if ($env:GITHUB_ACTIONS -ne 'true') { throw "Cet essai installe une appli dans Program Files : il ne tourne que sur la CI." }
+$identite = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $identite.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw "Cet essai a besoin des droits administrateur." }
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type -Namespace AriaEssai -Name Fenetres -UsingNamespace System.Text -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint options);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+public struct Rect { public int Gauche, Haut, Droite, Bas; }
+'@
+
+$nomExe = 'Aria-Essai'
+$programme = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $nomExe
+$donnees = Join-Path $env:USERPROFILE ".$nomExe"
+$dossierCaptures = $Captures
+$echecs = New-Object Collections.Generic.List[string]
+
+function Verifier([bool]$condition, [string]$message) {
+    if ($condition) { Write-Host "  ok    élevée : $message" }
+    else { Write-Host "  ÉCHEC élevée : $message" -ForegroundColor Red; $script:echecs.Add($message) }
+}
+
+# Attend qu'une condition soit vraie, et dit si elle l'est devenue.
+function Attendre([scriptblock]$condition, [int]$secondes = 30) {
+    $limite = (Get-Date).AddSeconds($secondes)
+    while ((Get-Date) -lt $limite) {
+        if (& $condition) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+function Lire-Processus { @(Get-Process -Name $nomExe -ErrorAction SilentlyContinue) }
+
+# La fenêtre de l'appli ; $null si elle n'est pas ouverte.
+function Lire-Fenetre {
+    foreach ($p in (Lire-Processus)) {
+        if ($p.MainWindowHandle -ne 0) { return [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) }
+    }
+    return $null
+}
+
+# Les éléments de la fenêtre qui portent ce nom (une expression régulière) et qu'on peut actionner.
+function Chercher([string]$nom) {
+    $fenetre = Lire-Fenetre
+    if ($null -eq $fenetre) { return @() }
+    try {
+        return @($fenetre.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.Name -match $nom -and $_.Current.ControlType.ProgrammaticName -match 'Button|CheckBox' })
+    }
+    # La fenêtre a pu se fermer pendant la lecture.
+    catch { return @() }
+}
+
+# Actionne le dernier élément de ce nom : un dialogue vient après la page qu'il recouvre.
+function Cliquer([string]$nom, [int]$secondes = 45) {
+    if (-not (Attendre { @(Chercher $nom).Count -gt 0 } $secondes)) {
+        Photographier "introuvable"
+        Verifier $false "« $nom » est dans la fenêtre"
+        return $false
+    }
+    $element = @(Chercher $nom)[-1]
+    $motif = $null
+    if ($element.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$motif)) { $motif.Toggle() }
+    elseif ($element.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$motif)) { $motif.Invoke() }
+    Write-Host "        clic : $nom"
+    Start-Sleep -Seconds 2
+    return $true
+}
+
+function Photographier([string]$nom) {
+    try {
+        $fenetre = Lire-Fenetre
+        if ($null -eq $fenetre) { return }
+        $h = [IntPtr]$fenetre.Current.NativeWindowHandle
+        $r = New-Object AriaEssai.Fenetres+Rect
+        [void][AriaEssai.Fenetres]::GetWindowRect($h, [ref]$r)
+        $image = New-Object Drawing.Bitmap ($r.Droite - $r.Gauche), ($r.Bas - $r.Haut)
+        $dessin = [Drawing.Graphics]::FromImage($image)
+        $dc = $dessin.GetHdc()
+        [void][AriaEssai.Fenetres]::PrintWindow($h, $dc, 2)
+        $dessin.ReleaseHdc($dc)
+        New-Item -ItemType Directory -Path $dossierCaptures -Force | Out-Null
+        $image.Save((Join-Path $dossierCaptures "elevee-$nom.png"))
+        $dessin.Dispose(); $image.Dispose()
+    }
+    catch { Write-Host "        capture impossible : $_" }
+}
+
+function Lire-Journal {
+    $journal = Join-Path $donnees 'journal.json'
+    if (-not (Test-Path -LiteralPath $journal)) { return @() }
+    return @([IO.File]::ReadAllText($journal, [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_ })
+}
+
+function Compter-Interface { @(Lire-Journal | Where-Object { $_.bilan -eq 'interface montée' }).Count }
+
+function Lire-Tache { @(Get-ScheduledTask | Where-Object { @($_.Actions | Where-Object { $_.PSObject.Properties['Execute'] -and $_.Execute -like "*$nomExe.exe*" }).Count -gt 0 }) }
+
+function Remplacer([string]$relatif, [string]$avant, [string]$apres) {
+    $chemin = Join-Path $Appli $relatif
+    $texte = [IO.File]::ReadAllText($chemin, [Text.Encoding]::UTF8)
+    if (-not $texte.Contains($avant)) { throw "$relatif : « $avant » est introuvable." }
+    [IO.File]::WriteAllText($chemin, $texte.Replace($avant, $apres), (New-Object Text.UTF8Encoding $false))
+}
+
+$hote = (Get-Process -Id $PID).Path
+try {
+    Lire-Processus | Stop-Process -Force -ErrorAction SilentlyContinue
+
+    Remplacer 'appli\build.rs' 'ELEVEE_EN_PERMANENCE: bool = false' 'ELEVEE_EN_PERMANENCE: bool = true'
+    Remplacer 'appli\src\main.rs' '.menu_icone(MENU_ICONE),' ".menu_icone(MENU_ICONE)`n        .elevee_en_permanence(),"
+    Remplacer 'appli\Cargo.toml' 'features = ["fenetre"]' 'features = ["fenetre", "droits"]'
+    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Appli 'build.ps1') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "L'appli élevée ne se compile pas." }
+    $exe = Join-Path $Appli ".work\sortie\$nomExe.exe"
+    $octets = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
+    Verifier ($octets -match 'requestedExecutionLevel level="requireAdministrator"') "l'exe demande les droits administrateur"
+
+    # Comme un utilisateur : le zip décompressé, hors du dossier temporaire.
+    Remove-Item -LiteralPath (Join-Path $Appli '.work\release') -Recurse -Force -ErrorAction SilentlyContinue
+    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Appli 'tools\empaqueter.ps1') | Out-Host
+    $zip = @(Get-ChildItem -LiteralPath (Join-Path $Appli '.work\release') -Filter '*.zip')[0]
+    $dossierZip = Join-Path $env:USERPROFILE 'aria-essai-elevee'
+    Remove-Item -LiteralPath $dossierZip -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dossierZip
+    $exeZip = @(Get-ChildItem -LiteralPath $dossierZip -Recurse -Filter "$nomExe.exe")[0].FullName
+
+    # Des fichiers illisibles, du nom de bibliothèques de Windows, à côté de l'exe téléchargé : aucun ne doit être chargé.
+    foreach ($nom in 'dxgi', 'd3d11', 'dwmapi', 'uxtheme', 'version', 'dbghelp', 'secur32', 'sspicli', 'bcrypt',
+        'cryptbase', 'cryptsp', 'userenv', 'propsys', 'winmm', 'iphlpapi', 'dnsapi', 'wtsapi32', 'ncrypt', 'netapi32',
+        'powrprof', 'ntmarta', 'profapi', 'dwrite', 'dcomp', 'wintrust', 'urlmon', 'winhttp', 'oleacc', 'msimg32',
+        'windowscodecs', 'textshaping', 'coremessaging', 'kernel.appcore', 'wldp', 'mswsock') {
+        [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $exeZip) "$nom.dll"), 'illisible')
+    }
+
+    # 1. Installation.
+    $avant = Compter-Interface
+    $null = Start-Process -FilePath $exeZip -PassThru
+    if (Cliquer '^Installer$' 60) {
+        $installee = Attendre { @(Lire-Processus | Where-Object { $_.Path -like "$programme\*" }).Count -gt 0 } 60
+        if (-not $installee) { Photographier 'installation' }
+        Verifier $installee "« Installer » la range dans Program Files et la relance de là"
+        Verifier (Test-Path -LiteralPath (Join-Path $programme 'fichiers.txt')) "ses fichiers sont dans $programme"
+        Verifier (-not (Test-Path -LiteralPath "$programme.precedent")) "rien n'est mis de côté à une première installation"
+        Verifier (Attendre { (Compter-Interface) -gt $avant } 60) "elle monte son interface depuis Program Files"
+        Photographier 'ouverte'
+
+        # 2. Démarrage avec Windows.
+        if (@(Chercher '^Passer$').Count -gt 0) { $null = Cliquer '^Passer$' }
+        $null = Cliquer '^Paramètres$'
+        Photographier 'parametres'
+        if (Cliquer '^Démarrer avec Windows') {
+            Verifier (Attendre { @(Lire-Tache).Count -eq 1 } 15) "« Démarrer avec Windows » pose une tâche planifiée"
+            $tache = @(Lire-Tache)
+            if ($tache.Count -eq 1) {
+                Verifier ($tache[0].Principal.RunLevel -eq 'Highest') "la tâche lance l'appli avec les droits les plus élevés"
+                Verifier ($tache[0].Actions[0].Execute.Trim('"') -eq (Join-Path $programme "$nomExe.exe")) "la tâche vise l'exe de Program Files"
+                Start-Process -FilePath (Join-Path $programme "$nomExe.exe") -ArgumentList '--quitter' -Wait
+                Verifier (Attendre { @(Lire-Processus).Count -eq 0 } 30) "elle se ferme par --quitter"
+                Start-ScheduledTask -TaskName $tache[0].TaskName -TaskPath $tache[0].TaskPath
+                Verifier (Attendre { @(Lire-Processus).Count -gt 0 } 30) "la tâche lance l'appli"
+                Start-Sleep -Seconds 5
+                # Lancée en silence par la tâche : un second lancement ramène sa fenêtre.
+                $null = Start-Process -FilePath (Join-Path $programme "$nomExe.exe") -PassThru
+            }
+        }
+
+        # 3. Désinstallation, les données gardées.
+        if ((Cliquer '^Paramètres$') -and (Cliquer '^Désinstaller$') -and (Cliquer '^Désinstaller$')) {
+            Photographier 'desinstallation'
+            $null = Cliquer "^Fermer l.appli$"
+            Verifier (Attendre { @(Lire-Processus).Count -eq 0 } 30) "elle se ferme après la désinstallation"
+            Verifier (Attendre { -not (Test-Path -LiteralPath $programme) } 60) "son dossier de Program Files est retiré"
+            Verifier (@(Lire-Tache).Count -eq 0) "sa tâche planifiée est retirée"
+            Verifier (Test-Path -LiteralPath (Join-Path $donnees 'journal.json')) "les données sont gardées"
+        }
+    }
+}
+finally {
+    Write-Host '        journal de l''appli élevée :'
+    Lire-Journal | Select-Object -Last 14 | ForEach-Object { Write-Host "          $($_.type) : $($_.bilan)" }
+    Lire-Processus | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
+if ($echecs.Count -gt 0) {
+    Write-Host "Appli élevée : $($echecs.Count) contrôle(s) manqué(s)." -ForegroundColor Red
+    exit 1
+}
+Write-Host "Appli élevée : tout passe." -ForegroundColor Cyan
+exit 0
