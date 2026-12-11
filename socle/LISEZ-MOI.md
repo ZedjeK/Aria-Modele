@@ -448,6 +448,10 @@ ligne d'état le dit.
 `lire` rend `unknown` : la valeur vient d'un fichier, elle se vérifie avant usage (une valeur absente ou inattendue
 reprend sa valeur par défaut). Côté Rust, l'appli relit les mêmes valeurs dans `Reglages::appli`.
 
+La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`enregistrer_reglages` reçoit les réglages lus) : une
+appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée
+à la fois par la fenêtre et par l'appli prend celle de la fenêtre. La fenêtre, elle, ne les relit qu'à son ouverture.
+
 ### Appli à une seule page
 
 Une appli qui n'a qu'une page de travail (un éditeur) peut la cacher du menu latéral, où la famille « Travail » ne
