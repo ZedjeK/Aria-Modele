@@ -9,6 +9,7 @@
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
 // - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
+// - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé), sinon Chrome ; la variable
@@ -198,6 +199,16 @@ function mesurerDialogue() {
   return problemes;
 }
 
+/** Après un geste qui donne un message : la ligne d'état se lit dans la fenêtre, sans défiler. */
+function mesurerEtat() {
+  const etat = document.querySelector('.page > .etat');
+  if (!etat || !etat.textContent.trim()) return ["pas de message dans la ligne d'état"];
+  const r = etat.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight + 1) return [`ligne d'état hors de vue : ${Math.round(r.top)} px sur ${innerHeight}`];
+  const devant = document.elementFromPoint(r.left + 10, r.top + r.height / 2);
+  return devant && etat.contains(devant) ? [] : ["ligne d'état cachée sous le contenu de la page"];
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -260,6 +271,18 @@ try {
         }
         await page.keyboard.press('Escape');
         await page.waitForTimeout(200);
+      }
+      if (nom === 'parametres') {
+        // Un réglage changé au milieu d'une page qui défile : « Réglages enregistrés. » se voit.
+        await page.getByLabel('Chercher une nouvelle version').click();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-etat.png`) });
+        const etat = await page.evaluate(mesurerEtat);
+        if (etat.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, ligne d'état`);
+        else {
+          echecs += etat.length;
+          for (const p of etat) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, ligne d'état : ${p}`);
+        }
       }
     }
     await page.close();
