@@ -452,6 +452,19 @@ La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`enregistrer_re
 appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée
 à la fois par la fenêtre et par l'appli prend celle de la fenêtre. La fenêtre, elle, ne les relit qu'à son ouverture.
 
+### Page d'ouverture et assistant de l'appli
+
+La fenêtre s'ouvre sur la première page des familles de l'appli ; `accueil="plateau"` en choisit une autre. Une appli
+qui a son propre assistant de premier lancement (installer un moteur, par exemple) le donne à `Fenetre` : le socle
+n'ouvre plus le sien, « Revoir l'assistant » appelle le sien, et la proposition de ranger l'ancienne version attend
+qu'il soit vu.
+
+```svelte
+<Fenetre {logo} {familles} accueil="plateau" ouvrirAssistant={() => (assistant = true)}>
+```
+
+L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu` quand il est terminé.
+
 ### Appli à une seule page
 
 Une appli qui n'a qu'une page de travail (un éditeur) peut la cacher du menu latéral, où la famille « Travail » ne
