@@ -208,6 +208,28 @@ impl Chemins {
 #[error("{0}")]
 pub struct Echec(pub String);
 
+/// Le suffixe du dossier où part une version que le socle n'a pas installée.
+const SUFFIXE_PRECEDENT: &str = ".precedent";
+
+/// `programme\` contient une version que le socle n'a pas installée (sans `fichiers.txt` : l'ancienne version d'une
+/// refonte, en Python par exemple) : où elle sera mise de côté, entière, avant d'installer. `programme.precedent\`,
+/// ou `-2`, `-3`… : rien n'est remplacé ni supprimé. `None` s'il n'y a rien à mettre de côté.
+pub fn a_mettre_de_cote(programme: &Path) -> Option<PathBuf> {
+    if programme.join(LISTE).is_file() || fs::read_dir(programme).ok()?.next().is_none() {
+        return None;
+    }
+    let base = suffixe(programme, SUFFIXE_PRECEDENT);
+    std::iter::once(base.clone())
+        .chain((2..100).map(|n| suffixe(&base, &format!("-{n}"))))
+        .find(|p| !p.exists())
+}
+
+/// Après un échec : `programme\` neuf s'en va, l'ancienne version reprend sa place.
+fn remettre(programme: &Path, de_cote: &Path) {
+    supprimer_dossier(programme);
+    let _ = fs::rename(de_cote, programme);
+}
+
 const DECOMPRESSER: &str = "Décompresse d'abord le zip en entier (clic droit, « Extraire tout »).";
 
 /// Range dans `programme\` l'exe et tout ce que liste son `fichiers.txt`, en gardant la version qui s'y trouvait,
@@ -261,7 +283,28 @@ fn preparer_et_echanger(
         copier_contenu(&de, &chemins.travail.join(nom)).map_err(copie)?;
     }
     copier_contenu(&dossier_source.join(LISTE), &chemins.travail.join(LISTE)).map_err(copie)?;
-    fs::create_dir_all(&chemins.programme).map_err(copie)?;
+    let de_cote = a_mettre_de_cote(&chemins.programme);
+    if let Some(de_cote) = &de_cote {
+        fs::rename(&chemins.programme, de_cote).map_err(|e| {
+            Echec(format!(
+                "L'ancienne version n'a pas pu être mise de côté ({e}). Ferme-la (menu de son icône, « Quitter »), puis \
+                 réessaie."
+            ))
+        })?;
+    }
+    let resultat = poser(chemins, noms);
+    if resultat.is_err()
+        && let Some(de_cote) = &de_cote
+    {
+        remettre(&chemins.programme, de_cote);
+    }
+    resultat
+}
+
+/// Garde la version installée, puis pose les fichiers préparés dans `programme\`.
+fn poser(chemins: &Chemins, noms: &[String]) -> Result<(), Echec> {
+    fs::create_dir_all(&chemins.programme)
+        .map_err(|e| Echec(format!("Les fichiers n'ont pas pu être copiés : {e}")))?;
     if let Some(version) = version_installee(&chemins.programme) {
         garder(&chemins.programme, &version, &chemins.versions)
             .map_err(|e| Echec(format!("La version installée n'a pas pu être mise de côté : {e}")))?;
@@ -452,6 +495,58 @@ mod tests {
         assert!(chemins.programme.join(format!("{}.ancien", nom_exe())).is_file());
         nettoyer(&chemins.programme);
         assert!(!chemins.programme.join(format!("{}.ancien", nom_exe())).exists());
+    }
+
+    #[test]
+    fn une_version_que_le_socle_n_a_pas_installee_est_mise_de_cote_entiere() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemins = chemins(&temp.path().join("donnees"));
+        let precedent = suffixe(&chemins.programme, SUFFIXE_PRECEDENT);
+        let ancienne = |racine: &Path, contenu: &str| {
+            fs::create_dir_all(racine.join("python")).unwrap();
+            fs::write(racine.join(nom_exe()), contenu).unwrap();
+            fs::write(racine.join("python").join("python.exe"), "py").unwrap();
+        };
+        ancienne(&chemins.programme, "v2");
+        assert_eq!(a_mettre_de_cote(&chemins.programme), Some(precedent.clone()));
+
+        let source = temp.path().join("zip");
+        zip(&source, "3.0.0", "exe 3");
+        installer(&source.join(nom_exe()), &chemins).unwrap();
+        assert_eq!(fs::read_to_string(precedent.join(nom_exe())).unwrap(), "v2");
+        assert!(precedent.join("python").join("python.exe").is_file());
+        assert!(!chemins.programme.join("python").exists(), "rien n'est mélangé");
+        assert_eq!(
+            a_mettre_de_cote(&chemins.programme),
+            None,
+            "le socle l'a installée"
+        );
+
+        // Une seconde ancienne version ne remplace pas la première.
+        fs::remove_dir_all(&chemins.programme).unwrap();
+        ancienne(&chemins.programme, "v2 bis");
+        installer(&source.join(nom_exe()), &chemins).unwrap();
+        assert_eq!(fs::read_to_string(precedent.join(nom_exe())).unwrap(), "v2");
+        let second = suffixe(&precedent, "-2");
+        assert_eq!(fs::read_to_string(second.join(nom_exe())).unwrap(), "v2 bis");
+    }
+
+    #[test]
+    fn rien_n_est_mis_de_cote_sans_ancienne_version_et_un_echec_la_remet() {
+        let temp = tempfile::tempdir().unwrap();
+        let programme = temp.path().join("programme");
+        assert_eq!(a_mettre_de_cote(&programme), None);
+        fs::create_dir_all(&programme).unwrap();
+        assert_eq!(a_mettre_de_cote(&programme), None, "un dossier vide");
+
+        let de_cote = suffixe(&programme, SUFFIXE_PRECEDENT);
+        fs::create_dir_all(&de_cote).unwrap();
+        fs::write(de_cote.join("ancien.txt"), "x").unwrap();
+        fs::write(programme.join("nouveau.txt"), "y").unwrap();
+        remettre(&programme, &de_cote);
+        assert!(programme.join("ancien.txt").is_file());
+        assert!(!programme.join("nouveau.txt").exists());
+        assert!(!de_cote.exists());
     }
 
     #[test]

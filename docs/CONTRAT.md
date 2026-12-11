@@ -151,7 +151,9 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   - **Proposition** : lancé hors de son dossier (zip décompressé), l'exe propose de s'installer. S'il est refusé,
     l'appli se ferme. Il n'y a ni lancement sans installation, ni option `--portable`.
   - **Installer** range l'exe, ce qu'il livre à côté de lui (`fichiers.txt`) et les licences dans
-    `%USERPROFILE%\.Aria-<Nom>\programme`, garde la version précédente, puis relance depuis là. Une appli élevée en
+    `%USERPROFILE%\.Aria-<Nom>\programme`, garde la version précédente, puis relance depuis là. Une version que le socle
+    n'a pas installée (l'ancienne d'une refonte, sans `fichiers.txt`) part entière dans `programme.precedent\`, sans rien
+    supprimer. Une appli élevée en
     permanence s'installe dans `%ProgramFiles%\Aria-<Nom>` (décision 0017), qui reçoit aussi la version précédente,
     le téléchargement des mises à jour et le dossier de WebView2.
   - **Raccourci** : une case « Créer un raccourci sur le Bureau », décochée d'office : Bureau de l'utilisateur
