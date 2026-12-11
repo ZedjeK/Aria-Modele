@@ -10,6 +10,7 @@
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
 // - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
+// - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé), sinon Chrome ; la variable
@@ -282,6 +283,16 @@ try {
         else {
           echecs += etat.length;
           for (const p of etat) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, ligne d'état : ${p}`);
+        }
+        // Puis tout en bas, et le Journal : il s'ouvre en haut.
+        await page.evaluate(() => document.querySelector('.page').scrollTo(0, 1e6));
+        await page.getByRole('button', { name: 'Journal', exact: true }).first().click();
+        await page.waitForTimeout(400);
+        const defile = await page.evaluate(() => Math.round(document.querySelector('.page').scrollTop));
+        if (defile === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, page ouverte en haut`);
+        else {
+          echecs += 1;
+          console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, page ouverte à ${defile} px du haut`);
         }
       }
     }
