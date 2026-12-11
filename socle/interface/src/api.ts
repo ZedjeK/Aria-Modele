@@ -49,13 +49,13 @@ export interface Garde {
   pourquoi: string;
 }
 
-export const identite = (): Promise<Identite> => invoke<Identite>('identite');
+export const identite = (): Promise<Identite> => invoke<Identite>('socle_identite');
 
-export const lireReglages = (): Promise<Reglages> => invoke<Reglages>('lire_reglages');
+export const lireReglages = (): Promise<Reglages> => invoke<Reglages>('socle_lire_reglages');
 
 /** Renvoie les réglages vraiment enregistrés : les bornes peuvent avoir été ramenées. */
-export const enregistrerReglages = (reglages: Reglages): Promise<Reglages> =>
-  invoke<Reglages>('enregistrer_reglages', { reglages });
+export const enregistrerReglages = (reglages: Reglages, avant?: Reglages): Promise<Reglages> =>
+  invoke<Reglages>('socle_enregistrer_reglages', { reglages, avant });
 
 /** Une opération du journal (journal.json). */
 export interface Operation {
@@ -66,23 +66,23 @@ export interface Operation {
 }
 
 /** Les dernières opérations, la plus récente d'abord. */
-export const lireJournal = (): Promise<Operation[]> => invoke<Operation[]>('lire_journal');
+export const lireJournal = (): Promise<Operation[]> => invoke<Operation[]>('socle_lire_journal');
 
 /** Quitte l'appli, icône de notification comprise. */
-export const quitter = (): Promise<void> => invoke<void>('quitter');
+export const quitter = (): Promise<void> => invoke<void>('socle_quitter');
 
 /**
  * Le diagnostic à coller dans un signalement de bug (version, build, Windows, WebView2, réglages, 50 dernières lignes
  * du journal) : aucun secret, chemin du profil remplacé par %USERPROFILE%, rien n'est envoyé.
  */
-export const diagnostic = (): Promise<string> => invoke<string>('diagnostic');
+export const diagnostic = (): Promise<string> => invoke<string>('socle_diagnostic');
 
 /** « Démarrer avec Windows », relu dans le registre à chaque appel. */
-export const lireDemarrageAuto = (): Promise<boolean> => invoke<boolean>('lire_demarrage_auto');
+export const lireDemarrageAuto = (): Promise<boolean> => invoke<boolean>('socle_lire_demarrage_auto');
 
 /** Coche ou décoche « Démarrer avec Windows » ; renvoie l'état relu ensuite. */
 export const reglerDemarrageAuto = (actif: boolean): Promise<boolean> =>
-  invoke<boolean>('regler_demarrage_auto', { actif });
+  invoke<boolean>('socle_regler_demarrage_auto', { actif });
 
 /** Couleur du point d'une ligne « État » du menu de l'icône. */
 export type Ton = 'repos' | 'actif' | 'attention' | 'information';
@@ -113,16 +113,16 @@ export interface EtatMenu {
 
 export type ActionMenu = 'ouvrir' | 'parametres' | 'miseAJour' | 'quitter';
 
-export const etatMenu = (): Promise<EtatMenu> => invoke<EtatMenu>('etat_menu');
+export const etatMenu = (): Promise<EtatMenu> => invoke<EtatMenu>('socle_etat_menu');
 
 /** Le menu se range, puis l'action se fait. */
-export const actionMenu = (action: ActionMenu): Promise<void> => invoke<void>('action_menu', { action });
+export const actionMenu = (action: ActionMenu): Promise<void> => invoke<void>('socle_action_menu', { action });
 
 /** Une ligne propre à l'appli : le menu se range, puis l'appli agit ou la fenêtre s'ouvre sur la page. */
-export const actionMenuAppli = (id: string): Promise<void> => invoke<void>('action_menu_appli', { id });
+export const actionMenuAppli = (id: string): Promise<void> => invoke<void>('socle_action_menu_appli', { id });
 
 /** La fenêtre du menu prend la hauteur de son contenu. */
-export const tailleMenu = (hauteur: number): Promise<void> => invoke<void>('taille_menu', { hauteur });
+export const tailleMenu = (hauteur: number): Promise<void> => invoke<void>('socle_taille_menu', { hauteur });
 
 export interface InfosInstallation {
   nom: string;
@@ -136,13 +136,13 @@ export interface InfosInstallation {
   raccourciExistant: 'absent' | 'a-nous' | 'ailleurs';
 }
 
-export const infosInstallation = (): Promise<InfosInstallation> => invoke<InfosInstallation>('infos_installation');
+export const infosInstallation = (): Promise<InfosInstallation> => invoke<InfosInstallation>('socle_infos_installation');
 
 /** Installe, puis l'appli se relance depuis son dossier et ce lancement se ferme : seul un échec revient ici. */
-export const installer = (raccourci: boolean): Promise<void> => invoke<void>('installer', { raccourci });
+export const installer = (raccourci: boolean): Promise<void> => invoke<void>('socle_installer', { raccourci });
 
 /** Installation refusée : l'appli se ferme. */
-export const refuserInstallation = (): Promise<void> => invoke<void>('refuser_installation');
+export const refuserInstallation = (): Promise<void> => invoke<void>('socle_refuser_installation');
 
 export interface InfosMiseAJour {
   nom: string;
@@ -154,13 +154,17 @@ export interface InfosMiseAJour {
 
 /** La mise à jour trouvée au lancement ; null s'il n'y en a pas (ou pas encore). */
 export const miseAJourDisponible = (): Promise<InfosMiseAJour | null> =>
-  invoke<InfosMiseAJour | null>('mise_a_jour_disponible');
+  invoke<InfosMiseAJour | null>('socle_mise_a_jour_disponible');
+
+/** « Vérifier maintenant » : la version trouvée, ou rien quand l'appli est à jour. */
+export const chercherMiseAJour = (): Promise<InfosMiseAJour | null> =>
+  invoke<InfosMiseAJour | null>('socle_chercher_mise_a_jour');
 
 /** Ouvre la page de la release dans le navigateur. */
-export const voirNotes = (): Promise<void> => invoke<void>('voir_notes');
+export const voirNotes = (): Promise<void> => invoke<void>('socle_voir_notes');
 
 /** Télécharge, vérifie et installe, puis l'appli se relance : seul un échec revient ici. */
-export const installerMiseAJour = (): Promise<void> => invoke<void>('installer_mise_a_jour');
+export const installerMiseAJour = (): Promise<void> => invoke<void>('socle_installer_mise_a_jour');
 
 /** Une étape de la désinstallation : ce qu'elle retire, si c'est fait, et le détail. */
 export interface EtapeDesinstallation {
@@ -185,10 +189,10 @@ export interface BilanDesinstallation {
  * effacé une fois l'appli fermée.
  */
 export const desinstaller = (effacerDonnees = false): Promise<BilanDesinstallation> =>
-  invoke<BilanDesinstallation>('desinstaller', { effacerDonnees });
+  invoke<BilanDesinstallation>('socle_desinstaller', { effacerDonnees });
 
 /** Ferme l'appli ; si elle tourne depuis programme\, une copie de l'exe le supprime ensuite. */
-export const fermerApresDesinstallation = (): Promise<void> => invoke<void>('fermer_apres_desinstallation');
+export const fermerApresDesinstallation = (): Promise<void> => invoke<void>('socle_fermer_apres_desinstallation');
 
 /** Une copie du dossier de sauvegardes. */
 export interface Sauvegarde {
@@ -199,10 +203,10 @@ export interface Sauvegarde {
 }
 
 /** Les sauvegardes, la plus récente d'abord. */
-export const listerSauvegardes = (): Promise<Sauvegarde[]> => invoke<Sauvegarde[]>('lister_sauvegardes');
+export const listerSauvegardes = (): Promise<Sauvegarde[]> => invoke<Sauvegarde[]>('socle_lister_sauvegardes');
 
 /** Sauvegarde l'état actuel, puis remet la copie à sa place ; renvoie le fichier restauré. */
-export const restaurerSauvegarde = (nom: string): Promise<string> => invoke<string>('restaurer_sauvegarde', { nom });
+export const restaurerSauvegarde = (nom: string): Promise<string> => invoke<string>('socle_restaurer_sauvegarde', { nom });
 
 /** Un champ qui diffère ; null : absent de ce côté. Les champs qui évoquent un secret sont masqués. */
 export interface Difference {
@@ -219,7 +223,7 @@ export interface Comparaison {
 }
 
 export const comparerSauvegarde = (nom: string): Promise<Comparaison> =>
-  invoke<Comparaison>('comparer_sauvegarde', { nom });
+  invoke<Comparaison>('socle_comparer_sauvegarde', { nom });
 
 /** Ce que la reprise des données d'une ancienne version a fait. */
 export interface BilanReprise {
@@ -229,16 +233,16 @@ export interface BilanReprise {
   nonRepris: string[];
 }
 
-export const bilanReprise = (): Promise<BilanReprise | null> => invoke<BilanReprise | null>('bilan_reprise');
+export const bilanReprise = (): Promise<BilanReprise | null> => invoke<BilanReprise | null>('socle_bilan_reprise');
 
 /** L'interface de la fenêtre principale est montée : sans cet appel, le cœur la dit vide au bout de 30 s. */
-export const interfaceMontee = (): Promise<void> => invoke<void>('interface_montee');
+export const interfaceMontee = (): Promise<void> => invoke<void>('socle_interface_montee');
 
 /** Une erreur JavaScript de l'interface, notée au journal (cinq au plus par lancement). */
-export const erreurInterface = (message: string): Promise<void> => invoke<void>('erreur_interface', { message });
+export const erreurInterface = (message: string): Promise<void> => invoke<void>('socle_erreur_interface', { message });
 
 /** La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? Ensuite, l'événement « visibilite » le dit. */
-export const fenetreAffichee = (): Promise<boolean> => invoke<boolean>('fenetre_affichee');
+export const fenetreAffichee = (): Promise<boolean> => invoke<boolean>('socle_fenetre_affichee');
 
 /** Un reste de l'ancienne version (`Appli::ancienne_version`). */
 export interface ResteAncien {
@@ -259,6 +263,8 @@ export interface ApercuAncienneVersion {
   enCours: string[];
   /** Le rangement a déjà été proposé à l'ouverture de la fenêtre (une fois seulement). */
   proposee: boolean;
+  /** Ce que l'appli veut dire avant le rangement (« l'ancienne version ne se lancera plus »), ou null. */
+  avertissement?: string | null;
 }
 
 /** Ce que le rangement a fait. */
@@ -271,14 +277,14 @@ export interface RangementAncienneVersion {
 
 /** Rien si l'appli ne déclare pas d'ancienne version. */
 export const apercuAncienneVersion = (): Promise<ApercuAncienneVersion | null> =>
-  invoke<ApercuAncienneVersion | null>('apercu_ancienne_version');
+  invoke<ApercuAncienneVersion | null>('socle_apercu_ancienne_version');
 
 /** Note que la fenêtre a proposé d'elle-même le rangement : elle ne le refera plus. */
-export const ancienneVersionProposee = (): Promise<void> => invoke<void>('ancienne_version_proposee');
+export const ancienneVersionProposee = (): Promise<void> => invoke<void>('socle_ancienne_version_proposee');
 
 /** Range les restes dans `sauvegardes\ancienne-version-<date>\` ; rien n'est supprimé. */
 export const rangerAncienneVersion = (): Promise<RangementAncienneVersion> =>
-  invoke<RangementAncienneVersion>('ranger_ancienne_version');
+  invoke<RangementAncienneVersion>('socle_ranger_ancienne_version');
 
 /** Une tâche longue, telle que l'appli la décrit (événement « tache »). */
 export interface Avancement {
@@ -291,7 +297,7 @@ export interface Avancement {
 }
 
 /** Demande l'annulation d'une tâche : elle s'arrête à son prochain pas. */
-export const annulerTache = (id: number): Promise<boolean> => invoke<boolean>('annuler_tache', { id });
+export const annulerTache = (id: number): Promise<boolean> => invoke<boolean>('socle_annuler_tache', { id });
 
 /**
  * Événements envoyés par l'appli : « etat-icone » (le menu relit son état), « aller-a » (page ou dialogue à
@@ -309,19 +315,19 @@ export interface Filtre {
 
 /** La fenêtre « Ouvrir » de Windows ; une liste vide si l'utilisateur annule. */
 export const choisirFichiers = (options: { titre?: string; filtres?: Filtre[]; plusieurs?: boolean } = {}): Promise<string[]> =>
-  invoke<string[]>('choisir_fichiers', { options });
+  invoke<string[]>('socle_choisir_fichiers', { options });
 
 /** La fenêtre « Choisir un dossier » de Windows ; null si l'utilisateur annule. */
 export const choisirDossier = (titre?: string): Promise<string | null> =>
-  invoke<string | null>('choisir_dossier', { titre: titre ?? null });
+  invoke<string | null>('socle_choisir_dossier', { titre: titre ?? null });
 
 /** La fenêtre « Enregistrer sous » de Windows ; null si l'utilisateur annule. Rien n'est écrit ici. */
 export const choisirEnregistrement = (
   options: { titre?: string; nomPropose?: string; filtres?: Filtre[] } = {},
-): Promise<string | null> => invoke<string | null>('choisir_enregistrement', { options });
+): Promise<string | null> => invoke<string | null>('socle_choisir_enregistrement', { options });
 
 /** Les fichiers passés à l'appli au lancement (double-clic dans l'Explorateur), une seule fois. */
-export const fichiersOuverts = (): Promise<string[]> => invoke<string[]>('fichiers_ouverts');
+export const fichiersOuverts = (): Promise<string[]> => invoke<string[]>('socle_fichiers_ouverts');
 
 /** Un type de fichier que l'appli déclare, et son association. */
 export interface EtatAssociation {
@@ -333,11 +339,11 @@ export interface EtatAssociation {
   parDefaut: boolean;
 }
 
-export const lireAssociations = (): Promise<EtatAssociation[]> => invoke<EtatAssociation[]>('lire_associations');
+export const lireAssociations = (): Promise<EtatAssociation[]> => invoke<EtatAssociation[]>('socle_lire_associations');
 
 /** Associe ou dissocie un type déclaré ; renvoie l'état relu de tous les types. */
 export const reglerAssociation = (extension: string, active: boolean): Promise<EtatAssociation[]> =>
-  invoke<EtatAssociation[]>('regler_association', { extension, active });
+  invoke<EtatAssociation[]>('socle_regler_association', { extension, active });
 
 /** Un fichier de la liste des récents (`Appli::fichiers_recents`). */
 export interface FichierRecent {
@@ -349,16 +355,16 @@ export interface FichierRecent {
 }
 
 /** Les fichiers récents, le plus récent d'abord ; null si l'appli n'en garde pas. */
-export const lireRecents = (): Promise<FichierRecent[] | null> => invoke<FichierRecent[] | null>('lire_recents');
+export const lireRecents = (): Promise<FichierRecent[] | null> => invoke<FichierRecent[] | null>('socle_lire_recents');
 
 /** Met un fichier que l'appli vient d'ouvrir en tête des récents ; il doit avoir été choisi par l'utilisateur. */
-export const noterRecent = (chemin: string): Promise<void> => invoke<void>('noter_recent', { chemin });
+export const noterRecent = (chemin: string): Promise<void> => invoke<void>('socle_noter_recent', { chemin });
 
 /** Rend un fichier de la liste de nouveau accessible, avant que l'appli le rouvre. */
-export const rouvrirRecent = (chemin: string): Promise<void> => invoke<void>('rouvrir_recent', { chemin });
+export const rouvrirRecent = (chemin: string): Promise<void> => invoke<void>('socle_rouvrir_recent', { chemin });
 
 /** Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas. */
-export const viderRecents = (): Promise<void> => invoke<void>('vider_recents');
+export const viderRecents = (): Promise<void> => invoke<void>('socle_vider_recents');
 
 /** Les fichiers déposés sur la fenêtre (`fichiers-deposes`) ou ouverts depuis l'Explorateur appli ouverte (`fichiers-ouverts`). */
 export const ecouterFichiers = (
@@ -371,13 +377,13 @@ export const ecouterFichiers = (
  * regarde ailleurs. Rend false sans rien montrer si le réglage est décoché ou si la fenêtre est devant.
  */
 export const notifier = (titre: string, texte: string): Promise<boolean> =>
-  invoke<boolean>('notifier', { titre, texte });
+  invoke<boolean>('socle_notifier', { titre, texte });
 
 /**
  * Ouvre une page dans le navigateur de l'utilisateur (module « liens ») : en HTTPS, vers un hôte que l'appli déclare
  * (`Appli::liens`). Une autre adresse est refusée avec la raison.
  */
-export const ouvrirLien = (adresse: string): Promise<void> => invoke<void>('ouvrir_lien', { adresse });
+export const ouvrirLien = (adresse: string): Promise<void> => invoke<void>('socle_ouvrir_lien', { adresse });
 
 /** Un raccourci clavier global de l'appli (module « raccourcis »), tel que les Paramètres le montrent. */
 export interface EtatRaccourci {
@@ -393,7 +399,7 @@ export interface EtatRaccourci {
   probleme: string | null;
 }
 
-export const lireRaccourcis = (): Promise<EtatRaccourci[]> => invoke<EtatRaccourci[]>('lire_raccourcis');
+export const lireRaccourcis = (): Promise<EtatRaccourci[]> => invoke<EtatRaccourci[]>('socle_lire_raccourcis');
 
 /**
  * Change un raccourci (`Ctrl+Alt+K`), ou le coupe avec un texte vide. Rend l'état des raccourcis et les réglages tels
@@ -403,7 +409,7 @@ export const reglerRaccourci = (
   id: string,
   combinaison: string,
 ): Promise<{ raccourcis: EtatRaccourci[]; reglages: Reglages }> =>
-  invoke<{ raccourcis: EtatRaccourci[]; reglages: Reglages }>('regler_raccourci', { id, combinaison });
+  invoke<{ raccourcis: EtatRaccourci[]; reglages: Reglages }>('socle_regler_raccourci', { id, combinaison });
 
 /** Une action demandée par une autre appli (module « echanges »), à accepter ou refuser. */
 export interface DemandeAccord {
@@ -421,10 +427,10 @@ export interface EtatEchanges {
   proposes: [string, string, 'lecture' | 'action'][];
 }
 
-export const lireEchanges = (): Promise<EtatEchanges> => invoke<EtatEchanges>('lire_echanges');
+export const lireEchanges = (): Promise<EtatEchanges> => invoke<EtatEchanges>('socle_lire_echanges');
 
 export const repondreEchange = (numero: number, accepte: boolean): Promise<void> =>
-  invoke<void>('repondre_echange', { numero, accepte });
+  invoke<void>('socle_repondre_echange', { numero, accepte });
 
 export function ecouterEchanges(genre: 'echange-a-accepter', rappel: (d: DemandeAccord) => void): Promise<UnlistenFn>;
 export function ecouterEchanges(genre: 'echange-traite', rappel: (numero: number) => void): Promise<UnlistenFn>;

@@ -53,7 +53,7 @@ fn exes_de_l_appli(etat: &Etat) -> Vec<PathBuf> {
     exes
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_infos_installation")]
 pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstallation {
     let programme = etat.dossier.programme();
     let lien = raccourci::chemin(&app);
@@ -72,6 +72,7 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
 }
 
 /// L'appli tourne-t-elle avec les droits administrateur ?
+#[cfg(feature = "droits")]
 pub(super) fn est_eleve() -> bool {
     systeme::est_eleve()
 }
@@ -79,7 +80,7 @@ pub(super) fn est_eleve() -> bool {
 /// Installe, puis relance l'appli depuis `programme\` et arrête ce lancement. En cas d'échec, rien n'a changé et
 /// le message dit pourquoi.
 // Sur un fil à part : la copie ne fige pas la fenêtre.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_installer")]
 pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Result<(), String> {
     // Contrat : un exe élevé ne se lance pas depuis un dossier qu'un programme sans droits peut modifier. Une
     // appli lancée normalement n'a pas besoin des droits administrateur pour se ranger dans le dossier de données.
@@ -109,6 +110,7 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
         }
     }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
+    let de_cote = installation::a_mettre_de_cote(&etat.dossier.programme());
     let installe = installation::installer(&exe, &Chemins::du_dossier(&etat.dossier)).map_err(|e| e.0)?;
     if let Some(raison) = super::non_reservee(&etat.dossier) {
         return Err(raison);
@@ -118,6 +120,12 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
         identite::version(),
         etat.dossier.programme().display()
     );
+    if let Some(de_cote) = de_cote {
+        bilan.push_str(&format!(
+            ", ancienne version gardée entière dans {}",
+            de_cote.display()
+        ));
+    }
     if raccourci {
         let exes = exes_de_l_appli(&etat);
         let exes: Vec<&Path> = exes.iter().map(PathBuf::as_path).collect();
@@ -164,7 +172,7 @@ pub fn relancer(app: &AppHandle, exe: &Path) -> Result<(), String> {
 
 /// L'installation est refusée : l'appli se ferme (décision 0008), sans rien avoir écrit hors de son dossier de
 /// données.
-#[tauri::command]
+#[tauri::command(rename = "socle_refuser_installation")]
 pub fn refuser_installation(app: AppHandle, etat: State<'_, Etat>) {
     journal::consigner(&etat.dossier, "installation", "refusée : l'appli se ferme");
     app.exit(0);

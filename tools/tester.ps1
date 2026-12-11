@@ -186,6 +186,28 @@ try {
     Verifier $refuse "vitrine.ps1 refuse un sujet invalide"
     [IO.File]::WriteAllText($ficheEssai, $ficheOrigine)
 
+    # Les accents de GitHub se lisent justes, même dans une console en page de codes 850 (issue #209) : un faux gh, en
+    # tête du PATH, répond en UTF-8 comme le vrai.
+    $fauxGh = Join-Path $c '.work\faux-gh'
+    New-Item -ItemType Directory -Path $fauxGh -Force | Out-Null
+    $utf8 = New-Object Text.UTF8Encoding $false
+    $corps = '{"description":"Une appli pour essayer le modèle.","homepage":"https://github.com/ZedjeK/Aria-Essai/releases/latest","topics":[]}'
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'depot.json'), $corps, $utf8)
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'image.json'), '{"data":{"repository":{"usesCustomOpenGraphImage":true}}}', $utf8)
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'gh.cmd'), "@if `"%2`"==`"graphql`" (type `"%~dp0image.json`") else (type `"%~dp0depot.json`")`r`n", $utf8)
+    $essai = "`$avant = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(850)
+        try { & '$vitrine' -Montrer -Depot 'ZedjeK/Aria-Essai'; if ([Console]::OutputEncoding.CodePage -ne 850) { throw 'encodage changé' } }
+        finally { [Console]::OutputEncoding = `$avant }"
+    $cheminOrigine = $env:PATH
+    $env:PATH = "$fauxGh;$cheminOrigine"
+    try { & $hote -NoProfile -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($essai))) | Out-Null }
+    finally { $env:PATH = $cheminOrigine }
+    Verifier ($LASTEXITCODE -eq 0) "vitrine.ps1 tourne dans une console en page de codes 850, et la lui rend"
+    $avantEssai = @(Get-ChildItem -LiteralPath (Join-Path $c '.work') -Filter 'vitrine-avant-*.json')
+    Verifier ($avantEssai.Count -eq 1) "vitrine.ps1 enregistre l'état d'avant"
+    $descriptionLue = ([IO.File]::ReadAllText($avantEssai[0].FullName, $utf8) | ConvertFrom-Json).description
+    Verifier ($descriptionLue -ceq 'Une appli pour essayer le modèle.') "vitrine.ps1 lit les accents de GitHub dans une console en page de codes 850 ($descriptionLue)"
+
     Write-Host "2. Un port déjà pris est refusé"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8075

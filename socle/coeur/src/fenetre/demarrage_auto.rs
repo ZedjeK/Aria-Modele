@@ -101,13 +101,13 @@ fn inscrire(dossier: &crate::Dossier, actif: bool) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_demarrage_auto")]
 pub fn lire_demarrage_auto(etat: State<'_, Etat>) -> bool {
     est_actif(&etat.dossier)
 }
 
 /// Coche ou décoche « Démarrer avec Windows », et renvoie l'état relu ensuite.
-#[tauri::command]
+#[tauri::command(rename = "socle_regler_demarrage_auto")]
 pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool) -> Result<bool, String> {
     inscrire(&etat.dossier, actif)
         .map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))?;

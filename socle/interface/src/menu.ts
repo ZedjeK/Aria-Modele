@@ -25,4 +25,12 @@ export interface Pastille {
   nom: string;
   detail: string;
   ton: Ton;
+  /** Une part de ce que suit la pastille, de 0 à 1 (la mémoire d'une carte graphique) : un fond la montre. */
+  remplissage?: number | undefined;
+}
+
+/** La part remplie d'une pastille, en pourcentage CSS, bornée à 0-100 % ; rien sans valeur lisible. */
+export function partRemplie(remplissage: number | undefined): string | undefined {
+  if (remplissage === undefined || !Number.isFinite(remplissage)) return undefined;
+  return `${(Math.min(1, Math.max(0, remplissage)) * 100).toFixed(1)}%`;
 }

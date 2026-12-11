@@ -187,9 +187,9 @@ l'installation, à la mise à jour et au lancement, ignore les variables `WEBVIE
 créées sans droits. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
 dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charge rien qui s'y trouve (un moteur va dans
 le dossier réservé). « Démarrer avec Windows » pose pour elle une tâche planifiée aux privilèges les plus élevés, à
-l'ouverture de session, que la désinstallation retire. L'exe publié demande aussi les droits à Windows par son manifeste : le squelette l'apporte
-(`appli/administrateur.manifest`), activé par `ELEVEE_EN_PERMANENCE` dans `appli/build.rs`. Les deux vont ensemble ;
-compilée en développement, l'appli tourne sans droits.
+l'ouverture de session, que la désinstallation retire. L'exe publié demande aussi les droits à Windows par son
+manifeste : le squelette l'apporte (`appli/administrateur.manifest`), activé par `ELEVEE_EN_PERMANENCE` dans
+`appli/build.rs`. Les deux vont ensemble ; compilée en développement, l'appli tourne sans droits.
 
 ### Échanges entre applis
 
@@ -281,6 +281,9 @@ Appli::new(contexte, commandes)
     })
 ```
 
+Une phrase que le socle ne peut pas deviner (l'ancienne version ne se lancera plus, une fonction attend encore d'être
+reprise) se dit avant le rangement, dans le dialogue : `.avertir_ancienne_version("…")`.
+
 Restes vus sur les postes après une refonte : l'exe et le journal de l'ancienne version à la racine de son dossier,
 son entrée de `Run`, et dans `AppData` son WebView (`Roaming\<Nom>.exe\EBWebView`), son installation
 (`Local\Programs\<Nom>`) et son cache (`Local\<Nom>`). Une ancienne version qui n'est pas déclarée n'est jamais
@@ -309,14 +312,14 @@ Appli::new(…).empecher_mise_a_jour(|app| {
 
 - `empecher_mise_a_jour(occupee)`, où `occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static` rend
   `Some(raison)` quand la mise à jour doit attendre, `None` sinon.
-- `installer_mise_a_jour` la demande avant le téléchargement, puis de nouveau juste avant de remplacer l'exe (le zip
+- `socle_installer_mise_a_jour` la demande avant le téléchargement, puis de nouveau juste avant de remplacer l'exe (le zip
   téléchargé est alors effacé). Le dialogue de mise à jour montre « mise à jour impossible pour l'instant :
   <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
 - Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
 
 ### Fenêtre vide
 
-L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `interface_montee`, ligne
+L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
 sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
@@ -340,6 +343,11 @@ compilé.
 les siennes ; les capacités des fenêtres du socle (`src/fenetre/capacite-*.json`) sont ajoutées au lancement. Une
 commande ajoutée au socle s'ajoute dans `liste.rs`, dans `commandes_du_socle` (`src/fenetre/mod.rs`) et dans la
 capacité de sa fenêtre ; les tests vérifient que les trois se suivent.
+
+Le nom d'une commande du socle commence par `socle_` (`#[tauri::command(rename = "socle_identite")]` sur la fonction
+`identite`) : le socle répond avant l'appli, et une commande d'appli de même nom ne serait plus jamais appelée. Une appli
+ne prend donc jamais ce préfixe. Son interface n'a rien à savoir de ces noms : elle passe par les fonctions du paquet
+`aria-interface`, qui se monte toujours avec la crate.
 
 ## Paquet `aria-interface`
 
@@ -374,7 +382,8 @@ la rogne pas ; un défilement ou un changement de taille de la fenêtre la ferme
 Le snippet `contenu(page, outils)` de `Fenetre` donne à chaque page de l'appli ses `Outils` : `identite`,
 `reglages`, `signaler(texte, erreur?)` pour la ligne d'état, et `ouvrir(page)`, qui ouvre une autre page du menu
 comme un clic dans le menu latéral (une carte de l'accueil qui mène à sa page, un lien vers « parametres »). `ouvrir`
-rend `false` sans rien changer si la page n'est pas dans le menu.
+rend `false` sans rien changer si la page n'est pas dans le menu. Le message de la ligne d'état reste à la page où il
+a été donné : changer de page l'efface. Sur une page qui défile, il reste en vue en bas de la zone.
 
 ```svelte
 <Bouton onclick={() => outils.ouvrir('https')}>Régler le HTTPS</Bouton>
@@ -382,9 +391,10 @@ rend `false` sans rien changer si la page n'est pas dans le menu.
 
 Le banc de rendu, `npm run rendu` dans `socle/interface`, monte la fenêtre avec des données factices dans Edge (Chrome
 hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 × 600 à 2560 × 1440, sur l'Accueil, le
-Journal et les Paramètres. Il échoue si quelque chose déborde sur le côté, si le chemin ou une pastille passe sur deux
-lignes, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si un point de la bande du
-haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
+Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`). Il échoue si quelque chose déborde sur
+le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
+si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
+un point de la bande du haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
 dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
@@ -395,8 +405,14 @@ largeur de la zone, même sur un très grand écran, se déclare `pleine: true` 
 utile reste à vérifier par l'appli à 900 × 600, où ces pages sont aussi étroites que les autres.
 
 Une page qui doit remplir la hauteur de la fenêtre au lieu de défiler (un éditeur) se déclare `pleineHauteur: true`,
-seule ou avec `large` ou `pleine`. La page ne défile plus : un `Panneau etire` ou une `ZoneDepot etire` y prend toute
-la hauteur qui reste, et la donne à son dernier élément (la zone de texte).
+seule ou avec `large` ou `pleine`. Un `Panneau etire` ou une `ZoneDepot etire` y prend toute la hauteur qui reste, et
+la donne à son dernier élément (la zone de texte). Ils gardent une hauteur plancher (220 px et 280 px) : fenêtre trop
+basse, c'est la page qui défile. Un bloc de l'appli posé entre la page et eux ne porte pas `min-height: 0`, qui
+annulerait ce plancher.
+
+Pour rendre encore de la place au contenu, `serree: true` réduit les marges et les écarts de la page, et
+`<Panneau titre="Document" titreCache>` ne montre plus son titre quand un onglet le dit déjà ; les lecteurs d'écran le
+lisent toujours.
 
 ```svelte
 <ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>
@@ -437,6 +453,29 @@ ligne d'état le dit.
 
 `lire` rend `unknown` : la valeur vient d'un fichier, elle se vérifie avant usage (une valeur absente ou inattendue
 reprend sa valeur par défaut). Côté Rust, l'appli relit les mêmes valeurs dans `Reglages::appli`.
+
+La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`socle_enregistrer_reglages` reçoit les réglages lus) : une
+appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée
+à la fois par la fenêtre et par l'appli prend celle de la fenêtre. La fenêtre, elle, ne les relit qu'à son ouverture.
+
+### Page d'ouverture et assistant de l'appli
+
+La fenêtre s'ouvre sur la première page des familles de l'appli ; `accueil="plateau"` en choisit une autre. Une appli
+qui a son propre assistant de premier lancement (installer un moteur, par exemple) le donne à `Fenetre` : le socle
+n'ouvre plus le sien, « Revoir l'assistant » appelle le sien, et la proposition de ranger l'ancienne version attend
+qu'il soit vu.
+
+```svelte
+<Fenetre {logo} {familles} accueil="plateau" ouvrirAssistant={() => (assistant = true)}>
+```
+
+L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu` quand il est terminé.
+
+### Pastille remplie et « Vérifier maintenant »
+
+Une pastille d'état peut montrer une part de ce qu'elle suit : `remplissage`, de 0 à 1 (la mémoire d'une carte
+graphique), teinte son fond. Les Paramètres ont un bouton « Vérifier maintenant », qui cherche une version à la demande
+de l'utilisateur, que la recherche au lancement soit cochée ou non.
 
 ### Appli à une seule page
 
@@ -504,7 +543,7 @@ Ce que reçoit le motif (`ElementFond`) :
 
 Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs : coupé si `fond.actif` est faux ou si
 Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
-`visibilite` et la commande `fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
+`visibilite` et la commande `socle_fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
 au plus (`IMAGES_PAR_SECONDE`), durée d'un passage selon `fond.vitesse`, nombre
 d'éléments entre `fond.minimum` et `fond.maximum`. Un motif qui lève une erreur arrête le fond, qui le dit une fois dans
 la console.

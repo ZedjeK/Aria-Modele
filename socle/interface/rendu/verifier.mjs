@@ -1,12 +1,16 @@
 // Banc de rendu du socle : compile l'appli d'essai (rendu/), la montre dans un navigateur à cinq tailles, de la plus
 // petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, une page large (Atelier),
-// le Journal et les Paramètres, et vérifie :
-// - rien ne déborde sur le côté ;
+// l'Éditeur (pleine hauteur), le Journal et les Paramètres, et vérifie :
+// - rien ne déborde sur le côté, dialogue « Restaurer » du Journal compris ;
 // - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
+// - les pastilles ne passent pas sous les boutons de la fenêtre, et le chemin garde une place lisible ;
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
+// - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
+// - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
+// - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé), sinon Chrome ; la variable
@@ -31,6 +35,7 @@ const TAILLES = [
 const PAGES = [
   ['accueil', null],
   ['atelier', 'Atelier'],
+  ['editeur', 'Éditeur'],
   ['journal', 'Journal'],
   ['parametres', 'Paramètres'],
 ];
@@ -108,6 +113,43 @@ function mesurer() {
     }
   }
 
+  const etat = document.querySelector('.etat-direct');
+  const boutons = document.querySelector('.barre .boutons');
+  if (etat && boutons) {
+    const visibles = [...etat.querySelectorAll('li')].map((li) => li.getBoundingClientRect()).filter((r) => r.width > 0);
+    const bord = Math.min(etat.getBoundingClientRect().right, Math.max(...visibles.map((r) => r.right)));
+    if (bord > boutons.getBoundingClientRect().left + 1) problemes.push('pastilles sous les boutons de la fenêtre');
+  }
+  const chemin = document.querySelector('.chemin');
+  if (chemin && chemin.getBoundingClientRect().width < 80) {
+    problemes.push(`chemin réduit à ${Math.round(chemin.getBoundingClientRect().width)} px`);
+  }
+
+  // Sous un titre, le sous-titre garde son écart, dans une page comme dans une ZoneDepot.
+  const titre = document.querySelector('.page h1');
+  const sousTitre = document.querySelector('.page .sous-titre');
+  if (titre && sousTitre && sousTitre.getBoundingClientRect().top - titre.getBoundingClientRect().bottom < 4) {
+    problemes.push('sous-titre collé au titre');
+  }
+  const etire = document.querySelector('.page .panneau.etire');
+  const ligneEtat = document.querySelector('.page > .etat');
+  if (etire && ligneEtat) {
+    const r = etire.getBoundingClientRect();
+    if (r.height < 150) problemes.push(`panneau étiré écrasé à ${Math.round(r.height)} px`);
+    if (r.bottom > ligneEtat.getBoundingClientRect().top + 1) problemes.push("panneau étiré par-dessus la ligne d'état");
+  }
+  const contenuMenu = document.querySelector('.menu > .contenu');
+  if (contenuMenu && contenuMenu.getBoundingClientRect().height < 130) {
+    problemes.push(`contenu du menu écrasé à ${Math.round(contenuMenu.getBoundingClientRect().height)} px`);
+  }
+
+  for (const onglet of document.querySelectorAll('.onglets .onglet')) {
+    const fond = onglet.querySelector('span');
+    const vide = onglet.getBoundingClientRect().height - fond.getBoundingClientRect().height;
+    if (vide > 3) problemes.push(`sous-onglet « ${fond.textContent} » : ${Math.round(vide)} px de barres autour du fond`);
+    if (fond.getBoundingClientRect().height > 50) problemes.push(`sous-onglet « ${fond.textContent} » sur deux lignes`);
+  }
+
   // Les règles de Tauri (drag.js) : un élément cliquable sans l'attribut bloque ; "deep" attrape tout le sous-arbre ;
   // l'attribut nu n'attrape que l'élément lui-même.
   const cliquables = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY']);
@@ -141,6 +183,33 @@ function mesurer() {
   return problemes;
 }
 
+/** Le dialogue ouvert : tout son cadre, boutons compris, dans la fenêtre, sans défilement sur le côté. */
+function mesurerDialogue() {
+  const cadre = document.querySelector('[role="dialog"]');
+  if (!cadre) return ['dialogue introuvable'];
+  const problemes = [];
+  const r = cadre.getBoundingClientRect();
+  if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) {
+    problemes.push(`cadre hors de la fenêtre : ${Math.round(r.left)}..${Math.round(r.right)} sur ${innerWidth}`);
+  }
+  const titre = cadre.querySelector('h2').getBoundingClientRect();
+  const devant = document.elementFromPoint(titre.left + 40, titre.top + titre.height / 2);
+  if (!devant || !cadre.contains(devant)) problemes.push('titre du dialogue caché');
+  const dedans = cadre.querySelector('.dedans');
+  if (dedans && dedans.scrollWidth > dedans.clientWidth + 1) problemes.push('contenu plus large que le dialogue');
+  return problemes;
+}
+
+/** Après un geste qui donne un message : la ligne d'état se lit dans la fenêtre, sans défiler. */
+function mesurerEtat() {
+  const etat = document.querySelector('.page > .etat');
+  if (!etat || !etat.textContent.trim()) return ["pas de message dans la ligne d'état"];
+  const r = etat.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight + 1) return [`ligne d'état hors de vue : ${Math.round(r.top)} px sur ${innerHeight}`];
+  const devant = document.elementFromPoint(r.left + 10, r.top + r.height / 2);
+  return devant && etat.contains(devant) ? [] : ["ligne d'état cachée sous le contenu de la page"];
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -168,7 +237,8 @@ const navigateur = await lancerNavigateur();
 let echecs = 0;
 try {
   // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
-  for (const [variante, suffixe] of [['', ''], ['menu-', '?menu']])
+  // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
+  for (const [variante, suffixe] of [['', ''], ['menu-', '?menu'], ['tache-', '?menu&tache']])
   for (const [largeur, hauteur] of TAILLES) {
     const page = await navigateur.newPage({ viewport: { width: largeur, height: hauteur } });
     const erreurs = [];
@@ -188,6 +258,42 @@ try {
       else {
         echecs += problemes.length;
         for (const p of problemes) console.log(`  ÉCHEC  ${etiquette} : ${p}`);
+      }
+      if (nom === 'journal') {
+        // Le dialogue de restauration, avec un chemin et un JSON longs : entièrement dans la fenêtre.
+        await page.getByRole('button', { name: 'Restaurer', exact: true }).first().click();
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-restaurer.png`) });
+        const dialogue = await page.evaluate(mesurerDialogue);
+        if (dialogue.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, dialogue`);
+        else {
+          echecs += dialogue.length;
+          for (const p of dialogue) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, dialogue : ${p}`);
+        }
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
+      }
+      if (nom === 'parametres') {
+        // Un réglage changé au milieu d'une page qui défile : « Réglages enregistrés. » se voit.
+        await page.getByLabel('Chercher une nouvelle version').click();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-etat.png`) });
+        const etat = await page.evaluate(mesurerEtat);
+        if (etat.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, ligne d'état`);
+        else {
+          echecs += etat.length;
+          for (const p of etat) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, ligne d'état : ${p}`);
+        }
+        // Puis tout en bas, et le Journal : il s'ouvre en haut.
+        await page.evaluate(() => document.querySelector('.page').scrollTo(0, 1e6));
+        await page.getByRole('button', { name: 'Journal', exact: true }).first().click();
+        await page.waitForTimeout(400);
+        const defile = await page.evaluate(() => Math.round(document.querySelector('.page').scrollTop));
+        if (defile === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, page ouverte en haut`);
+        else {
+          echecs += 1;
+          console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, page ouverte à ${defile} px du haut`);
+        }
       }
     }
     await page.close();

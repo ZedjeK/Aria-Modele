@@ -5,7 +5,7 @@
 
 use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
-use crate::{Reglages, ancienne_version, diagnostic, identite, installation, journal, reprise};
+use crate::{Reglages, ancienne_version, diagnostic, donnees, identite, installation, journal, reprise};
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -35,7 +35,7 @@ pub struct Garde {
     pourquoi: &'static str,
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_identite")]
 pub fn identite(etat: State<'_, Etat>) -> Identite {
     Identite {
         nom: identite::nom(),
@@ -52,19 +52,26 @@ pub fn identite(etat: State<'_, Etat>) -> Identite {
     }
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_reglages")]
 pub fn lire_reglages(etat: State<'_, Etat>) -> Reglages {
     Reglages::charger(&etat.dossier)
 }
 
 /// Enregistre les réglages et renvoie ceux qui ont vraiment été écrits (bornes ramenées).
-#[tauri::command]
+#[tauri::command(rename = "socle_enregistrer_reglages")]
 pub fn enregistrer_reglages(
     #[allow(unused_variables)] app: tauri::AppHandle,
     etat: State<'_, Etat>,
     reglages: Reglages,
+    avant: Option<Reglages>,
 ) -> Result<Reglages, String> {
-    let reglages = reglages.assaini();
+    let mut reglages = reglages.assaini();
+    // La fenêtre dit ce qu'elle avait lu : seuls ses changements s'écrivent, le reste du fichier est gardé.
+    if let Some(avant) = avant {
+        reglages = Reglages::fusionner(&avant.assaini(), &reglages, &Reglages::charger(&etat.dossier))
+            .map_err(|e| format!("réglages non enregistrés : {e}"))?
+            .assaini();
+    }
     reglages
         .enregistrer(&etat.dossier)
         .map_err(|e| format!("réglages non enregistrés : {e}"))?;
@@ -79,7 +86,7 @@ pub fn enregistrer_reglages(
 }
 
 /// Les dernières opérations du journal, la plus récente d'abord.
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_journal")]
 pub fn lire_journal(etat: State<'_, Etat>) -> Vec<Operation> {
     let mut operations = journal::lire(&etat.dossier);
     operations.reverse();
@@ -87,14 +94,14 @@ pub fn lire_journal(etat: State<'_, Etat>) -> Vec<Operation> {
 }
 
 /// Quitte l'appli, icône de notification comprise.
-#[tauri::command]
+#[tauri::command(rename = "socle_quitter")]
 pub fn quitter(app: AppHandle) {
     app.exit(0);
 }
 
 /// Le diagnostic à coller dans un signalement de bug : rien n'est envoyé, l'interface le copie dans le
 /// presse-papiers. Aucun secret, et le chemin du profil devient `%USERPROFILE%` (voir `crate::diagnostic`).
-#[tauri::command]
+#[tauri::command(rename = "socle_diagnostic")]
 pub fn diagnostic(etat: State<'_, Etat>) -> String {
     let build = std::env::current_exe()
         .ok()
@@ -110,29 +117,30 @@ pub fn diagnostic(etat: State<'_, Etat>) -> String {
 }
 
 /// Les sauvegardes du dossier de données, la plus récente d'abord.
-#[tauri::command]
+#[tauri::command(rename = "socle_lister_sauvegardes")]
 pub fn lister_sauvegardes(etat: State<'_, Etat>) -> Vec<Sauvegarde> {
     sauvegardes::lister(&etat.dossier)
 }
 
 /// Restaure une sauvegarde après avoir sauvegardé l'état actuel ; l'interface relit ce qui a pu changer
 /// (événement « restauree »).
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_restaurer_sauvegarde")]
 pub fn restaurer_sauvegarde(app: AppHandle, etat: State<'_, Etat>, nom: String) -> Result<String, String> {
     let fichier = sauvegardes::restaurer(&etat.dossier, &nom)?;
-    let _ = app.emit("restauree", fichier.display().to_string());
-    Ok(fichier.display().to_string())
+    let fichier = donnees::chemin_lisible(&fichier);
+    let _ = app.emit("restauree", &fichier);
+    Ok(fichier)
 }
 
 /// Ce que la restauration d'une sauvegarde changerait, champ par champ, pour un fichier JSON.
-#[tauri::command]
+#[tauri::command(rename = "socle_comparer_sauvegarde")]
 pub fn comparer_sauvegarde(etat: State<'_, Etat>, nom: String) -> Result<sauvegardes::Comparaison, String> {
     sauvegardes::comparer(&etat.dossier, &nom)
 }
 
 /// L'interface de la fenêtre principale s'est montée : la surveillance de la fenêtre vide s'arrête, et le journal le
 /// note une fois par lancement (« interface montée »). Une autre fenêtre (menu, installation) ne compte pas.
-#[tauri::command]
+#[tauri::command(rename = "socle_interface_montee")]
 pub fn interface_montee(webview: tauri::Webview, etat: State<'_, Etat>) {
     if webview.label() != super::FENETRE {
         return;
@@ -148,7 +156,7 @@ const ERREURS_INTERFACE_MAX: u32 = 5;
 
 /// Une erreur JavaScript de l'interface, notée au journal en une ligne courte (genre « interface ») ; au-delà de
 /// [`ERREURS_INTERFACE_MAX`] par lancement, les suivantes sont ignorées.
-#[tauri::command]
+#[tauri::command(rename = "socle_erreur_interface")]
 pub fn erreur_interface(etat: State<'_, Etat>, message: String) {
     if etat.erreurs_interface.fetch_add(1, Ordering::SeqCst) < ERREURS_INTERFACE_MAX {
         journal::consigner(&etat.dossier, "interface", &ligne_erreur_interface(&message));
@@ -167,30 +175,31 @@ pub(crate) fn ligne_erreur_interface(message: &str) -> String {
 
 /// La fenêtre principale est-elle affichée (ni cachée, ni réduite) ? L'état de départ du fond animé, qui suit
 /// ensuite l'événement `visibilite` : une appli lancée à l'ouverture de session démarre fenêtre cachée.
-#[tauri::command]
+#[tauri::command(rename = "socle_fenetre_affichee")]
 pub fn fenetre_affichee(app: AppHandle) -> bool {
     app.get_webview_window(super::FENETRE)
         .is_none_or(|fenetre| super::affichee(&fenetre))
 }
 
 /// Le bilan de la reprise des données d'une ancienne version, si elle a eu lieu.
-#[tauri::command]
+#[tauri::command(rename = "socle_bilan_reprise")]
 pub fn bilan_reprise(etat: State<'_, Etat>) -> Option<reprise::Bilan> {
     reprise::bilan(&etat.dossier)
 }
 
 /// Ce qui reste de l'ancienne version, si l'appli en déclare (`Appli::ancienne_version`) ; rien sinon. Hors du fil
 /// de l'interface : les tailles et la liste des processus se lisent sur le disque et dans Windows.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_apercu_ancienne_version")]
 pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version::Apercu> {
-    etat.ancienne
-        .as_ref()
-        .map(|restes| ancienne_version::apercu(&etat.dossier, restes))
+    etat.ancienne.as_ref().map(|restes| ancienne_version::Apercu {
+        avertissement: etat.avertissement_ancienne.clone(),
+        ..ancienne_version::apercu(&etat.dossier, restes)
+    })
 }
 
 /// Note que la fenêtre a proposé d'elle-même de ranger l'ancienne version : elle ne le refera plus, le rangement
 /// reste dans les Paramètres.
-#[tauri::command]
+#[tauri::command(rename = "socle_ancienne_version_proposee")]
 pub fn ancienne_version_proposee(etat: State<'_, Etat>) -> Result<(), String> {
     ancienne_version::noter_proposee(&etat.dossier)
         .map_err(|e| format!("le témoin de la proposition n'a pas pu être écrit : {e}"))
@@ -198,7 +207,7 @@ pub fn ancienne_version_proposee(etat: State<'_, Etat>) -> Result<(), String> {
 
 /// Range ce qui reste de l'ancienne version dans `sauvegardes\ancienne-version-<date>\`, à la demande de
 /// l'utilisateur ; rien n'est supprimé.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_ranger_ancienne_version")]
 pub fn ranger_ancienne_version(etat: State<'_, Etat>) -> Result<ancienne_version::Rangement, String> {
     let restes = etat
         .ancienne

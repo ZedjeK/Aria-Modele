@@ -27,10 +27,12 @@
   } from './api';
   import { aProposer } from './ancienne';
   import {
+    pageDeDepart,
     pageExiste,
     pageLarge,
     pagePleine,
     pagePleineHauteur,
+    pageSerree,
     pageSeule,
     type Famille,
     type Outils,
@@ -83,9 +85,18 @@
      * vivent sous la clé `appli` de `reglages.json` (voir `ReglagesAppli`).
      */
     parametres?: Snippet<[ReglagesAppli]> | undefined;
+    /** La page montrée à l'ouverture ; sans elle, ou si elle n'existe pas, la première des familles de l'appli. */
+    accueil?: string | undefined;
+    /**
+     * L'appli a son propre assistant de premier lancement : le socle n'ouvre pas le sien, et « Revoir l'assistant »,
+     * dans les Paramètres, appelle cette fonction. L'appli ouvre elle-même le sien au premier lancement, et pose
+     * `assistantVu` quand il est terminé.
+     */
+    ouvrirAssistant?: (() => void) | undefined;
   }
 
-  let { logo, familles, pastilles = [], contenu, motif, menu, retour, parametres }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif, menu, retour, parametres, accueil, ouvrirAssistant }: Props =
+    $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -104,7 +115,9 @@
   let identite = $state<Identite | null>(null);
   let reglages = $state<Reglages | null>(null);
   // svelte-ignore state_referenced_locally
-  let page = $state<string>(familles[0]?.pages[0]?.id ?? 'journal');
+  let page = $state<string>(pageDeDepart(familles, accueil));
+  /** La zone qui défile : la même pour toutes les pages. */
+  let zonePage = $state<HTMLElement | null>(null);
   let miseAJour = $state<InfosMiseAJour | null>(null);
   let bandeauRange = $state(false);
   let dialogueMiseAJour = $state(false);
@@ -120,6 +133,7 @@
   const large = $derived(pageLarge(toutes, page));
   const pleine = $derived(pagePleine(toutes, page));
   const pleineHauteur = $derived(pagePleineHauteur(toutes, page));
+  const serree = $derived(pageSerree(toutes, page));
   const toutesPastilles: Pastille[] = $derived([
     ...pastilles,
     // Une tâche longue en cours : pastille cyan tant qu'elle tourne.
@@ -146,10 +160,18 @@
     erreur = estErreur;
   }
 
+  /** Change de page : elle s'ouvre en haut, et le message de la ligne d'état reste à celle où il a été donné. */
+  function changerPage(id: string) {
+    if (id === page) return;
+    page = id;
+    zonePage?.scrollTo(0, 0);
+    signaler('');
+  }
+
   /** Ouvre une page du menu, comme un clic dans le menu latéral ; rien si elle n'existe pas. */
   function ouvrir(id: string): boolean {
     if (!pageExiste(toutes, id)) return false;
-    page = id;
+    changerPage(id);
     return true;
   }
 
@@ -189,13 +211,15 @@
     void (async () => {
       try {
         [identite, reglages] = await Promise.all([lireIdentite(), lireReglages()]);
+        lus = $state.snapshot(reglages);
         // Premier lancement : l'assistant présente l'appli et règle l'essentiel.
-        if (!reglages.assistantVu) assistant = true;
+        if (!reglages.assistantVu && !ouvrirAssistant) assistant = true;
         miseAJour ??= await miseAJourDisponible();
         // Après une refonte : ce que l'ancienne version a laissé (son exe, son entrée de démarrage) est proposé au
         // rangement, une seule fois, et pas par-dessus l'assistant : ce sera alors au lancement suivant.
         const ancienne = await apercuAncienneVersion();
-        if (aProposer(ancienne) && !assistant && !dialogueMiseAJour) {
+        const assistantDeLAppli = ouvrirAssistant !== undefined && !reglages.assistantVu;
+        if (aProposer(ancienne) && !assistant && !assistantDeLAppli && !dialogueMiseAJour) {
           ancienneAProposer = ancienne;
           void ancienneVersionProposee().catch((e: unknown) => signaler(messageErreur(e), true));
         }
@@ -205,7 +229,7 @@
     })();
     // « Paramètres », « Voir la mise à jour » et les pages de l'appli dans le menu de l'icône.
     const arretAllerA = ecouter<string>('aller-a', (cible) => {
-      if (cible === 'parametres') page = 'parametres';
+      if (cible === 'parametres') changerPage('parametres');
       else if (cible === 'mise-a-jour') {
         if (miseAJour) dialogueMiseAJour = true;
       } else if (!ouvrir(cible)) signaler(`Page introuvable : ${cible}`, true);
@@ -213,10 +237,15 @@
     suivreTaches();
     // Une sauvegarde restaurée a pu remettre les réglages : ils sont relus.
     const arretRestauree = ecouter<string>('restauree', () => {
-      void lireReglages().then((lus) => (reglages = lus));
+      void lireReglages().then((frais) => {
+        reglages = frais;
+        lus = frais;
+      });
     });
     // Une version plus récente trouvée au lancement (la recherche ne bloque pas l'appli).
     const arretMiseAJour = ecouter<string>('mise-a-jour', () => {
+      // Une version annoncée remontre le bandeau, même rangé par « Plus tard » : c'est lui qui mène à l'installation.
+      bandeauRange = false;
       void miseAJourDisponible().then((infos) => (miseAJour = infos));
     });
     return () => {
@@ -228,12 +257,24 @@
     };
   });
 
+  /**
+   * Les réglages tels que la fenêtre les a lus ou envoyés : l'enregistrement n'écrit que ce qui a changé depuis, et
+   * garde ce que l'appli a écrit de son côté.
+   */
+  let lus: Reglages | undefined;
+
   async function enregistrer() {
     if (!reglages) return;
+    const envoyes = $state.snapshot(reglages);
+    const avant = lus;
+    // Tout de suite : un second enregistrement parti avant la réponse part de ceux-ci.
+    lus = envoyes;
     try {
-      reglages = await enregistrerReglages($state.snapshot(reglages));
+      reglages = await enregistrerReglages(envoyes, avant);
+      lus = $state.snapshot(reglages);
       signaler('Réglages enregistrés.');
     } catch (e) {
+      lus = avant;
       signaler(messageErreur(e), true);
     }
   }
@@ -255,7 +296,7 @@
     familles={montrees}
     familleBas={menu ? familleAppli : undefined}
     contenu={menu ? menuAppli : undefined}
-    bind:page
+    bind:page={() => page, changerPage}
     quitter={identite?.enFond ? () => void quitter() : undefined}
   />
 
@@ -281,7 +322,14 @@
       </Bandeau>
     {/if}
 
-    <div class="page" class:large class:pleine class:pleine-hauteur={pleineHauteur}>
+    <div
+      class="page"
+      class:large
+      class:pleine
+      class:pleine-hauteur={pleineHauteur}
+      class:serree
+      bind:this={zonePage}
+    >
       {#if cachee && retour && (page === 'journal' || page === 'parametres')}
         <div class="retour">
           <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
@@ -296,7 +344,7 @@
             bind:reglages
             {enregistrer}
             {signaler}
-            ouvrirAssistant={() => (assistant = true)}
+            ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
             appli={parametres ? panneauxAppli : undefined}
           />
         {/if}
@@ -304,7 +352,7 @@
         {@render contenu(page, outils)}
       {/if}
 
-      <p class="etat" class:erreur role="status">{etat}</p>
+      <p class="etat" class:erreur class:message={etat !== ''} role="status">{etat}</p>
     </div>
   </main>
 </div>
@@ -357,9 +405,10 @@
       linear-gradient(90deg, rgb(125 249 255 / 6%) 1px, transparent 1px) 0 0 / 40px 40px;
   }
 
+  /* Le chemin garde une place : quand elle manque, ce sont les pastilles qui se resserrent. */
   .chemin {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -404,10 +453,16 @@
     max-width: none;
   }
 
-  /* Une page qui remplit la hauteur ne défile pas : un Panneau ou une ZoneDepot « etire » prend la place qui reste. */
+  /* Une page qui remplit la hauteur : un Panneau ou une ZoneDepot « etire » prend la place qui reste. Elle ne défile
+     que si la fenêtre est trop basse pour leur hauteur plancher. */
   .page.pleine-hauteur {
     min-height: 0;
-    overflow: hidden;
+  }
+
+  /* Une page déclarée serrée : des marges et des écarts réduits, la place va au contenu. */
+  .page.serree {
+    gap: 10px;
+    padding: 10px 16px 12px;
   }
 
   .page :global(h1) {
@@ -434,5 +489,23 @@
 
   .etat.erreur {
     color: var(--rouge);
+  }
+
+  /* Un message se lit là où l'on agit : page qui défile, il reste en bas de la zone, par-dessus le contenu. Son cadre
+     est une ombre, pour que la page ne bouge pas quand il paraît. */
+  .etat.message {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--fond);
+    box-shadow:
+      0 0 0 8px var(--fond),
+      0 0 0 9px var(--ligne);
+  }
+
+  .etat.message.erreur {
+    box-shadow:
+      0 0 0 8px var(--fond),
+      0 0 0 9px var(--rouge);
   }
 </style>

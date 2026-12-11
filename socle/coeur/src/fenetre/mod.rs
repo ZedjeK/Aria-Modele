@@ -67,6 +67,8 @@ pub struct Etat {
     pub effacer_donnees: AtomicBool,
     /// Ce que l'ancienne version a laissé, déclaré par l'appli (`Appli::ancienne_version`).
     pub ancienne: Option<crate::ancienne_version::Restes>,
+    /// Ce que l'appli veut dire avant de la ranger (`Appli::avertir_ancienne_version`).
+    pub avertissement_ancienne: Option<String>,
     /// Les dossiers que l'effacement des données garde (`Appli::garder_a_l_effacement`).
     pub garder_a_l_effacement: &'static [(&'static str, &'static str)],
     /// L'interface de la fenêtre principale s'est montée (commande `interface_montee`) : sans elle, la fenêtre est
@@ -94,6 +96,7 @@ pub struct Appli {
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
+    avertissement_ancienne: Option<String>,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     empechement: Option<mise_a_jour::Empechement>,
@@ -131,6 +134,7 @@ impl Appli {
             menu_icone: &[],
             sur_menu: None,
             ancienne: None,
+            avertissement_ancienne: None,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             empechement: None,
@@ -261,6 +265,14 @@ impl Appli {
     #[must_use]
     pub fn ancienne_version(mut self, restes: crate::ancienne_version::Restes) -> Self {
         self.ancienne = Some(restes);
+        self
+    }
+
+    /// Une phrase de l'appli, montrée avant de ranger l'ancienne version : ce que le socle ne peut pas savoir
+    /// (« L'ancienne version ne se lancera plus. »). Sans effet sans [`Appli::ancienne_version`].
+    #[must_use]
+    pub fn avertir_ancienne_version(mut self, phrase: impl Into<String>) -> Self {
+        self.avertissement_ancienne = Some(phrase.into());
         self
     }
 
@@ -523,6 +535,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         menu_icone,
         sur_menu,
         ancienne,
+        avertissement_ancienne,
         fond_par_defaut: _,
         garder_a_l_effacement,
         empechement,
@@ -585,6 +598,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             desinstallee: AtomicBool::new(false),
             effacer_donnees: AtomicBool::new(false),
             ancienne,
+            avertissement_ancienne,
             garder_a_l_effacement,
             interface_montee: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
@@ -685,6 +699,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         installation::installer,
         installation::refuser_installation,
         mise_a_jour::mise_a_jour_disponible,
+        mise_a_jour::chercher_mise_a_jour,
         mise_a_jour::voir_notes,
         mise_a_jour::installer_mise_a_jour,
         desinstallation::desinstaller,
@@ -959,11 +974,62 @@ mod tests {
 
     #[test]
     fn le_gestionnaire_suit_la_liste() {
-        let mut gestionnaire = commandes_du_gestionnaire();
+        let mut gestionnaire: Vec<String> = commandes_du_gestionnaire()
+            .iter()
+            .map(|c| format!("socle_{c}"))
+            .collect();
         let mut liste: Vec<String> = COMMANDES.iter().map(|c| (*c).to_owned()).collect();
         gestionnaire.sort();
         liste.sort();
         assert_eq!(gestionnaire, liste);
+    }
+
+    /// Les commandes du socle, lues dans ses sources : le nom que voit l'interface (`rename`), et la fonction Rust.
+    fn commandes_des_sources() -> Vec<(Option<String>, String)> {
+        let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("fenetre");
+        let mut trouvees = Vec::new();
+        for fichier in std::fs::read_dir(dossier).unwrap() {
+            let source = std::fs::read_to_string(fichier.unwrap().path()).unwrap();
+            let mut attente: Option<Option<String>> = None;
+            // Une ligne qui commence par l'attribut : ni un commentaire, ni ce test.
+            for ligne in source.lines().map(str::trim) {
+                if ligne.starts_with("#[tauri::command") {
+                    let nom = ligne
+                        .split("rename = \"")
+                        .nth(1)
+                        .and_then(|r| r.split('"').next());
+                    attente = Some(nom.map(str::to_owned));
+                } else if let Some(reste) = ligne.split("fn ").nth(1).filter(|_| !ligne.starts_with("//"))
+                    && let Some(nom) = attente.take()
+                {
+                    trouvees.push((nom, reste.split('(').next().unwrap().to_owned()));
+                }
+            }
+        }
+        trouvees
+    }
+
+    /// Le socle répond avant l'appli : une commande du socle qui porterait le nom d'une commande d'appli la masquerait
+    /// sans rien dire (issue #218). Le préfixe « socle_ » lui est réservé.
+    #[test]
+    fn chaque_commande_du_socle_porte_son_prefixe() {
+        let mut vues = Vec::new();
+        for (nom, fonction) in commandes_des_sources() {
+            assert_eq!(
+                nom,
+                Some(format!("socle_{fonction}")),
+                "#[tauri::command] de {fonction}"
+            );
+            vues.push(format!("socle_{fonction}"));
+        }
+        let mut liste: Vec<String> = COMMANDES
+            .iter()
+            .chain(liste::MODULES.iter().flat_map(|(_, commandes)| commandes.iter()))
+            .map(|c| (*c).to_owned())
+            .collect();
+        vues.sort();
+        liste.sort();
+        assert_eq!(vues, liste);
     }
 
     /// Les commandes citées par une capacité, hors `core:`.

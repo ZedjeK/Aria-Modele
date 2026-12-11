@@ -284,6 +284,22 @@ impl Reglages {
     ///
     /// # Errors
     /// Seulement si la sérialisation échoue, ce qui n'arrive pas avec ces types.
+    /// Les réglages à écrire quand la fenêtre enregistre : `actuels` (le fichier) plus ce qui a changé entre `avant`
+    /// (ce que la fenêtre avait lu) et `nouveaux` (ce qu'elle envoie). La fenêtre garde les réglages lus à son
+    /// ouverture : sans cette fusion, elle écraserait ce que l'appli a enregistré depuis. La fusion descend dans les
+    /// objets (`appli`, `raccourcis`, `fond`) ; une liste ou une valeur se remplace en entier.
+    ///
+    /// # Errors
+    /// Des réglages qui ne passent pas en JSON.
+    pub fn fusionner(avant: &Self, nouveaux: &Self, actuels: &Self) -> Result<Self, serde_json::Error> {
+        let fusion = fusionner_valeurs(
+            &serde_json::to_value(avant)?,
+            &serde_json::to_value(nouveaux)?,
+            &serde_json::to_value(actuels)?,
+        );
+        serde_json::from_value(fusion)
+    }
+
     pub fn vers_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(&self.clone().assaini())
     }
@@ -373,6 +389,40 @@ impl<'de> Deserialize<'de> for Reglages {
         let valeur = Value::deserialize(entree)?;
         Ok(Self::depuis_valeur(&valeur).reglages)
     }
+}
+
+/// La fusion à trois voies de [`Reglages::fusionner`] : ce qui n'a pas bougé entre `avant` et `nouveau` reste tel
+/// qu'il est dans `actuel`.
+fn fusionner_valeurs(avant: &Value, nouveau: &Value, actuel: &Value) -> Value {
+    if nouveau == avant {
+        return actuel.clone();
+    }
+    let (Value::Object(avant), Value::Object(nouveau), Value::Object(actuel)) = (avant, nouveau, actuel)
+    else {
+        return nouveau.clone();
+    };
+    let mut fusion = actuel.clone();
+    for cle in avant.keys().chain(nouveau.keys()) {
+        match (avant.get(cle), nouveau.get(cle)) {
+            // Retiré par la fenêtre.
+            (Some(_), None) => {
+                fusion.remove(cle);
+            }
+            (Some(a), Some(n)) => {
+                if let Some(c) = actuel.get(cle) {
+                    fusion.insert(cle.clone(), fusionner_valeurs(a, n, c));
+                } else if a != n {
+                    fusion.insert(cle.clone(), n.clone());
+                }
+            }
+            // Ajouté par la fenêtre.
+            (None, Some(n)) => {
+                fusion.insert(cle.clone(), n.clone());
+            }
+            (None, None) => {}
+        }
+    }
+    Value::Object(fusion)
 }
 
 #[cfg(test)]
@@ -553,5 +603,44 @@ mod tests {
             .map(|o| o.bilan)
             .collect();
         assert_eq!(lignes, ["fond.vitesse : normale → rapide"]);
+    }
+
+    #[test]
+    fn la_fusion_ne_garde_que_ce_que_la_fenetre_a_change() {
+        let lus = |json: serde_json::Value| -> Reglages { serde_json::from_value(json).unwrap() };
+        let avant =
+            lus(serde_json::json!({ "appli": { "emplacements": { "modeles": "D:\\a" }, "son": true } }));
+        // La fenêtre coupe le son ; l'appli, elle, a enregistré un dossier et un LoRA depuis la lecture.
+        let nouveaux =
+            lus(serde_json::json!({ "appli": { "emplacements": { "modeles": "D:\\a" }, "son": false } }));
+        let actuels = lus(serde_json::json!({
+            "appli": { "emplacements": { "modeles": "E:\\b" }, "loras": { "x": 1 }, "son": true }
+        }));
+        let fusion = Reglages::fusionner(&avant, &nouveaux, &actuels).unwrap();
+        assert_eq!(
+            serde_json::Value::Object(fusion.appli),
+            serde_json::json!({ "emplacements": { "modeles": "E:\\b" }, "loras": { "x": 1 }, "son": false })
+        );
+    }
+
+    #[test]
+    fn la_fusion_suit_les_changements_des_champs_communs_et_les_retraits() {
+        let avant = Reglages {
+            appli: serde_json::from_value(serde_json::json!({ "a": 1, "b": 2 })).unwrap(),
+            ..Reglages::default()
+        };
+        let mut nouveaux = avant.clone();
+        nouveaux.chercher_mises_a_jour = !nouveaux.chercher_mises_a_jour;
+        nouveaux.appli.remove("a");
+        let mut actuels = avant.clone();
+        actuels.notifications = !actuels.notifications;
+        actuels.appli.insert("c".to_owned(), serde_json::json!(3));
+        let fusion = Reglages::fusionner(&avant, &nouveaux, &actuels).unwrap();
+        assert_eq!(fusion.chercher_mises_a_jour, nouveaux.chercher_mises_a_jour);
+        assert_eq!(fusion.notifications, actuels.notifications);
+        assert_eq!(
+            serde_json::Value::Object(fusion.appli),
+            serde_json::json!({ "b": 2, "c": 3 })
+        );
     }
 }

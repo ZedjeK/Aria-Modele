@@ -169,7 +169,7 @@ fn accord(app: &AppHandle, module: &Echanges) -> Accord {
 }
 
 /// La réponse de l'utilisateur à une demande d'action.
-#[tauri::command]
+#[tauri::command(rename = "socle_repondre_echange")]
 pub fn repondre_echange(module: State<'_, Echanges>, numero: u64, accepte: bool) {
     if let Some(reponse) = module
         .en_attente
@@ -191,7 +191,7 @@ pub struct EtatEchanges {
 }
 
 /// Le service et ce qu'il propose.
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_echanges")]
 pub fn lire_echanges(module: State<'_, Echanges>) -> EtatEchanges {
     let service = module.service.lock().unwrap_or_else(PoisonError::into_inner);
     EtatEchanges {
@@ -211,10 +211,11 @@ mod tests {
         let source = include_str!("echanges.rs");
         let debut = source.find("generate_handler![").unwrap() + "generate_handler![".len();
         let fin = debut + source[debut..].find(']').unwrap();
-        let mut gestionnaire: Vec<&str> = source[debut..fin]
+        let mut gestionnaire: Vec<String> = source[debut..fin]
             .split(',')
             .map(str::trim)
             .filter(|c| !c.is_empty())
+            .map(|c| format!("socle_{c}"))
             .collect();
         let mut liste = super::super::liste::COMMANDES_ECHANGES.to_vec();
         gestionnaire.sort_unstable();

@@ -80,6 +80,8 @@ pub struct Apercu {
     /// Le rangement a déjà été proposé à l'ouverture de la fenêtre : il ne l'est qu'une fois, puis reste dans les
     /// Paramètres.
     pub proposee: bool,
+    /// Ce que l'appli veut dire à l'utilisateur avant le rangement (`Appli::avertir_ancienne_version`).
+    pub avertissement: Option<String>,
 }
 
 /// Le témoin, dans `cache\`, qui dit que le rangement a déjà été proposé à l'ouverture de la fenêtre.
@@ -290,6 +292,7 @@ pub(crate) fn apercu_avec(
         en_cours: lances_depuis(&restes.chemins(dossier), processus),
         restes: liste,
         proposee: dossier.cache().join(TEMOIN_PROPOSEE).exists(),
+        avertissement: None,
     }
 }
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { pageExiste, pageLarge, pagePleine, pagePleineHauteur, pageSeule, type Famille } from './fenetre';
+import {
+  pageExiste,
+  pageLarge,
+  pagePleine,
+  pagePleineHauteur,
+  pageSerree,
+  pageSeule,
+  type Famille, pageDeDepart } from './fenetre';
 
 const familles: Famille[] = [
   {
@@ -7,7 +14,7 @@ const familles: Famille[] = [
     pages: [
       { id: 'editeur', titre: 'Éditeur', large: true },
       { id: 'accueil', titre: 'Accueil' },
-      { id: 'conversation', titre: 'Conversation', pleine: true, pleineHauteur: true },
+      { id: 'conversation', titre: 'Conversation', pleine: true, pleineHauteur: true, serree: true },
     ],
   },
   { titre: 'Appli', pages: [{ id: 'journal', titre: 'Journal' }] },
@@ -32,6 +39,14 @@ describe('pageLarge', () => {
   it('est fausse pour une page inconnue ou sans familles', () => {
     expect(pageLarge(familles, 'absente')).toBe(false);
     expect(pageLarge([], 'editeur')).toBe(false);
+  });
+});
+
+describe('pageSerree', () => {
+  it('est vraie pour une page déclarée serrée seulement', () => {
+    expect(pageSerree(familles, 'conversation')).toBe(true);
+    expect(pageSerree(familles, 'editeur')).toBe(false);
+    expect(pageSerree(familles, 'absente')).toBe(false);
   });
 });
 
@@ -64,5 +79,19 @@ describe('pagePleineHauteur', () => {
     expect(pagePleineHauteur(familles, 'conversation')).toBe(true);
     expect(pagePleineHauteur(familles, 'editeur')).toBe(false);
     expect(pagePleineHauteur(familles, 'inconnue')).toBe(false);
+  });
+});
+
+describe('pageDeDepart', () => {
+  const familles = [{ titre: 'Création', pages: [{ id: 'scenario', titre: 'Scénario' }, { id: 'plateau', titre: 'Plateau' }] }];
+
+  it('prend la page demandée quand elle existe', () => {
+    expect(pageDeDepart(familles, 'plateau')).toBe('plateau');
+  });
+
+  it('prend la première sinon, et le journal sans page', () => {
+    expect(pageDeDepart(familles, undefined)).toBe('scenario');
+    expect(pageDeDepart(familles, 'inconnue')).toBe('scenario');
+    expect(pageDeDepart([], 'plateau')).toBe('journal');
   });
 });

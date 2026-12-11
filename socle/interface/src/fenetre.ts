@@ -22,6 +22,11 @@ export interface Famille {
      * ou une `ZoneDepot etire` y prend toute la place qui reste. Se combine avec `large` ou `pleine`.
      */
     pleineHauteur?: boolean;
+    /**
+     * Une page aux marges et aux écarts réduits, pour rendre la place au contenu (un éditeur). Se combine avec
+     * toutes les autres.
+     */
+    serree?: boolean;
   }[];
 }
 
@@ -33,6 +38,11 @@ export function pagePleine(familles: Famille[], id: string): boolean {
 /** La page demandée remplit-elle la hauteur de la fenêtre ? Une page inconnue ne le fait pas. */
 export function pagePleineHauteur(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id && page.pleineHauteur === true));
+}
+
+/** La page demandée est-elle déclarée serrée ? Une page inconnue ne l'est pas. */
+export function pageSerree(familles: Famille[], id: string): boolean {
+  return familles.some((famille) => famille.pages.some((page) => page.id === id && page.serree === true));
 }
 
 /** La page demandée est-elle déclarée large ? Une page inconnue ne l'est pas. */
@@ -48,6 +58,12 @@ export function pageSeule(familles: Famille[]): { id: string; titre: string } | 
   const pages = familles.flatMap((famille) => famille.pages);
   const seule = pages.length === 1 ? pages[0] : undefined;
   return seule ? { id: seule.id, titre: seule.titre } : null;
+}
+
+/** La page montrée à l'ouverture : celle que l'appli donne si elle existe, sinon la première de ses familles. */
+export function pageDeDepart(familles: Famille[], accueil: string | undefined): string {
+  if (accueil && pageExiste(familles, accueil)) return accueil;
+  return familles[0]?.pages[0]?.id ?? 'journal';
 }
 
 /** La page existe-t-elle dans le menu ? */

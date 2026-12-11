@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::mises_a_jour::{self, MiseAJour};
 use crate::{Dossier, Reglages, identite, journal};
 use serde::Serialize;
+use serde::de::IgnoredAny;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ureq::Agent;
 
@@ -60,8 +61,56 @@ fn client(delai: Duration) -> Agent {
     crate::http::client(delai)
 }
 
+/// Ce que GitHub répond sur la dernière version publiée : son JSON, rien si l'appli n'a encore rien publié, ou
+/// pourquoi la réponse manque.
+fn lire_reponse(reponse: Result<String, ureq::Error>) -> Result<Option<String>, String> {
+    match reponse {
+        Ok(json) if serde_json::from_str::<IgnoredAny>(&json).is_err() => {
+            Err("la réponse de GitHub est illisible".to_owned())
+        }
+        Ok(json) => Ok(Some(json)),
+        Err(ureq::Error::StatusCode(404)) => Ok(None),
+        // Le message de Windows, sans le préfixe d'ureq.
+        Err(ureq::Error::Io(e)) => Err(e.to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Demande à GitHub la dernière version publiée : son JSON, rien si l'appli n'a encore rien publié, ou pourquoi la
+/// réponse manque.
+fn demander() -> Result<Option<String>, String> {
+    let reponse = client(Duration::from_secs(30))
+        .get(mises_a_jour::adresse_derniere_release())
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .and_then(|mut r| r.body_mut().read_to_string());
+    lire_reponse(reponse)
+}
+
+/// Une recherche qui échoue se note au journal, au lancement comme à la demande.
+fn noter_echec(dossier: &Dossier, raison: &str) {
+    journal::consigner(
+        dossier,
+        "mise à jour",
+        &format!("recherche impossible : {raison}"),
+    );
+}
+
+/// Une mise à jour trouvée : gardée, signalée par l'icône et par l'événement `mise-a-jour`.
+fn annoncer(app: &AppHandle, maj: MiseAJour) {
+    let version = mises_a_jour::ecrire_version(maj.version);
+    if let Ok(mut place) = app.state::<Disponible>().0.lock() {
+        *place = Some(maj);
+    }
+    icone::changer(app, |etat| {
+        etat.information = Some(format!("mise à jour {version} disponible"));
+    });
+    let _ = app.emit_to(FENETRE, "mise-a-jour", version);
+}
+
 /// Au lancement : vide le dossier de travail, puis, si le réglage le permet, cherche une mise à jour sans bloquer
-/// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé.
+/// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé. Une recherche qui échoue se note au journal,
+/// sans rien montrer : ouvrir l'appli hors ligne n'est pas une erreur.
 pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
     mises_a_jour::nettoyer(&mises_a_jour::dossier_travail(dossier));
     if !Reglages::charger(dossier).chercher_mises_a_jour {
@@ -72,25 +121,44 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
         return;
     };
     let app = app.clone();
+    let dossier = dossier.clone();
     std::thread::spawn(move || {
-        let reponse = client(Duration::from_secs(30))
-            .get(mises_a_jour::adresse_derniere_release())
-            .header("Accept", "application/vnd.github+json")
-            .call()
-            .ok()
-            .and_then(|mut r| r.body_mut().read_to_string().ok());
-        let Some(maj) = reponse.and_then(|json| mises_a_jour::analyser(&json, actuelle)) else {
-            return;
+        let json = match demander() {
+            Ok(Some(json)) => json,
+            Ok(None) => return,
+            Err(raison) => {
+                noter_echec(&dossier, &raison);
+                return;
+            }
         };
-        let version = mises_a_jour::ecrire_version(maj.version);
-        if let Ok(mut place) = app.state::<Disponible>().0.lock() {
-            *place = Some(maj);
+        if let Some(maj) = mises_a_jour::analyser(&json, actuelle) {
+            annoncer(&app, maj);
         }
-        icone::changer(&app, |etat| {
-            etat.information = Some(format!("mise à jour {version} disponible"));
-        });
-        let _ = app.emit_to(FENETRE, "mise-a-jour", version);
     });
+}
+
+/// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage du lancement soit coché
+/// ou non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
+#[tauri::command(rename = "socle_chercher_mise_a_jour")]
+pub async fn chercher_mise_a_jour(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+) -> Result<Option<InfosMiseAJour>, String> {
+    let actuelle = mises_a_jour::lire_actuelle(identite::version())
+        .ok_or_else(|| "la version de l'appli est illisible".to_owned())?;
+    let json = tauri::async_runtime::spawn_blocking(demander)
+        .await
+        .map_err(|e| format!("la recherche a été interrompue : {e}"))?
+        .map_err(|raison| {
+            noter_echec(&etat.dossier, &raison);
+            format!("recherche impossible : {raison}")
+        })?;
+    let Some(maj) = json.and_then(|json| mises_a_jour::analyser(&json, actuelle)) else {
+        return Ok(None);
+    };
+    let infos = infos(&maj);
+    annoncer(&app, maj);
+    Ok(Some(infos))
 }
 
 /// Ce que l'interface affiche d'une mise à jour.
@@ -103,14 +171,18 @@ pub struct InfosMiseAJour {
     taille: u64,
 }
 
-#[tauri::command]
-pub fn mise_a_jour_disponible(disponible: State<'_, Disponible>) -> Option<InfosMiseAJour> {
-    disponible.lire().map(|maj| InfosMiseAJour {
+fn infos(maj: &MiseAJour) -> InfosMiseAJour {
+    InfosMiseAJour {
         nom: identite::nom(),
         actuelle: identite::version(),
         version: mises_a_jour::ecrire_version(maj.version),
         taille: maj.paquet.taille,
-    })
+    }
+}
+
+#[tauri::command(rename = "socle_mise_a_jour_disponible")]
+pub fn mise_a_jour_disponible(disponible: State<'_, Disponible>) -> Option<InfosMiseAJour> {
+    disponible.lire().as_ref().map(infos)
 }
 
 /// Montre la mise à jour : la fenêtre de l'appli revient au premier plan et ouvre son dialogue.
@@ -120,7 +192,7 @@ pub fn montrer(app: &AppHandle) {
 }
 
 /// Ouvre la page de la release dans le navigateur : seulement une page du dépôt de l'appli.
-#[tauri::command]
+#[tauri::command(rename = "socle_voir_notes")]
 pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
     let maj = disponible
         .lire()
@@ -139,7 +211,7 @@ pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
 /// rien n'a changé et le message dit pourquoi. Une appli occupée (voir
 /// [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour)) refuse avant le téléchargement, et de
 /// nouveau juste avant l'installation.
-#[tauri::command]
+#[tauri::command(rename = "socle_installer_mise_a_jour")]
 pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
     let maj = app
         .state::<Disponible>()
@@ -236,6 +308,36 @@ mod tests {
                 .load(Ordering::SeqCst)
                 .then(|| "une partie est en cours".to_owned())
         })))
+    }
+
+    #[test]
+    fn un_echec_de_recherche_va_au_journal() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        noter_echec(&dossier, "réseau coupé");
+        let journal = std::fs::read_to_string(dossier.journal()).unwrap();
+        assert!(
+            journal.contains("recherche impossible : réseau coupé"),
+            "{journal}"
+        );
+    }
+
+    #[test]
+    fn une_recherche_qui_echoue_dit_pourquoi() {
+        // GitHub qui refuse (trop de requêtes), puis un réseau coupé.
+        let refus = lire_reponse(Err(ureq::Error::StatusCode(403))).unwrap_err();
+        assert!(refus.contains("403"), "{refus}");
+        let coupe = std::io::Error::new(std::io::ErrorKind::NotConnected, "réseau coupé");
+        let raison = lire_reponse(Err(ureq::Error::Io(coupe))).unwrap_err();
+        assert_eq!(raison, "réseau coupé");
+        // La page d'un portail de connexion, à la place du JSON.
+        assert!(lire_reponse(Ok("<html>Connecte-toi</html>".to_owned())).is_err());
+    }
+
+    #[test]
+    fn une_appli_qui_n_a_rien_publie_n_est_pas_un_echec() {
+        assert_eq!(lire_reponse(Err(ureq::Error::StatusCode(404))), Ok(None));
+        assert_eq!(lire_reponse(Ok("{}".to_owned())), Ok(Some("{}".to_owned())));
     }
 
     #[test]

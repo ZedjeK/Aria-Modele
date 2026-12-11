@@ -9,7 +9,7 @@
 /// développement, il tourne sans droits, comme toute appli.
 const ELEVEE_EN_PERMANENCE: bool = false;
 
-/// Les commandes de l'appli (main.rs, `generate_handler!`).
+/// Les commandes de l'appli (main.rs, `generate_handler!`). Le préfixe `socle_` est réservé à celles du socle.
 const COMMANDES_APPLI: &[&str] = &["mesurer_disque", "essayer_tache_longue"];
 
 fn main() {
