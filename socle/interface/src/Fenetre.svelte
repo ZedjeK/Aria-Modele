@@ -106,6 +106,8 @@
   let reglages = $state<Reglages | null>(null);
   // svelte-ignore state_referenced_locally
   let page = $state<string>(familles[0]?.pages[0]?.id ?? 'journal');
+  /** La zone qui défile : la même pour toutes les pages. */
+  let zonePage = $state<HTMLElement | null>(null);
   let miseAJour = $state<InfosMiseAJour | null>(null);
   let bandeauRange = $state(false);
   let dialogueMiseAJour = $state(false);
@@ -148,10 +150,11 @@
     erreur = estErreur;
   }
 
-  /** Change de page ; le message de la ligne d'état reste à la page où il a été donné. */
+  /** Change de page : elle s'ouvre en haut, et le message de la ligne d'état reste à celle où il a été donné. */
   function changerPage(id: string) {
     if (id === page) return;
     page = id;
+    zonePage?.scrollTo(0, 0);
     signaler('');
   }
 
@@ -290,7 +293,14 @@
       </Bandeau>
     {/if}
 
-    <div class="page" class:large class:pleine class:pleine-hauteur={pleineHauteur} class:serree>
+    <div
+      class="page"
+      class:large
+      class:pleine
+      class:pleine-hauteur={pleineHauteur}
+      class:serree
+      bind:this={zonePage}
+    >
       {#if cachee && retour && (page === 'journal' || page === 'parametres')}
         <div class="retour">
           <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
