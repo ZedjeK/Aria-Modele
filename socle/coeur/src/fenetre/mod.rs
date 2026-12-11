@@ -690,6 +690,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         installation::installer,
         installation::refuser_installation,
         mise_a_jour::mise_a_jour_disponible,
+        mise_a_jour::chercher_mise_a_jour,
         mise_a_jour::voir_notes,
         mise_a_jour::installer_mise_a_jour,
         desinstallation::desinstaller,

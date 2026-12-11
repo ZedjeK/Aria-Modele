@@ -76,6 +76,29 @@ fn lire_reponse(reponse: Result<String, ureq::Error>) -> Result<Option<String>, 
     }
 }
 
+/// Demande à GitHub la dernière version publiée : son JSON, rien si l'appli n'a encore rien publié, ou pourquoi la
+/// réponse manque.
+fn demander() -> Result<Option<String>, String> {
+    let reponse = client(Duration::from_secs(30))
+        .get(mises_a_jour::adresse_derniere_release())
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .and_then(|mut r| r.body_mut().read_to_string());
+    lire_reponse(reponse)
+}
+
+/// Une mise à jour trouvée : gardée, signalée par l'icône et par l'événement `mise-a-jour`.
+fn annoncer(app: &AppHandle, maj: MiseAJour) {
+    let version = mises_a_jour::ecrire_version(maj.version);
+    if let Ok(mut place) = app.state::<Disponible>().0.lock() {
+        *place = Some(maj);
+    }
+    icone::changer(app, |etat| {
+        etat.information = Some(format!("mise à jour {version} disponible"));
+    });
+    let _ = app.emit_to(FENETRE, "mise-a-jour", version);
+}
+
 /// Au lancement : vide le dossier de travail, puis, si le réglage le permet, cherche une mise à jour sans bloquer
 /// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé. Une recherche qui échoue se note au journal,
 /// sans rien montrer : ouvrir l'appli hors ligne n'est pas une erreur.
@@ -91,12 +114,7 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
     let app = app.clone();
     let dossier = dossier.clone();
     std::thread::spawn(move || {
-        let reponse = client(Duration::from_secs(30))
-            .get(mises_a_jour::adresse_derniere_release())
-            .header("Accept", "application/vnd.github+json")
-            .call()
-            .and_then(|mut r| r.body_mut().read_to_string());
-        let json = match lire_reponse(reponse) {
+        let json = match demander() {
             Ok(Some(json)) => json,
             Ok(None) => return,
             Err(raison) => {
@@ -108,18 +126,28 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
                 return;
             }
         };
-        let Some(maj) = mises_a_jour::analyser(&json, actuelle) else {
-            return;
-        };
-        let version = mises_a_jour::ecrire_version(maj.version);
-        if let Ok(mut place) = app.state::<Disponible>().0.lock() {
-            *place = Some(maj);
+        if let Some(maj) = mises_a_jour::analyser(&json, actuelle) {
+            annoncer(&app, maj);
         }
-        icone::changer(&app, |etat| {
-            etat.information = Some(format!("mise à jour {version} disponible"));
-        });
-        let _ = app.emit_to(FENETRE, "mise-a-jour", version);
     });
+}
+
+/// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage du lancement soit coché
+/// ou non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
+#[tauri::command]
+pub async fn chercher_mise_a_jour(app: AppHandle) -> Result<Option<InfosMiseAJour>, String> {
+    let actuelle = mises_a_jour::lire_actuelle(identite::version())
+        .ok_or_else(|| "la version de l'appli est illisible".to_owned())?;
+    let json = tauri::async_runtime::spawn_blocking(demander)
+        .await
+        .map_err(|e| format!("la recherche a été interrompue : {e}"))?
+        .map_err(|raison| format!("recherche impossible : {raison}"))?;
+    let Some(maj) = json.and_then(|json| mises_a_jour::analyser(&json, actuelle)) else {
+        return Ok(None);
+    };
+    let infos = infos(&maj);
+    annoncer(&app, maj);
+    Ok(Some(infos))
 }
 
 /// Ce que l'interface affiche d'une mise à jour.
@@ -132,14 +160,18 @@ pub struct InfosMiseAJour {
     taille: u64,
 }
 
-#[tauri::command]
-pub fn mise_a_jour_disponible(disponible: State<'_, Disponible>) -> Option<InfosMiseAJour> {
-    disponible.lire().map(|maj| InfosMiseAJour {
+fn infos(maj: &MiseAJour) -> InfosMiseAJour {
+    InfosMiseAJour {
         nom: identite::nom(),
         actuelle: identite::version(),
         version: mises_a_jour::ecrire_version(maj.version),
         taille: maj.paquet.taille,
-    })
+    }
+}
+
+#[tauri::command]
+pub fn mise_a_jour_disponible(disponible: State<'_, Disponible>) -> Option<InfosMiseAJour> {
+    disponible.lire().as_ref().map(infos)
 }
 
 /// Montre la mise à jour : la fenêtre de l'appli revient au premier plan et ouvre son dialogue.

@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { couleurTon, type Pastille } from '../menu';
+  import { couleurTon, partRemplie, type Pastille } from '../menu';
 
   interface Props {
     pastilles: Pastille[];
@@ -44,7 +44,7 @@
 
 <ul class={['etat-direct', `niveau-${niveau}`]} aria-label="État en direct" bind:this={liste}>
   {#each pastilles as pastille (pastille.nom)}
-    <li title={`${pastille.nom} : ${pastille.detail}`}>
+    <li title={`${pastille.nom} : ${pastille.detail}`} class:remplie={partRemplie(pastille.remplissage) !== undefined} style:--part={partRemplie(pastille.remplissage)}>
       <span class="point" style:background={couleurTon(pastille.ton)} style:color={couleurTon(pastille.ton)}></span>
       <span class="nom">{pastille.nom}</span>
       <span class="detail code">{pastille.detail}</span>
@@ -74,6 +74,16 @@
     border: 1px solid var(--ligne);
     background: color-mix(in srgb, var(--panneau) 85%, transparent);
     font-size: 11px;
+  }
+
+  /* La part remplie (la mémoire d'une carte graphique) : un fond orangé de gauche à droite. */
+  li.remplie {
+    background: linear-gradient(
+        to right,
+        color-mix(in srgb, var(--orange) 24%, transparent) var(--part),
+        transparent var(--part)
+      ),
+      color-mix(in srgb, var(--panneau) 85%, transparent);
   }
 
   .point {
