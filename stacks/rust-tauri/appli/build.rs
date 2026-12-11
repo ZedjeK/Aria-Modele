@@ -37,10 +37,12 @@ fn main() {
     // Les bibliothèques de Windows se chargent depuis System32 : un fichier posé à côté de l'exe n'en prend pas la place.
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
-        // Celle-ci en entraîne une autre, que l'option ne couvre pas : elle attend que le socle ait protégé le lancement
-        // d'une appli élevée (`elevee_en_permanence`).
+        // Celles-ci en entraînent d'autres, que l'option ne couvre pas : elles attendent que le socle ait protégé le
+        // lancement d'une appli élevée (`elevee_en_permanence`).
         if ELEVEE_EN_PERMANENCE {
-            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:secur32.dll");
+            for nom in ["comctl32", "crypt32", "dwmapi", "secur32"] {
+                println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{nom}.dll");
+            }
             println!("cargo:rustc-link-arg-bins=delayimp.lib");
         }
     }
