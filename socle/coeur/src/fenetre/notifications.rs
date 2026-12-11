@@ -117,7 +117,7 @@ pub mod commande {
     use tauri::AppHandle;
 
     /// [`super::notifier`], depuis l'interface : la fin d'une tâche que l'utilisateur attend, par exemple.
-    #[tauri::command(async)]
+    #[tauri::command(async, rename = "socle_notifier")]
     pub fn notifier(app: AppHandle, titre: String, texte: String) -> Result<bool, String> {
         super::notifier(&app, &titre, &texte)
     }
@@ -218,10 +218,11 @@ mod tests {
         let source = include_str!("notifications.rs");
         let debut = source.find("generate_handler![").unwrap() + "generate_handler![".len();
         let fin = debut + source[debut..].find(']').unwrap();
-        let mut gestionnaire: Vec<&str> = source[debut..fin]
+        let mut gestionnaire: Vec<String> = source[debut..fin]
             .split(',')
             .filter_map(|c| c.trim().rsplit("::").next())
             .filter(|c| !c.is_empty())
+            .map(|c| format!("socle_{c}"))
             .collect();
         let mut liste = super::super::liste::COMMANDES_NOTIFICATIONS.to_vec();
         gestionnaire.sort_unstable();

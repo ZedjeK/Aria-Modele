@@ -3,12 +3,12 @@
   "description": "Le menu de l'icône de notification : ses seules commandes, et l'écoute des événements de l'appli.",
   "windows": ["menu"],
   "permissions": [
-    "allow-etat-menu",
-    "allow-action-menu",
-    "allow-action-menu-appli",
-    "allow-taille-menu",
-    "allow-lire-demarrage-auto",
-    "allow-regler-demarrage-auto",
+    "allow-socle-etat-menu",
+    "allow-socle-action-menu",
+    "allow-socle-action-menu-appli",
+    "allow-socle-taille-menu",
+    "allow-socle-lire-demarrage-auto",
+    "allow-socle-regler-demarrage-auto",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

@@ -3,8 +3,8 @@
   "description": "La proposition d'installation : ses seules commandes.",
   "windows": ["installation"],
   "permissions": [
-    "allow-infos-installation",
-    "allow-installer",
-    "allow-refuser-installation"
+    "allow-socle-infos-installation",
+    "allow-socle-installer",
+    "allow-socle-refuser-installation"
   ]
 }

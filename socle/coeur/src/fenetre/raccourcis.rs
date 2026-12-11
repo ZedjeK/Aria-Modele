@@ -172,7 +172,7 @@ pub fn appliquer(app: &AppHandle) -> Vec<EtatRaccourci> {
 }
 
 /// Les raccourcis de l'appli et leur état.
-#[tauri::command]
+#[tauri::command(rename = "socle_lire_raccourcis")]
 pub fn lire_raccourcis(module: State<'_, Raccourcis>) -> Vec<EtatRaccourci> {
     module
         .etats
@@ -191,7 +191,7 @@ pub struct Reglage {
 
 /// Change un raccourci : une combinaison (`Ctrl+Alt+K`), ou un texte vide pour le couper. Enregistré dans
 /// `reglages.json`, puis inscrit auprès de Windows.
-#[tauri::command]
+#[tauri::command(rename = "socle_regler_raccourci")]
 pub fn regler_raccourci(app: AppHandle, id: String, combinaison: String) -> Result<Reglage, String> {
     let module = app.state::<Raccourcis>();
     let declare = module
@@ -446,10 +446,11 @@ mod tests {
         let source = include_str!("raccourcis.rs");
         let debut = source.find("generate_handler![").unwrap() + "generate_handler![".len();
         let fin = debut + source[debut..].find(']').unwrap();
-        let mut gestionnaire: Vec<&str> = source[debut..fin]
+        let mut gestionnaire: Vec<String> = source[debut..fin]
             .split(',')
             .map(str::trim)
             .filter(|c| !c.is_empty())
+            .map(|c| format!("socle_{c}"))
             .collect();
         let mut liste = super::super::liste::COMMANDES_RACCOURCIS.to_vec();
         gestionnaire.sort_unstable();

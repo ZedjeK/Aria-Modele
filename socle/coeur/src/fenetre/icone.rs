@@ -381,7 +381,7 @@ pub struct EtatMenu {
     mise_a_jour: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_etat_menu")]
 pub fn etat_menu(
     presence: State<'_, Presence>,
     disponible: State<'_, Disponible>,
@@ -423,7 +423,7 @@ pub enum ActionMenu {
     Quitter,
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_action_menu")]
 pub fn action_menu(app: AppHandle, action: ActionMenu) {
     if let Some(menu) = app.get_webview_window(MENU) {
         let _ = menu.hide();
@@ -443,7 +443,7 @@ pub fn action_menu(app: AppHandle, action: ActionMenu) {
 
 /// Une ligne propre à l'appli : « Agir sans ouvrir » appelle son rappel, « Aller à » ouvre la fenêtre sur sa page.
 /// Hors du fil de l'interface : le rappel de l'appli peut prendre un moment.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_action_menu_appli")]
 pub fn action_menu_appli(app: AppHandle, menu: State<'_, MenuAppli>, id: String) -> Result<(), String> {
     let entree = *choisir(menu.entrees, &menu.inactives(), &id)?;
     if let Some(fenetre) = app.get_webview_window(MENU) {
@@ -468,7 +468,7 @@ pub fn action_menu_appli(app: AppHandle, menu: State<'_, MenuAppli>, id: String)
 }
 
 /// La hauteur du contenu du menu, mesurée par l'interface : la fenêtre la prend.
-#[tauri::command]
+#[tauri::command(rename = "socle_taille_menu")]
 pub fn taille_menu(app: AppHandle, hauteur: f64) -> Result<(), String> {
     let menu = app
         .get_webview_window(MENU)

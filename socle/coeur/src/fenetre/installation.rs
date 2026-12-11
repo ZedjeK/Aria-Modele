@@ -53,7 +53,7 @@ fn exes_de_l_appli(etat: &Etat) -> Vec<PathBuf> {
     exes
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_infos_installation")]
 pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstallation {
     let programme = etat.dossier.programme();
     let lien = raccourci::chemin(&app);
@@ -74,7 +74,7 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
 /// Installe, puis relance l'appli depuis `programme\` et arrête ce lancement. En cas d'échec, rien n'a changé et
 /// le message dit pourquoi.
 // Sur un fil à part : la copie ne fige pas la fenêtre.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_installer")]
 pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Result<(), String> {
     // Contrat : un exe élevé ne se lance pas depuis un dossier qu'un programme sans droits peut modifier. Une
     // appli lancée normalement n'a pas besoin des droits administrateur pour se ranger dans le dossier de données.
@@ -166,7 +166,7 @@ pub fn relancer(app: &AppHandle, exe: &Path) -> Result<(), String> {
 
 /// L'installation est refusée : l'appli se ferme (décision 0008), sans rien avoir écrit hors de son dossier de
 /// données.
-#[tauri::command]
+#[tauri::command(rename = "socle_refuser_installation")]
 pub fn refuser_installation(app: AppHandle, etat: State<'_, Etat>) {
     journal::consigner(&etat.dossier, "installation", "refusée : l'appli se ferme");
     app.exit(0);

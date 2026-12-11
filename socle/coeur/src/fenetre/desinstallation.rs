@@ -84,7 +84,7 @@ impl Suivi<'_> {
 /// fermée). Chaque étape est tentée même si une autre échoue ; le bilan dit laquelle. Les données restent, sauf avec
 /// `effacer_donnees` (case cochée par l'utilisateur) : elles sont alors effacées une fois l'appli fermée.
 // Sur un fil à part : la copie ne fige pas la fenêtre.
-#[tauri::command(async)]
+#[tauri::command(async, rename = "socle_desinstaller")]
 pub fn desinstaller(
     app: AppHandle,
     etat: State<'_, Etat>,
@@ -184,7 +184,7 @@ fn retirer_raccourci(app: &AppHandle, exes: &[&Path]) -> Result<String, String> 
 
 /// Ferme l'appli après la désinstallation. Si elle tourne depuis `programme\`, une copie de l'exe, rangée dans le
 /// cache, attend sa fermeture puis vide `programme\`.
-#[tauri::command]
+#[tauri::command(rename = "socle_fermer_apres_desinstallation")]
 pub fn fermer_apres_desinstallation(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
     confier(&etat.dossier, etat.effacer_donnees.load(Ordering::SeqCst))?;
     // Confié : la fermeture n'a plus à le faire.

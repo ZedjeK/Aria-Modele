@@ -965,11 +965,62 @@ mod tests {
 
     #[test]
     fn le_gestionnaire_suit_la_liste() {
-        let mut gestionnaire = commandes_du_gestionnaire();
+        let mut gestionnaire: Vec<String> = commandes_du_gestionnaire()
+            .iter()
+            .map(|c| format!("socle_{c}"))
+            .collect();
         let mut liste: Vec<String> = COMMANDES.iter().map(|c| (*c).to_owned()).collect();
         gestionnaire.sort();
         liste.sort();
         assert_eq!(gestionnaire, liste);
+    }
+
+    /// Les commandes du socle, lues dans ses sources : le nom que voit l'interface (`rename`), et la fonction Rust.
+    fn commandes_des_sources() -> Vec<(Option<String>, String)> {
+        let dossier = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("fenetre");
+        let mut trouvees = Vec::new();
+        for fichier in std::fs::read_dir(dossier).unwrap() {
+            let source = std::fs::read_to_string(fichier.unwrap().path()).unwrap();
+            let mut attente: Option<Option<String>> = None;
+            // Une ligne qui commence par l'attribut : ni un commentaire, ni ce test.
+            for ligne in source.lines().map(str::trim) {
+                if ligne.starts_with("#[tauri::command") {
+                    let nom = ligne
+                        .split("rename = \"")
+                        .nth(1)
+                        .and_then(|r| r.split('"').next());
+                    attente = Some(nom.map(str::to_owned));
+                } else if let Some(reste) = ligne.split("fn ").nth(1).filter(|_| !ligne.starts_with("//"))
+                    && let Some(nom) = attente.take()
+                {
+                    trouvees.push((nom, reste.split('(').next().unwrap().to_owned()));
+                }
+            }
+        }
+        trouvees
+    }
+
+    /// Le socle répond avant l'appli : une commande du socle qui porterait le nom d'une commande d'appli la masquerait
+    /// sans rien dire (issue #218). Le préfixe « socle_ » lui est réservé.
+    #[test]
+    fn chaque_commande_du_socle_porte_son_prefixe() {
+        let mut vues = Vec::new();
+        for (nom, fonction) in commandes_des_sources() {
+            assert_eq!(
+                nom,
+                Some(format!("socle_{fonction}")),
+                "#[tauri::command] de {fonction}"
+            );
+            vues.push(format!("socle_{fonction}"));
+        }
+        let mut liste: Vec<String> = COMMANDES
+            .iter()
+            .chain(liste::MODULES.iter().flat_map(|(_, commandes)| commandes.iter()))
+            .map(|c| (*c).to_owned())
+            .collect();
+        vues.sort();
+        liste.sort();
+        assert_eq!(vues, liste);
     }
 
     /// Les commandes citées par une capacité, hors `core:`.

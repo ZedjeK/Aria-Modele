@@ -139,7 +139,7 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
 
 /// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage du lancement soit coché
 /// ou non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
-#[tauri::command]
+#[tauri::command(rename = "socle_chercher_mise_a_jour")]
 pub async fn chercher_mise_a_jour(
     app: AppHandle,
     etat: State<'_, Etat>,
@@ -180,7 +180,7 @@ fn infos(maj: &MiseAJour) -> InfosMiseAJour {
     }
 }
 
-#[tauri::command]
+#[tauri::command(rename = "socle_mise_a_jour_disponible")]
 pub fn mise_a_jour_disponible(disponible: State<'_, Disponible>) -> Option<InfosMiseAJour> {
     disponible.lire().as_ref().map(infos)
 }
@@ -192,7 +192,7 @@ pub fn montrer(app: &AppHandle) {
 }
 
 /// Ouvre la page de la release dans le navigateur : seulement une page du dépôt de l'appli.
-#[tauri::command]
+#[tauri::command(rename = "socle_voir_notes")]
 pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
     let maj = disponible
         .lire()
@@ -211,7 +211,7 @@ pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
 /// rien n'a changé et le message dit pourquoi. Une appli occupée (voir
 /// [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour)) refuse avant le téléchargement, et de
 /// nouveau juste avant l'installation.
-#[tauri::command]
+#[tauri::command(rename = "socle_installer_mise_a_jour")]
 pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
     let maj = app
         .state::<Disponible>()
