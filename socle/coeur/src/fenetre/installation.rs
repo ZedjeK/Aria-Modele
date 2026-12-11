@@ -104,6 +104,7 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
         }
     }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
+    let de_cote = installation::a_mettre_de_cote(&etat.dossier.programme());
     let installe = installation::installer(&exe, &Chemins::du_dossier(&etat.dossier)).map_err(|e| e.0)?;
     if let Some(raison) = super::non_reservee(&etat.dossier) {
         return Err(raison);
@@ -113,6 +114,12 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
         identite::version(),
         etat.dossier.programme().display()
     );
+    if let Some(de_cote) = de_cote {
+        bilan.push_str(&format!(
+            ", ancienne version gardée entière dans {}",
+            de_cote.display()
+        ));
+    }
     if raccourci {
         let exes = exes_de_l_appli(&etat);
         let exes: Vec<&Path> = exes.iter().map(PathBuf::as_path).collect();
