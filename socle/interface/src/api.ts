@@ -54,8 +54,8 @@ export const identite = (): Promise<Identite> => invoke<Identite>('identite');
 export const lireReglages = (): Promise<Reglages> => invoke<Reglages>('lire_reglages');
 
 /** Renvoie les réglages vraiment enregistrés : les bornes peuvent avoir été ramenées. */
-export const enregistrerReglages = (reglages: Reglages): Promise<Reglages> =>
-  invoke<Reglages>('enregistrer_reglages', { reglages });
+export const enregistrerReglages = (reglages: Reglages, avant?: Reglages): Promise<Reglages> =>
+  invoke<Reglages>('enregistrer_reglages', { reglages, avant });
 
 /** Une opération du journal (journal.json). */
 export interface Operation {

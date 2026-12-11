@@ -63,8 +63,15 @@ pub fn enregistrer_reglages(
     #[allow(unused_variables)] app: tauri::AppHandle,
     etat: State<'_, Etat>,
     reglages: Reglages,
+    avant: Option<Reglages>,
 ) -> Result<Reglages, String> {
-    let reglages = reglages.assaini();
+    let mut reglages = reglages.assaini();
+    // La fenêtre dit ce qu'elle avait lu : seuls ses changements s'écrivent, le reste du fichier est gardé.
+    if let Some(avant) = avant {
+        reglages = Reglages::fusionner(&avant.assaini(), &reglages, &Reglages::charger(&etat.dossier))
+            .map_err(|e| format!("réglages non enregistrés : {e}"))?
+            .assaini();
+    }
     reglages
         .enregistrer(&etat.dossier)
         .map_err(|e| format!("réglages non enregistrés : {e}"))?;

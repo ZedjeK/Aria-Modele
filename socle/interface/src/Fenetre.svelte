@@ -201,6 +201,7 @@
     void (async () => {
       try {
         [identite, reglages] = await Promise.all([lireIdentite(), lireReglages()]);
+        lus = $state.snapshot(reglages);
         // Premier lancement : l'assistant présente l'appli et règle l'essentiel.
         if (!reglages.assistantVu) assistant = true;
         miseAJour ??= await miseAJourDisponible();
@@ -225,7 +226,10 @@
     suivreTaches();
     // Une sauvegarde restaurée a pu remettre les réglages : ils sont relus.
     const arretRestauree = ecouter<string>('restauree', () => {
-      void lireReglages().then((lus) => (reglages = lus));
+      void lireReglages().then((frais) => {
+        reglages = frais;
+        lus = frais;
+      });
     });
     // Une version plus récente trouvée au lancement (la recherche ne bloque pas l'appli).
     const arretMiseAJour = ecouter<string>('mise-a-jour', () => {
@@ -240,12 +244,24 @@
     };
   });
 
+  /**
+   * Les réglages tels que la fenêtre les a lus ou envoyés : l'enregistrement n'écrit que ce qui a changé depuis, et
+   * garde ce que l'appli a écrit de son côté.
+   */
+  let lus: Reglages | undefined;
+
   async function enregistrer() {
     if (!reglages) return;
+    const envoyes = $state.snapshot(reglages);
+    const avant = lus;
+    // Tout de suite : un second enregistrement parti avant la réponse part de ceux-ci.
+    lus = envoyes;
     try {
-      reglages = await enregistrerReglages($state.snapshot(reglages));
+      reglages = await enregistrerReglages(envoyes, avant);
+      lus = $state.snapshot(reglages);
       signaler('Réglages enregistrés.');
     } catch (e) {
+      lus = avant;
       signaler(messageErreur(e), true);
     }
   }
