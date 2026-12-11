@@ -51,7 +51,12 @@ pub fn consigner_a(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDat
 /// (`plantage`), qui peut partir au milieu d'une écriture du journal, sur le même fil : attendre le verrou le
 /// bloquerait pour toujours. Rend `true` si l'opération est écrite (ou du moins tentée).
 pub(crate) fn consigner_si_libre(dossier: &Dossier, genre: &str, bilan: &str) -> bool {
-    let _verrou = match VERROU.try_lock() {
+    ecrire_si_libre(&VERROU, dossier, genre, bilan)
+}
+
+/// [`consigner_si_libre`], avec un verrou donné : un test y met le sien, que les autres tests ne prennent jamais.
+pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str, bilan: &str) -> bool {
+    let _verrou = match verrou.try_lock() {
         Ok(verrou) => verrou,
         // Un fil a paniqué en écrivant : le journal reste lisible, on écrit quand même.
         Err(std::sync::TryLockError::Poisoned(empoisonne)) => empoisonne.into_inner(),
@@ -88,7 +93,7 @@ pub fn lire(dossier: &Dossier) -> Vec<Operation> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     #[test]
@@ -96,25 +101,37 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let dossier = Dossier::a(temp.path());
         dossier.preparer().unwrap();
-        let verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
+        let verrou = Mutex::new(());
         // Avec le verrou déjà pris (une écriture en cours), rien n'attend et rien n'est écrit.
-        assert!(!consigner_si_libre(&dossier, "plantage", "pris"));
-        drop(verrou);
+        let pris = verrou.lock().unwrap();
+        assert!(!ecrire_si_libre(&verrou, &dossier, "plantage", "pris"));
+        drop(pris);
         assert!(lire(&dossier).is_empty());
-        // Les autres tests du journal tournent en même temps et prennent le même verrou : quelques essais.
-        assert!(ecrire_des_que_libre(&dossier, "libre"));
+        assert!(ecrire_si_libre(&verrou, &dossier, "plantage", "libre"));
         assert_eq!(lire(&dossier).len(), 1);
     }
 
-    /// [`consigner_si_libre`] répété tant que le verrou est pris par un autre test, dix secondes au plus : le test
-    /// des 500 lignes le reprend sans cesse pendant quelques secondes.
-    pub(crate) fn ecrire_des_que_libre(dossier: &Dossier, bilan: &str) -> bool {
-        (0..1000).any(|_| {
-            consigner_si_libre(dossier, "plantage", bilan) || {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-                false
-            }
-        })
+    #[test]
+    fn un_fil_mort_en_ecrivant_n_empeche_pas_le_crochet_de_panique_d_ecrire() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let verrou = Mutex::new(());
+        std::thread::scope(|portee| {
+            let mort = portee.spawn(|| {
+                let _pris = verrou.lock().unwrap();
+                panic!("panique voulue par le test");
+            });
+            assert!(mort.join().is_err());
+        });
+        assert!(verrou.is_poisoned());
+        assert!(ecrire_si_libre(
+            &verrou,
+            &dossier,
+            "plantage",
+            "après une panique"
+        ));
+        assert_eq!(lire(&dossier).len(), 1);
     }
 
     #[test]
