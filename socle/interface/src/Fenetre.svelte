@@ -27,6 +27,7 @@
   } from './api';
   import { aProposer } from './ancienne';
   import {
+    pageDeDepart,
     pageExiste,
     pageLarge,
     pagePleine,
@@ -84,9 +85,18 @@
      * vivent sous la clé `appli` de `reglages.json` (voir `ReglagesAppli`).
      */
     parametres?: Snippet<[ReglagesAppli]> | undefined;
+    /** La page montrée à l'ouverture ; sans elle, ou si elle n'existe pas, la première des familles de l'appli. */
+    accueil?: string | undefined;
+    /**
+     * L'appli a son propre assistant de premier lancement : le socle n'ouvre pas le sien, et « Revoir l'assistant »,
+     * dans les Paramètres, appelle cette fonction. L'appli ouvre elle-même le sien au premier lancement, et pose
+     * `assistantVu` quand il est terminé.
+     */
+    ouvrirAssistant?: (() => void) | undefined;
   }
 
-  let { logo, familles, pastilles = [], contenu, motif, menu, retour, parametres }: Props = $props();
+  let { logo, familles, pastilles = [], contenu, motif, menu, retour, parametres, accueil, ouvrirAssistant }: Props =
+    $props();
 
   /** Les pages de l'appli elle-même, à part du travail de l'appli. */
   const familleAppli: Famille = {
@@ -105,7 +115,7 @@
   let identite = $state<Identite | null>(null);
   let reglages = $state<Reglages | null>(null);
   // svelte-ignore state_referenced_locally
-  let page = $state<string>(familles[0]?.pages[0]?.id ?? 'journal');
+  let page = $state<string>(pageDeDepart(familles, accueil));
   /** La zone qui défile : la même pour toutes les pages. */
   let zonePage = $state<HTMLElement | null>(null);
   let miseAJour = $state<InfosMiseAJour | null>(null);
@@ -203,12 +213,13 @@
         [identite, reglages] = await Promise.all([lireIdentite(), lireReglages()]);
         lus = $state.snapshot(reglages);
         // Premier lancement : l'assistant présente l'appli et règle l'essentiel.
-        if (!reglages.assistantVu) assistant = true;
+        if (!reglages.assistantVu && !ouvrirAssistant) assistant = true;
         miseAJour ??= await miseAJourDisponible();
         // Après une refonte : ce que l'ancienne version a laissé (son exe, son entrée de démarrage) est proposé au
         // rangement, une seule fois, et pas par-dessus l'assistant : ce sera alors au lancement suivant.
         const ancienne = await apercuAncienneVersion();
-        if (aProposer(ancienne) && !assistant && !dialogueMiseAJour) {
+        const assistantDeLAppli = ouvrirAssistant !== undefined && !reglages.assistantVu;
+        if (aProposer(ancienne) && !assistant && !assistantDeLAppli && !dialogueMiseAJour) {
           ancienneAProposer = ancienne;
           void ancienneVersionProposee().catch((e: unknown) => signaler(messageErreur(e), true));
         }
@@ -331,7 +342,7 @@
             bind:reglages
             {enregistrer}
             {signaler}
-            ouvrirAssistant={() => (assistant = true)}
+            ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
             appli={parametres ? panneauxAppli : undefined}
           />
         {/if}

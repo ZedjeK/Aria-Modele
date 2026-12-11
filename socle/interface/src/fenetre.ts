@@ -60,6 +60,12 @@ export function pageSeule(familles: Famille[]): { id: string; titre: string } | 
   return seule ? { id: seule.id, titre: seule.titre } : null;
 }
 
+/** La page montrée à l'ouverture : celle que l'appli donne si elle existe, sinon la première de ses familles. */
+export function pageDeDepart(familles: Famille[], accueil: string | undefined): string {
+  if (accueil && pageExiste(familles, accueil)) return accueil;
+  return familles[0]?.pages[0]?.id ?? 'journal';
+}
+
 /** La page existe-t-elle dans le menu ? */
 export function pageExiste(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id));
