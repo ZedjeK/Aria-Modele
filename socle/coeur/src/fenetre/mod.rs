@@ -310,7 +310,7 @@ impl Appli {
     /// L'appli tourne en administrateur en permanence (son manifeste le demande, décision 0017). Son programme, ses
     /// mises à jour, la version gardée et le dossier de WebView2 vont alors dans `Program Files\Aria-<Nom>`, que seuls
     /// les administrateurs modifient ; ses données restent dans le profil, à lire comme venant de dehors. Elle ne se
-    /// lance pas si ce dossier est modifiable sans droits.
+    /// lance pas si ce dossier est modifiable sans droits, ni si `main` ne commence pas par [`proteger_lancement`].
     #[cfg(feature = "droits")]
     #[must_use]
     pub fn elevee_en_permanence(mut self) -> Self {
@@ -388,6 +388,42 @@ fn refuser_les_redirections() -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(all(windows, feature = "droits"))]
+fn charger_depuis_windows() -> std::io::Result<()> {
+    crate::reserve::windows::charger_depuis_windows()
+}
+
+#[cfg(all(not(windows), feature = "droits"))]
+fn charger_depuis_windows() -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Ce qu'a donné [`proteger_lancement`] ; rien si l'appli ne l'a pas appelée.
+#[cfg(feature = "droits")]
+static LANCEMENT_PROTEGE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+
+/// Les bibliothèques de Windows se chargent depuis `System32`, jamais du dossier de l'exe. Pour une appli élevée en
+/// permanence : la toute première ligne de `main`, avant `tauri::generate_context!()`, qui charge déjà l'icône de
+/// l'exe. Sans elle, [`lancer`] refuse de démarrer.
+#[cfg(feature = "droits")]
+pub fn proteger_lancement() {
+    LANCEMENT_PROTEGE.get_or_init(|| {
+        charger_depuis_windows()
+            .map_err(|e| format!("Windows n'a pas protégé le chargement de ses bibliothèques : {e}"))
+    });
+}
+
+#[cfg(feature = "droits")]
+fn lancement_protege(fait: Option<&Result<(), String>>) -> Result<(), String> {
+    fait.cloned().unwrap_or_else(|| {
+        Err(
+            "une appli élevée en permanence commence par « fenetre::proteger_lancement() », en première ligne de \
+             main (décision 0017)"
+                .to_owned(),
+        )
+    })
+}
+
 #[cfg(feature = "droits")]
 fn nom_de_webview2(nom: &str) -> bool {
     nom.to_ascii_uppercase().starts_with("WEBVIEW2_")
@@ -454,7 +490,17 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     #[cfg(feature = "droits")]
     let mut sans_protection = None;
     #[cfg(feature = "droits")]
-    let dossier = if appli.elevee {
+    // En développement (compilé avec les assertions de débogage), une appli élevée tourne sans droits, comme les
+    // autres : elle n'a ni manifeste ni dossier réservé.
+    let dossier = if appli.elevee && !cfg!(debug_assertions) {
+        lancement_protege(LANCEMENT_PROTEGE.get())?;
+        if !installation::est_eleve() {
+            return Err(
+                "cette appli doit tourner avec les droits administrateur : son manifeste doit les demander \
+                        (décision 0017)"
+                    .to_owned(),
+            );
+        }
         oublier_reglages_webview2();
         // Avant toute écriture dans le dossier de données.
         sans_protection = refuser_les_redirections().err();
@@ -967,6 +1013,14 @@ mod tests {
         for nom in ["PATH", "WEBVIEW2", "ARIA_WEBVIEW2_X"] {
             assert!(!nom_de_webview2(nom), "{nom}");
         }
+    }
+
+    #[cfg(all(windows, feature = "droits"))]
+    #[test]
+    fn une_appli_elevee_ne_demarre_pas_sans_protection() {
+        assert!(super::lancement_protege(None).is_err());
+        assert!(super::lancement_protege(Some(&Err("refus".to_owned()))).is_err());
+        assert!(super::lancement_protege(Some(&Ok(()))).is_ok());
     }
 
     #[cfg(all(windows, feature = "droits"))]

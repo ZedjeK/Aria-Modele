@@ -184,11 +184,14 @@ réseau, un lien, un lecteur virtuel et un dossier sans droits ; une erreur de l
 L'appli le déclare par `Appli::new(…).elevee_en_permanence()` (fonction `droits`). Le socle range alors le programme,
 les mises à jour, la version gardée et le dossier de WebView2 dans `%ProgramFiles%\Aria-<Nom>`, contrôle ce dossier à
 l'installation, à la mise à jour et au lancement, ignore les variables `WEBVIEW2_*` et ne suit plus les jonctions
-créées sans droits. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
+créées sans droits. Lancée sans droits, elle refuse de s'ouvrir ; les bibliothèques qu'elle charge viennent de
+`System32`, jamais du dossier de l'exe. `etat.dossier.programme()` et `etat.dossier.versions()` disent ces emplacements. Les données restent
 dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charge rien qui s'y trouve (un moteur va dans
 le dossier réservé). « Démarrer avec Windows » pose pour elle une tâche planifiée aux privilèges les plus élevés, à
-l'ouverture de session, que la désinstallation retire. Le manifeste administrateur n'est pas encore apporté par le
-socle.
+l'ouverture de session, que la désinstallation retire. L'exe publié demande aussi les droits à Windows par son
+manifeste : le squelette l'apporte (`appli/administrateur.manifest`), activé par `ELEVEE_EN_PERMANENCE` dans
+`appli/build.rs`. La première ligne de `main` est alors `fenetre::proteger_lancement();` : sans elle, l'appli refuse de
+démarrer. Les trois vont ensemble ; compilée en développement, l'appli tourne sans droits.
 
 ### Échanges entre applis
 

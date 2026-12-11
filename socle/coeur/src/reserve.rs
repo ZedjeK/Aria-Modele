@@ -108,6 +108,7 @@ pub mod windows {
         OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
     use ::windows::Win32::System::Com::CoTaskMemFree;
+    use ::windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
     use ::windows::Win32::System::SystemServices::PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY;
     use ::windows::Win32::System::Threading::{ProcessRedirectionTrustPolicy, SetProcessMitigationPolicy};
     use ::windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
@@ -140,6 +141,19 @@ pub mod windows {
             )
         }
         .map_err(io::Error::other)
+    }
+
+    /// Les bibliothèques que le processus charge ensuite par leur seul nom viennent de System32, jamais du dossier de
+    /// l'exe : lancée depuis un zip décompressé, une appli élevée n'y prend pas un fichier posé par un programme sans
+    /// droits. Celles que Windows charge avant `main` relèvent de l'éditeur de liens (`build.rs` du squelette). Sans
+    /// retour, pour toute la vie du processus.
+    ///
+    /// # Errors
+    /// Windows refuse le réglage.
+    #[allow(unsafe_code)]
+    pub fn charger_depuis_windows() -> io::Result<()> {
+        // SAFETY : l'appel ne reçoit qu'une constante, et ne règle que le chargement des bibliothèques à venir.
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.map_err(io::Error::other)
     }
 
     /// `Program Files`, demandé à Windows : une variable d'environnement peut être changée sans droits.

@@ -188,7 +188,11 @@ fn retirer_raccourci(app: &AppHandle, exes: &[&Path]) -> Result<String, String> 
 /// cache, attend sa fermeture puis vide `programme\`.
 #[tauri::command(rename = "socle_fermer_apres_desinstallation")]
 pub fn fermer_apres_desinstallation(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
-    confier(&etat.dossier, etat.effacer_donnees.load(Ordering::SeqCst))?;
+    confier(
+        &etat.dossier,
+        etat.effacer_donnees.load(Ordering::SeqCst),
+        etat.garder_a_l_effacement,
+    )?;
     // Confié : la fermeture n'a plus à le faire.
     etat.desinstallee.store(false, Ordering::SeqCst);
     etat.effacer_donnees.store(false, Ordering::SeqCst);
@@ -204,12 +208,7 @@ pub fn a_la_sortie(etat: &Etat) {
     if !desinstallee && !effacer {
         return;
     }
-    let resultat = if etat.dossier.reserve().is_some() {
-        confier_sans_copie(&etat.dossier, effacer, etat.garder_a_l_effacement)
-    } else {
-        confier(&etat.dossier, effacer)
-    };
-    if let Err(e) = resultat {
+    if let Err(e) = confier(&etat.dossier, effacer, etat.garder_a_l_effacement) {
         journal::consigner(&etat.dossier, GENRE, &format!("Programme : {e}"));
     }
 }
@@ -258,8 +257,12 @@ fn confier_sans_copie(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)])
 }
 
 /// Lance la copie de l'exe qui videra `programme\` (si l'appli tourne depuis là) et, avec `effacer`, tout le dossier
-/// de données, une fois l'appli fermée.
-fn confier(dossier: &Dossier, effacer: bool) -> Result<(), String> {
+/// de données, une fois l'appli fermée. Une appli élevée s'en passe, quelle que soit la façon dont elle se ferme
+/// ([`confier_sans_copie`]).
+fn confier(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)]) -> Result<(), String> {
+    if dossier.reserve().is_some() {
+        return confier_sans_copie(dossier, effacer, gardes);
+    }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
     let programme = dossier.programme();
     if desinstallation::sort_de_programme(&exe, &programme) != Programme::ALaFermeture && !effacer {

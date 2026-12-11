@@ -201,6 +201,16 @@ impl Chemins {
             travail: dossier.travail_installation(),
         }
     }
+
+    /// Où ira une ancienne version que le socle n'a pas installée ([`a_mettre_de_cote`]). Jamais pour une appli élevée
+    /// en permanence : son dossier de `Program Files` contient aussi le dossier de travail, le cache d'affichage et les
+    /// versions gardées, qui partiraient avec.
+    pub fn a_mettre_de_cote(&self) -> Option<PathBuf> {
+        if self.travail.starts_with(&self.programme) {
+            return None;
+        }
+        a_mettre_de_cote(&self.programme)
+    }
 }
 
 /// Une installation refusée ou ratée : rien n'a changé, le message dit pourquoi.
@@ -283,7 +293,7 @@ fn preparer_et_echanger(
         copier_contenu(&de, &chemins.travail.join(nom)).map_err(copie)?;
     }
     copier_contenu(&dossier_source.join(LISTE), &chemins.travail.join(LISTE)).map_err(copie)?;
-    let de_cote = a_mettre_de_cote(&chemins.programme);
+    let de_cote = chemins.a_mettre_de_cote();
     if let Some(de_cote) = &de_cote {
         fs::rename(&chemins.programme, de_cote).map_err(|e| {
             Echec(format!(
@@ -529,6 +539,26 @@ mod tests {
         assert_eq!(fs::read_to_string(precedent.join(nom_exe())).unwrap(), "v2");
         let second = suffixe(&precedent, "-2");
         assert_eq!(fs::read_to_string(second.join(nom_exe())).unwrap(), "v2 bis");
+    }
+
+    #[test]
+    fn une_appli_elevee_s_installe_dans_son_dossier_reserve() {
+        let temp = tempfile::tempdir().unwrap();
+        let reserve = temp.path().join("Program Files").join("Aria-Essai");
+        let dossier = Dossier::a(temp.path().join("donnees")).avec_programme_reserve(reserve.clone());
+        let chemins = Chemins::du_dossier(&dossier);
+        // Ce que l'appli y range avant même d'être installée : son cache d'affichage.
+        fs::create_dir_all(dossier.cache_webview()).unwrap();
+        let source = temp.path().join("zip");
+        zip(&source, "1.0.0", "exe 1");
+        let installe = installer(&source.join(nom_exe()), &chemins).unwrap();
+        assert_eq!(installe, reserve.join(nom_exe()));
+        assert_eq!(fs::read_to_string(&installe).unwrap(), "exe 1");
+        assert!(dossier.cache_webview().is_dir());
+        assert!(
+            !suffixe(&reserve, SUFFIXE_PRECEDENT).exists(),
+            "rien n'est mis de côté"
+        );
     }
 
     #[test]
