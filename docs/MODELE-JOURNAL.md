@@ -6,6 +6,35 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.10.0
+
+Deux protections dont Aria Studio a besoin pour passer sur la fenêtre du socle, et qu'une autre appli peut reprendre.
+Rien ne change pour qui ne les demande pas : une appli passe de la v2.9.0 à la v2.10.0 par la PR « Monter le socle »,
+sans toucher à son code.
+
+- **Diagnostic** : une appli peut déclarer ses réglages privés ; il n'en donne alors que les noms.
+- **Désinstallation** : les dossiers gardés peuvent dépendre des réglages, et l'appli peut refuser d'effacer en disant
+  pourquoi. Un dossier gardé se reconnaît quelle que soit la casse, accents compris.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #221 | Cœur : `Appli::diagnostic_sans_reglages_propres()` masque les valeurs des réglages propres, y compris dans les lignes « réglages » du journal. Pour Aria Studio |
+| #222 | Cœur et interface : `Appli::garder_selon(fonction)` calcule les dossiers que l'effacement garde, relus à l'ouverture du dialogue, à la désinstallation et au moment d'effacer ; une erreur refuse l'effacement. Contrat. Pour Aria Studio |
+
+### À reporter dans les applis
+
+**Socle commun** : `.\tools\verifier-socle.ps1` signale en retard `docs/CONTRAT.md`, à reprendre tel quel du modèle.
+
+**Code de l'appli**, seulement pour une appli concernée :
+
+- des réglages propres qui disent quelque chose de l'utilisateur (mots, phrases, favoris, chemins) :
+  `.diagnostic_sans_reglages_propres()`. Les autres lignes du journal restent recopiées telles quelles : n'y écris pas
+  une valeur privée ;
+- des dossiers à garder qui dépendent des réglages : `.garder_selon(…)`, avec une erreur dès que l'appli ne peut pas les
+  distinguer sans risque.
+
 ## v2.9.0
 
 Une protection pour toutes les applis : une commande ajoutée au socle ne peut plus prendre, sans rien dire, la place
