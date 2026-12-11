@@ -62,6 +62,14 @@ function Attendre([scriptblock]$condition, [int]$secondes = 30) {
 
 function Lire-Processus { @(Get-Process -Name $nomExe -ErrorAction SilentlyContinue) }
 
+# Le code de sortie de l'exe lancé par « --quitter ».
+function Lancer-Seul([string]$exe) {
+    $p = Start-Process -FilePath $exe -ArgumentList '--quitter' -PassThru
+    if ($p.WaitForExit(20000)) { return ('0x{0:X8}' -f $p.ExitCode) }
+    $p.Kill()
+    return "ne s'arrête pas"
+}
+
 # La fenêtre de l'appli ; $null si elle n'est pas ouverte.
 function Lire-Fenetre {
     foreach ($p in (Lire-Processus)) {
@@ -156,18 +164,38 @@ try {
     Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dossierZip
     $exeZip = @(Get-ChildItem -LiteralPath $dossierZip -Recurse -Filter "$nomExe.exe")[0].FullName
 
+    # Sans appli ouverte, « --quitter » démarre l'exe puis l'arrête, sans fenêtre.
+    Verifier ((Lancer-Seul $exeZip) -eq '0x00000000') "l'exe démarre, et s'arrête par --quitter"
     # Des fichiers illisibles, du nom de bibliothèques de Windows, à côté de l'exe téléchargé : aucun ne doit être chargé.
-    foreach ($nom in 'dxgi', 'd3d11', 'dwmapi', 'uxtheme', 'version', 'dbghelp', 'secur32', 'sspicli', 'bcrypt',
+    $noms = 'dxgi', 'd3d11', 'dwmapi', 'uxtheme', 'version', 'dbghelp', 'secur32', 'sspicli', 'bcrypt',
         'cryptbase', 'cryptsp', 'userenv', 'propsys', 'winmm', 'iphlpapi', 'dnsapi', 'wtsapi32', 'ncrypt', 'netapi32',
         'powrprof', 'ntmarta', 'profapi', 'dwrite', 'dcomp', 'wintrust', 'urlmon', 'winhttp', 'oleacc', 'msimg32',
-        'windowscodecs', 'textshaping', 'coremessaging', 'kernel.appcore', 'wldp', 'mswsock') {
-        [IO.File]::WriteAllText((Join-Path (Split-Path -Parent $exeZip) "$nom.dll"), 'illisible')
+        'windowscodecs', 'textshaping', 'coremessaging', 'kernel.appcore', 'wldp', 'mswsock'
+    $faux = @($noms | ForEach-Object { Join-Path (Split-Path -Parent $exeZip) "$_.dll" })
+    $faux | ForEach-Object { [IO.File]::WriteAllText($_, 'illisible') }
+    $ignorees = (Lancer-Seul $exeZip) -eq '0x00000000'
+    Verifier $ignorees "aucune bibliothèque posée à côté de l'exe n'est chargée"
+    if (-not $ignorees) {
+        # Laquelle ? Une par une, puis l'essai continue sans elles.
+        $faux | Remove-Item
+        foreach ($fichier in $faux) {
+            [IO.File]::WriteAllText($fichier, 'illisible')
+            $code = Lancer-Seul $exeZip
+            if ($code -ne '0x00000000') { Write-Host "        chargée : $(Split-Path -Leaf $fichier) ($code)" }
+            Remove-Item -LiteralPath $fichier
+        }
     }
 
     # 1. Installation.
     $avant = Compter-Interface
-    $null = Start-Process -FilePath $exeZip -PassThru
-    if (Cliquer '^Installer$' 60) {
+    $lancee = Start-Process -FilePath $exeZip -PassThru
+    $ouverte = Cliquer '^Installer$' 60
+    if (-not $ouverte) {
+        Write-Host "        exe : $(if ($lancee.HasExited) { 'arrêté, code 0x{0:X8}' -f $lancee.ExitCode } else { "ouvert, fenêtre « $($lancee.MainWindowTitle) »" })"
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application', 'System'; Level = 1, 2, 3, 4; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match $nomExe } | Select-Object -First 5 | ForEach-Object { Write-Host "        $($_.ProviderName) : $($_.Message)" }
+    }
+    if ($ouverte) {
         $installee = Attendre { @(Lire-Processus | Where-Object { $_.Path -like "$programme\*" }).Count -gt 0 } 60
         if (-not $installee) { Photographier 'installation' }
         Verifier $installee "« Installer » la range dans Program Files et la relance de là"
