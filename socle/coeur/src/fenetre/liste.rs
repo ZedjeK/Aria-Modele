@@ -11,6 +11,7 @@ pub const COMMANDES: &[&str] = &[
     "socle_lire_journal",
     "socle_quitter",
     "socle_diagnostic",
+    "socle_gardes",
     "socle_lire_demarrage_auto",
     "socle_regler_demarrage_auto",
     "socle_etat_menu",

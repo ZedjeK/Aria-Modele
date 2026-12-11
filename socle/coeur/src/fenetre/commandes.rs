@@ -27,12 +27,41 @@ pub struct Identite {
     garder: Vec<Garde>,
 }
 
+/// Les réglages propres de l'appli sont-ils privés (`Appli::diagnostic_sans_reglages_propres`) ?
+pub struct ReglagesPrives(pub bool);
+
 /// Un dossier gardé à l'effacement des données.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Garde {
-    nom: &'static str,
-    pourquoi: &'static str,
+    nom: String,
+    pourquoi: String,
+}
+
+/// Ce que « Supprimer aussi mes données » laisserait en place, au moment où le dialogue s'ouvre ; ou la raison pour
+/// laquelle l'appli refuse d'effacer.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AGarder {
+    garder: Vec<Garde>,
+    refus: Option<String>,
+}
+
+#[tauri::command(async, rename = "socle_gardes")]
+pub fn gardes(etat: State<'_, Etat>) -> AGarder {
+    match crate::desinstallation::a_garder(&etat.dossier, etat.garder_a_l_effacement) {
+        Ok(gardes) => AGarder {
+            garder: gardes
+                .into_iter()
+                .map(|(nom, pourquoi)| Garde { nom, pourquoi })
+                .collect(),
+            refus: None,
+        },
+        Err(raison) => AGarder {
+            garder: Vec::new(),
+            refus: Some(raison),
+        },
+    }
 }
 
 #[tauri::command(rename = "socle_identite")]
@@ -47,7 +76,10 @@ pub fn identite(etat: State<'_, Etat>) -> Identite {
         garder: etat
             .garder_a_l_effacement
             .iter()
-            .map(|&(nom, pourquoi)| Garde { nom, pourquoi })
+            .map(|&(nom, pourquoi)| Garde {
+                nom: nom.to_owned(),
+                pourquoi: pourquoi.to_owned(),
+            })
             .collect(),
     }
 }
@@ -102,7 +134,7 @@ pub fn quitter(app: AppHandle) {
 /// Le diagnostic à coller dans un signalement de bug : rien n'est envoyé, l'interface le copie dans le
 /// presse-papiers. Aucun secret, et le chemin du profil devient `%USERPROFILE%` (voir `crate::diagnostic`).
 #[tauri::command(rename = "socle_diagnostic")]
-pub fn diagnostic(etat: State<'_, Etat>) -> String {
+pub fn diagnostic(etat: State<'_, Etat>, prives: State<'_, ReglagesPrives>) -> String {
     let build = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.join(installation::INFOS_BUILD)))
@@ -113,7 +145,11 @@ pub fn diagnostic(etat: State<'_, Etat>) -> String {
         webview2: tauri::webview_version().ok(),
         profil: std::env::var("USERPROFILE").ok(),
     };
-    diagnostic::texte(&etat.dossier, &contexte)
+    if prives.0 {
+        diagnostic::texte_sans_reglages_propres(&etat.dossier, &contexte)
+    } else {
+        diagnostic::texte(&etat.dossier, &contexte)
+    }
 }
 
 /// Les sauvegardes du dossier de données, la plus récente d'abord.

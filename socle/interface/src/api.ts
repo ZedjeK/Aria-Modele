@@ -39,9 +39,18 @@ export interface Identite {
   dossier: string;
   /** Les modules en option activés dans la crate (« fichiers »…). */
   modules: string[];
-  /** Les dossiers que « Supprimer aussi mes données » garde (`Appli::garder_a_l_effacement`), avec leur contenu. */
+  /** Les dossiers déclarés une fois pour toutes (`Appli::garder_a_l_effacement`) ; la liste complète : `gardes()`. */
   garder: Garde[];
 }
+
+/** Ce que l'effacement des données laisserait en place, ou pourquoi l'appli le refuse. */
+export interface AGarder {
+  garder: Garde[];
+  refus: string | null;
+}
+
+/** Relu à chaque appel : les dossiers gardés peuvent dépendre des réglages (`Appli::garder_selon`). */
+export const gardes = (): Promise<AGarder> => invoke<AGarder>('socle_gardes');
 
 /** Un dossier du dossier de données gardé à l'effacement. */
 export interface Garde {

@@ -131,15 +131,17 @@ pub fn desinstaller(
     let mut donnees_effacees = false;
     if effacer_donnees {
         let racine = etat.dossier.racine();
-        let issue = if effacable(racine) {
-            etat.effacer_donnees.store(true, Ordering::SeqCst);
-            donnees_effacees = true;
-            Ok(EFFACEES_A_LA_FERMETURE.to_owned())
-        } else {
+        let issue = if !effacable(racine) {
             Err(format!(
                 "gardées : {} n'est pas un dossier de données d'appli Aria",
                 racine.display()
             ))
+        } else if let Err(raison) = desinstallation::a_garder(&etat.dossier, etat.garder_a_l_effacement) {
+            Err(format!("gardées : {raison}"))
+        } else {
+            etat.effacer_donnees.store(true, Ordering::SeqCst);
+            donnees_effacees = true;
+            Ok(EFFACEES_A_LA_FERMETURE.to_owned())
         };
         suivi.noter("Données", issue);
     }
@@ -317,7 +319,7 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, 
 }
 
 /// Efface le dossier de données : tout de suite, sauf la copie de fin, qui tourne, et les dossiers que l'appli garde
-/// (`Appli::garder_a_l_effacement`) ; puis, par `cmd`, une fois la copie arrêtée, le dossier entier, ou seulement
+/// (`Appli::garder_a_l_effacement` et `Appli::garder_selon`, relus à cet instant) ; puis, par `cmd`, une fois la copie arrêtée, le dossier entier, ou seulement
 /// `cache\` s'il y a des dossiers gardés. Rien n'est effacé si le dossier n'est pas celui d'une appli Aria.
 fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     let racine = dossier.racine();
@@ -329,7 +331,14 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
         );
         return;
     };
-    let noms: Vec<&str> = gardes.iter().map(|(nom, _)| *nom).collect();
+    let gardes = match desinstallation::a_garder(dossier, gardes) {
+        Ok(gardes) => gardes,
+        Err(raison) => {
+            journal::consigner(dossier, GENRE, &format!("Données : gardées, {raison}"));
+            return;
+        }
+    };
+    let noms: Vec<&str> = gardes.iter().map(|(nom, _)| nom.as_str()).collect();
     let gardes_presents: Vec<&str> = noms
         .iter()
         .copied()

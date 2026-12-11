@@ -14,9 +14,11 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::Dossier;
 use crate::installation::{self, LISTE, Place, SUFFIXE_ANCIEN, SUFFIXE_NOUVEAU};
 
 /// Argument de la copie de l'exe qui finit la désinstallation, suivi du numéro du processus de l'appli à attendre.
@@ -269,6 +271,53 @@ pub fn verifier_gardes(noms: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Les dossiers qu'une appli calcule au moment d'effacer (`Appli::garder_selon`) : pour chacun, son nom à la racine du
+/// dossier de données et ce qu'il contient. Une erreur dit pourquoi rien ne doit être effacé.
+pub type GardeSelon = fn(&Dossier) -> Result<Vec<(String, String)>, String>;
+
+static GARDE_SELON: OnceLock<GardeSelon> = OnceLock::new();
+
+/// Retient le calcul de l'appli, une fois, au lancement.
+pub fn definir_garde_selon(selon: GardeSelon) {
+    let _ = GARDE_SELON.set(selon);
+}
+
+/// Ce que l'effacement des données doit garder, relu à chaque fois : les dossiers déclarés une fois pour toutes, puis
+/// ceux que l'appli calcule.
+///
+/// # Errors
+/// La raison pour laquelle rien ne doit être effacé : le refus de l'appli, ou un nom qu'elle donne et qui n'est pas
+/// acceptable (voir [`verifier_gardes`]).
+pub fn a_garder(dossier: &Dossier, fixes: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
+    reunir(dossier, fixes, GARDE_SELON.get().copied())
+}
+
+fn reunir(
+    dossier: &Dossier,
+    fixes: &[(&str, &str)],
+    selon: Option<GardeSelon>,
+) -> Result<Vec<(String, String)>, String> {
+    let mut gardes: Vec<(String, String)> = fixes
+        .iter()
+        .map(|&(nom, pourquoi)| (nom.to_owned(), pourquoi.to_owned()))
+        .collect();
+    if let Some(selon) = selon {
+        for (nom, pourquoi) in selon(dossier)? {
+            if !gardes.iter().any(|(connu, _)| meme_nom(connu, &nom)) {
+                gardes.push((nom, pourquoi));
+            }
+        }
+    }
+    let noms: Vec<&str> = gardes.iter().map(|(nom, _)| nom.as_str()).collect();
+    verifier_gardes(&noms)?;
+    Ok(gardes)
+}
+
+/// Deux noms que Windows tient pour le même dossier : la casse ne compte pas, accents compris.
+fn meme_nom(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
 /// Efface tout le dossier de données, sauf la copie de fin (`cache\desinstallation\`), qui tourne encore, et les
 /// dossiers `garder` que l'appli déclare. La copie part ensuite avec `cache\`, ou avec tout le dossier s'il n'y a rien
 /// à garder (voir [`commande_effacement`]). Renvoie ce qui n'a pas pu l'être.
@@ -290,7 +339,7 @@ pub fn effacer_donnees_sauf_aide(racine: &Path, garder: &[&str]) -> Vec<String> 
         let nom = entree.file_name();
         if garder
             .iter()
-            .any(|g| nom.to_str().is_some_and(|n| n.eq_ignore_ascii_case(g)))
+            .any(|g| nom.to_str().is_some_and(|n| meme_nom(n, g)))
         {
             continue;
         }
@@ -612,5 +661,48 @@ mod tests {
             "--effacer-donnees"
         ]));
         assert!(!effacer_demande(["--finir-desinstallation", "12"]));
+    }
+
+    #[test]
+    fn les_dossiers_calcules_s_ajoutent_aux_dossiers_declares() {
+        let temp = tempfile::tempdir().unwrap();
+        let selon: GardeSelon = |_| {
+            Ok(vec![
+                ("Models".to_owned(), "en double".to_owned()),
+                ("rendus".to_owned(), "les images".to_owned()),
+            ])
+        };
+        let gardes = reunir(
+            &Dossier::a(temp.path()),
+            &[("models", "les modèles")],
+            Some(selon),
+        )
+        .unwrap();
+        let noms: Vec<&str> = gardes.iter().map(|(nom, _)| nom.as_str()).collect();
+        assert_eq!(noms, ["models", "rendus"]);
+    }
+
+    #[test]
+    fn un_refus_ou_un_nom_inacceptable_de_l_appli_empeche_tout_effacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        let refus: GardeSelon = |_| Err("des modèles sont mêlés aux données".to_owned());
+        assert_eq!(
+            reunir(&dossier, &[], Some(refus)),
+            Err("des modèles sont mêlés aux données".to_owned())
+        );
+        let chemin: GardeSelon = |_| Ok(vec![("a\\b".to_owned(), "un chemin".to_owned())]);
+        assert!(reunir(&dossier, &[], Some(chemin)).is_err());
+    }
+
+    #[test]
+    fn un_dossier_garde_se_reconnait_quelle_que_soit_la_casse_des_accents() {
+        let temp = tempfile::tempdir().unwrap();
+        let racine = temp.path();
+        fs::create_dir_all(racine.join("Écrits")).unwrap();
+        fs::write(racine.join("autre.txt"), "x").unwrap();
+        assert!(effacer_donnees_sauf_aide(racine, &["écrits"]).is_empty());
+        assert!(racine.join("Écrits").is_dir());
+        assert!(!racine.join("autre.txt").exists());
     }
 }
