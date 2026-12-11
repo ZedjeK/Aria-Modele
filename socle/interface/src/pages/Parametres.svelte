@@ -55,6 +55,8 @@
 
   async function verifierMaintenant() {
     enRecherche = true;
+    // L'erreur d'un essai précédent ne reste pas à côté du résultat de celui-ci.
+    signaler('');
     retourRecherche = 'Recherche en cours…';
     try {
       const trouvee = await chercherMiseAJour();
