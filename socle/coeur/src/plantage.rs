@@ -60,6 +60,8 @@ pub fn noter(dossier: Dossier, apres: impl Fn(&str) + Send + Sync + 'static) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
 
     #[test]
@@ -83,8 +85,13 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let dossier = Dossier::a(temp.path());
         dossier.preparer().unwrap();
-        assert!(journal::tests::ecrire_des_que_libre(&dossier, "libre"));
+        // Un verrou à lui : celui du journal est pris sans cesse par les autres tests.
+        let ligne = decrire("perdu", Some(("src/dns/http.rs", 42)));
+        assert!(journal::ecrire_si_libre(&Mutex::new(()), &dossier, GENRE, &ligne));
         let lignes = journal::lire(&dossier);
-        assert_eq!(lignes.last().map(|o| o.genre.as_str()), Some(GENRE));
+        assert_eq!(
+            lignes.last().map(|o| (o.genre.as_str(), o.bilan.as_str())),
+            Some(("plantage", "perdu (src/dns/http.rs:42)"))
+        );
     }
 }
