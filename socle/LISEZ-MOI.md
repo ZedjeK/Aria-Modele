@@ -509,6 +509,11 @@ Des noms seuls, à la racine du dossier de données ; ni `cache` (la copie de fi
 refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ce qui reste et pourquoi ;
 la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
 
+Quand ces dossiers dépendent de ce que l'appli contient (un dossier de modèles choisi dans ses réglages),
+`.garder_selon(fonction)` les calcule : `fn(&Dossier) -> Result<Vec<(String, String)>, String>`. La fonction est relue
+à l'ouverture du dialogue, à la désinstallation et au moment d'effacer, y compris par la copie de fin : elle lit le
+dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé.
+
 ### Motif du fond animé
 
 Le fond animé dit ce que fait l'appli (contrat, « Fond animé ») : l'appli donne son motif à `Fenetre` par la prop

@@ -30,6 +30,7 @@ const reponses: Record<string, unknown> = {
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
     garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
   },
+  socle_gardes: { garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }], refus: null },
   socle_lire_reglages: reglages,
   socle_enregistrer_reglages: reglages,
   socle_chercher_mise_a_jour: null,
