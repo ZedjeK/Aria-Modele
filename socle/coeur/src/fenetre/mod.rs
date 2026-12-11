@@ -36,6 +36,8 @@ pub mod raccourci;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;
 pub mod taches;
+#[cfg(windows)]
+mod webview2;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -675,6 +677,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement));
+    // Chaque fenêtre, du socle ou de l'appli, reçoit les réglages de WebView2 du socle (SmartScreen coupé).
+    #[cfg(windows)]
+    {
+        constructeur = constructeur.plugin(webview2::greffon());
+    }
     #[cfg(feature = "fichiers")]
     {
         constructeur = constructeur.manage(fichiers::Fichiers::new(

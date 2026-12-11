@@ -322,6 +322,7 @@
             <input
               class="capture"
               readonly
+              spellcheck="false"
               autofocus
               value="Appuie sur la combinaison (Échap : annuler)"
               onkeydown={(e) => capturer(r, e)}

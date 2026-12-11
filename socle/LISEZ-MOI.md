@@ -346,6 +346,22 @@ ni installation ni reprise (« aucune appli ouverte à fermer » au journal). Po
 essai, qui n'avaient jusqu'ici que l'arrêt forcé du processus. `tools\tester-squelettes.ps1` l'essaie sur l'exe
 compilé.
 
+### Connexions de WebView2
+
+WebView2 est un navigateur de Microsoft : il peut contacter ses serveurs sans que l'appli le demande. Le socle coupe ce
+que l'appli peut couper par une API que Microsoft documente, sans argument de navigateur, que Microsoft déconseille en
+production :
+
+- SmartScreen, dans chaque fenêtre, celles du socle comme celles de l'appli (`src/fenetre/webview2.rs`,
+  `IsReputationCheckingRequired`) ; un échec se note au journal (genre « webview2 ») ;
+- le correcteur orthographique du navigateur : `spellcheck="false"` sur `<html>` dans `interface/index.html` du
+  squelette, hérité par tous les champs. Un champ qui veut le correcteur le redemande (`spellcheck="true"`), et l'appli
+  l'annonce dans « Connexions sortantes » de sa fiche.
+
+Restent hors de portée de l'appli : les données de diagnostic que Windows autorise, le service de configuration
+d'Edge, les rapports de plantage. `tools\connexions.ps1` relève les connexions de l'exe et de ses processus WebView2 sur
+un profil jetable, pour le vérifier avant une release.
+
 ### Les commandes du socle
 
 `src/fenetre/liste.rs` les liste. `build.rs` les publie à l'appli (`DEP_ARIA_COEUR_COMMANDES`), qui les autorise avec
