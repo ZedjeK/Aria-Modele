@@ -6,20 +6,51 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
-## v2.8.1
+## v2.9.0
 
-Une correction d'affichage. Rien ne casse : une appli passe de la v2.8.0 à la v2.8.1 par la PR « Monter le socle » et
-la reçoit sans rien faire.
+Une protection pour toutes les applis : une commande ajoutée au socle ne peut plus prendre, sans rien dire, la place
+d'une commande d'appli de même nom, comme la v2.7.0 l'a fait chez Aria MD. S'y ajoutent les retours d'Aria Cockpit,
+d'Aria Etabli et d'Aria MD, et ce dont Aria Studio a besoin pour passer sur le socle. Une appli passe de la v2.8.x à la
+v2.9.0 par la PR « Monter le socle », sans rien changer à son code si elle appelle le socle par les fonctions du paquet
+`aria-interface` (voir plus bas).
+
+- **Cœur** : commandes du socle préfixées, réglages de l'appli qui ne s'écrasent plus, ancienne version mise de côté
+  entière à l'installation, recherche de mise à jour ratée notée au journal.
+- **Interface** : une page s'ouvre toujours en haut ; « Vérifier maintenant » dans les Paramètres.
+- **En option** : page d'ouverture au choix, assistant propre à l'appli, pastille qui montre une part remplie.
+
+La v2.8.1 n'est jamais sortie : sa correction est ici.
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
 | #206 | Interface : une page s'ouvre toujours en haut, même quand la précédente avait défilé (#205). Demandé par Aria Cockpit |
+| #210 | Tests du modèle : celui du journal et des plantages ne dépend plus des autres, il échouait parfois sur la CI (#179) |
+| #211 | Cœur : une recherche de mise à jour qui échoue au lancement se note au journal avec sa cause, sans rien montrer (#208). Contrat et recette. Constat d'Aria MD |
+| #212 | Socle commun : `tools\vitrine.ps1` lit juste les accents de GitHub dans une console qui n'est pas en UTF-8 (#209). Constat d'Aria Etabli |
+| #213 | Réglages : la fenêtre n'écrit que ce qu'elle a changé ; ce que l'appli enregistre de son côté dans `reglages.json` ne s'écrase plus. Pour Aria Studio |
+| #214 | Installation : une version que le socle n'a pas installée (un `programme\` sans `fichiers.txt`) part entière dans `programme.precedent\`, sans rien supprimer ; une installation ratée la remet en place. Pour Aria Studio |
+| #215 | Interface : `accueil` de `Fenetre` choisit la page d'ouverture ; `ouvrirAssistant` remplace l'assistant du socle par celui de l'appli. Pour Aria Studio |
+| #216 | Paramètres : « Vérifier maintenant » cherche une nouvelle version à la demande, et le bandeau revient même rangé par « Plus tard ». Interface : `remplissage` sur une pastille, de 0 à 1, teinte son fond en bleu. Pour Aria Studio |
+| #219 | Cœur et interface : toutes les commandes du socle portent le préfixe `socle_`, et un test l'impose (#218). Les fonctions Rust et celles du paquet `aria-interface` gardent leur nom. Constat d'Aria MD et d'Aria Studio |
 
 ### À reporter dans les applis
 
+**Socle commun** : `.\tools\verifier-socle.ps1` signale en retard `docs/CONTRAT.md`, `docs/RECETTE.md` et
+`tools/vitrine.ps1`, à reprendre tels quels du modèle.
+
+**Code de l'appli** :
+
+- une appli qui appelle une commande du socle par son nom (`invoke('lire_reglages')`), ou l'autorise dans ses capacités
+  (`allow-lire-reglages`), passe par la fonction d'`aria-interface`, ou ajoute le préfixe (`socle_lire_reglages`,
+  `allow-socle-lire-reglages`). Aucune appli connue n'est dans ce cas ;
+- une appli ne nomme jamais ses propres commandes `socle_…` ;
+- **Aria MD** n'a plus besoin de renommer `ouvrir_lien` ; les noms déjà changés peuvent le rester.
+
 **Contournement à retirer**, une fois le socle monté : **Aria Cockpit**, le repère caché qui remonte la page.
+
+**Recette** : ouvrir l'appli hors ligne, et lire au journal « recherche impossible ».
 
 ## v2.8.0
 

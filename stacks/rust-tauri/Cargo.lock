@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "aria-coeur"
-version = "2.8.0"
+version = "2.9.0"
 dependencies = [
  "serde",
  "serde_json",
