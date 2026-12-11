@@ -166,6 +166,7 @@ try {
     Lire-Processus | Stop-Process -Force -ErrorAction SilentlyContinue
 
     Remplacer 'appli\build.rs' 'ELEVEE_EN_PERMANENCE: bool = false' 'ELEVEE_EN_PERMANENCE: bool = true'
+    Remplacer 'appli\src\main.rs' 'fn main() {' "fn main() {`n    fenetre::proteger_lancement();"
     Remplacer 'appli\src\main.rs' '.menu_icone(MENU_ICONE),' ".menu_icone(MENU_ICONE)`n        .elevee_en_permanence(),"
     Remplacer 'appli\Cargo.toml' 'features = ["fenetre"]' 'features = ["fenetre", "droits"]'
     & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Appli 'build.ps1') | Out-Host

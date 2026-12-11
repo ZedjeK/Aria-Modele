@@ -190,7 +190,8 @@ dans le profil : l'appli les lit comme venant de dehors, et ne lance ni ne charg
 le dossier réservé). « Démarrer avec Windows » pose pour elle une tâche planifiée aux privilèges les plus élevés, à
 l'ouverture de session, que la désinstallation retire. L'exe publié demande aussi les droits à Windows par son
 manifeste : le squelette l'apporte (`appli/administrateur.manifest`), activé par `ELEVEE_EN_PERMANENCE` dans
-`appli/build.rs`. Les deux vont ensemble ; compilée en développement, l'appli tourne sans droits.
+`appli/build.rs`. La première ligne de `main` est alors `fenetre::proteger_lancement();` : sans elle, l'appli refuse de
+démarrer. Les trois vont ensemble ; compilée en développement, l'appli tourne sans droits.
 
 ### Échanges entre applis
 

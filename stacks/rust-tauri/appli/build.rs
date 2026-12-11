@@ -4,8 +4,8 @@
 // Les commandes du socle viennent du socle lui-même (DEP_ARIA_COEUR_COMMANDES, publiée par son build.rs) : l'appli
 // ne liste que les siennes.
 
-/// Droits administrateur « en permanence » (docs/FICHE.md, décision 0017) : à passer à `true`, avec
-/// `.elevee_en_permanence()` dans main.rs. L'exe publié porte alors `administrateur.manifest` ; compilé en
+/// Droits administrateur « en permanence » (docs/FICHE.md, décision 0017) : à passer à `true`, avec, dans main.rs,
+/// `fenetre::proteger_lancement();` en première ligne de `main` et `.elevee_en_permanence()` sur l'appli. L'exe publié porte alors `administrateur.manifest` ; compilé en
 /// développement, il tourne sans droits, comme toute appli.
 const ELEVEE_EN_PERMANENCE: bool = false;
 
@@ -37,12 +37,10 @@ fn main() {
     // Les bibliothèques de Windows se chargent depuis System32 : un fichier posé à côté de l'exe n'en prend pas la place.
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
-        // Celles-ci en entraînent d'autres, que l'option ne couvre pas : elles attendent que le socle ait protégé le
-        // lancement d'une appli élevée (`elevee_en_permanence`).
+        // Celle-ci en entraîne une autre, que l'option ne couvre pas : elle attend que le socle ait protégé le
+        // lancement d'une appli élevée (`fenetre::proteger_lancement`).
         if ELEVEE_EN_PERMANENCE {
-            for nom in ["comctl32", "crypt32", "dwmapi", "secur32"] {
-                println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{nom}.dll");
-            }
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:secur32.dll");
             println!("cargo:rustc-link-arg-bins=delayimp.lib");
         }
     }
