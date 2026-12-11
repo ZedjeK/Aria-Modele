@@ -3,8 +3,9 @@
   données restent, et le dialogue dit où elles sont, sauf si l'utilisateur coche « Supprimer aussi mes données ».
 -->
 <script lang="ts">
-  import { desinstaller, fermerApresDesinstallation, messageErreur } from '../api';
-  import type { BilanDesinstallation, Garde } from '../api';
+  import { onMount } from 'svelte';
+  import { desinstaller, fermerApresDesinstallation, gardes, messageErreur } from '../api';
+  import type { AGarder, BilanDesinstallation } from '../api';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
@@ -20,18 +21,24 @@
     associations?: boolean;
     /** Le module « Notifications » est activé : l'appli s'est inscrite auprès de Windows. */
     notifications?: boolean;
-    /** Les dossiers que l'effacement des données garde, nommés quand la case est cochée. */
-    garder?: Garde[];
     fermer: () => void;
   }
 
-  let { nom, donnees, enFond, associations = false, notifications = false, garder = [], fermer }: Props = $props();
+  let { nom, donnees, enFond, associations = false, notifications = false, fermer }: Props = $props();
   let enCours = $state(false);
   let bilan = $state<BilanDesinstallation | null>(null);
   let etat = $state('');
   let erreur = $state(false);
   /** Décochée d'office : effacer les données ne se défait pas. */
   let effacerDonnees = $state(false);
+  /** Ce que l'effacement garderait, lu à l'ouverture ; tant qu'il n'est pas connu, la case reste fermée. */
+  let aGarder = $state<AGarder | null>(null);
+
+  onMount(() => {
+    gardes()
+      .then((lu) => (aGarder = lu))
+      .catch((e: unknown) => (aGarder = { garder: [], refus: messageErreur(e) }));
+  });
 
   function signaler(texte: string, estErreur = false) {
     etat = texte;
@@ -85,13 +92,13 @@
           là.
         </li>
         {#if effacerDonnees}
-          {#if garder.length === 0}
+          {#if aGarder === null || aGarder.garder.length === 0}
             <li class="alerte">Tout le dossier de données, une fois l'appli fermée.</li>
           {:else}
             <li class="alerte">
               Le dossier de données, une fois l'appli fermée, sauf ce que l'appli garde :
               <ul class="gardes">
-                {#each garder as g (g.nom)}
+                {#each aGarder.garder as g (g.nom)}
                   <li><span class="code">{g.nom}</span> : {g.pourquoi}</li>
                 {/each}
               </ul>
@@ -103,13 +110,20 @@
 
     <Panneau titre="Données">
       <label class="ligne">
-        <input type="checkbox" bind:checked={effacerDonnees} disabled={enCours} />
+        <input
+          type="checkbox"
+          bind:checked={effacerDonnees}
+          disabled={enCours || aGarder === null || aGarder.refus !== null}
+        />
         Supprimer aussi mes données
       </label>
       <p class="aide">
         Réglages, journal, sauvegardes et secrets sont effacés une fois l'appli fermée, et ne se récupèrent pas. Les
         autres applis Aria et leur dossier commun <span class="code">.Aria</span> ne sont pas touchés.
       </p>
+      {#if aGarder?.refus}
+        <p class="aide">Tes données ne peuvent pas être effacées d'ici : {aGarder.refus}</p>
+      {/if}
     </Panneau>
   {:else}
     <ASavoir>

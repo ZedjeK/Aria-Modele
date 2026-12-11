@@ -99,6 +99,7 @@ pub struct Appli {
     avertissement_ancienne: Option<String>,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
+    garder_selon: Option<crate::desinstallation::GardeSelon>,
     empechement: Option<mise_a_jour::Empechement>,
     demarrage_attendu: bool,
     #[cfg(feature = "fichiers")]
@@ -137,6 +138,7 @@ impl Appli {
             avertissement_ancienne: None,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
+            garder_selon: None,
             empechement: None,
             demarrage_attendu: false,
             #[cfg(feature = "fichiers")]
@@ -295,10 +297,6 @@ impl Appli {
         self
     }
 
-    /// Les dossiers du dossier de données que « Supprimer aussi mes données » garde à la désinstallation, avec ce
-    /// qu'ils contiennent, pour le dialogue (`("models", "les modèles de la version 0.27, 26 Go")`) : une ancienne
-    /// version reprise sur place, des fichiers lourds partagés. Des noms seuls, à la racine ; ni `cache` ni
-    /// `programme`. Sans cet appel, tout le dossier s'efface.
     /// L'appli tourne en administrateur en permanence (son manifeste le demande, décision 0017). Son programme, ses
     /// mises à jour, la version gardée et le dossier de WebView2 vont alors dans `Program Files\Aria-<Nom>`, que seuls
     /// les administrateurs modifient ; ses données restent dans le profil, à lire comme venant de dehors. Elle ne se
@@ -310,9 +308,24 @@ impl Appli {
         self
     }
 
+    /// Les dossiers du dossier de données que « Supprimer aussi mes données » garde à la désinstallation, avec ce
+    /// qu'ils contiennent, pour le dialogue (`("models", "les modèles de la version 0.27, 26 Go")`) : une ancienne
+    /// version reprise sur place, des fichiers lourds partagés. Des noms seuls, à la racine ; ni `cache` ni
+    /// `programme`. Sans cet appel, tout le dossier s'efface.
     #[must_use]
     pub fn garder_a_l_effacement(mut self, gardes: &'static [(&'static str, &'static str)]) -> Self {
         self.garder_a_l_effacement = gardes;
+        self
+    }
+
+    /// Des dossiers à garder que l'appli calcule d'après ce qu'elle contient (un dossier de modèles choisi dans ses
+    /// réglages) : leur nom à la racine du dossier de données et ce qu'ils contiennent. Ils s'ajoutent à ceux de
+    /// [`Appli::garder_a_l_effacement`]. La fonction est relue à l'ouverture du dialogue, à la désinstallation et au
+    /// moment d'effacer. Une erreur dit pourquoi rien ne doit être effacé : le dialogue la montre, et la case reste
+    /// décochée.
+    #[must_use]
+    pub fn garder_selon(mut self, selon: crate::desinstallation::GardeSelon) -> Self {
+        self.garder_selon = Some(selon);
         self
     }
 
@@ -420,6 +433,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
+    // Avant la copie de fin, qui efface : elle relit le calcul de l'appli comme la fenêtre.
+    if let Some(selon) = appli.garder_selon {
+        crate::desinstallation::definir_garde_selon(selon);
+    }
     if let Some((minimum, maximum)) = appli.fond_par_defaut {
         crate::reglages::definir_fond_par_defaut(minimum, maximum)?;
     }
@@ -529,6 +546,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         avertissement_ancienne,
         fond_par_defaut: _,
         garder_a_l_effacement,
+        garder_selon: _,
         empechement,
         demarrage_attendu,
         #[cfg(feature = "fichiers")]
@@ -695,6 +713,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         mise_a_jour::installer_mise_a_jour,
         desinstallation::desinstaller,
         desinstallation::fermer_apres_desinstallation,
+        commandes::gardes,
         commandes::lister_sauvegardes,
         commandes::restaurer_sauvegarde,
         commandes::comparer_sauvegarde,
