@@ -63,6 +63,7 @@
         : `${identite.version} est à jour.`;
     } catch (e) {
       retourRecherche = messageErreur(e);
+      signaler(messageErreur(e), true);
     } finally {
       enRecherche = false;
     }
@@ -494,6 +495,10 @@
 
   .case + .case {
     margin-top: 8px;
+  }
+
+  .case + .ligne {
+    margin-top: 12px;
   }
 
   .desinstaller {

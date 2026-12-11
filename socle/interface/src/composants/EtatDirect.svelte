@@ -76,11 +76,11 @@
     font-size: 11px;
   }
 
-  /* La part remplie (la mémoire d'une carte graphique) : un fond orangé de gauche à droite. */
+  /* La part remplie (la mémoire d'une carte graphique) : un fond bleu, la couleur de l'information, de gauche à droite. */
   li.remplie {
     background: linear-gradient(
         to right,
-        color-mix(in srgb, var(--orange) 24%, transparent) var(--part),
+        color-mix(in srgb, var(--bleu) 30%, transparent) var(--part),
         transparent var(--part)
       ),
       color-mix(in srgb, var(--panneau) 85%, transparent);

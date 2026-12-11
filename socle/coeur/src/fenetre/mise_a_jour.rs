@@ -87,6 +87,15 @@ fn demander() -> Result<Option<String>, String> {
     lire_reponse(reponse)
 }
 
+/// Une recherche qui échoue se note au journal, au lancement comme à la demande.
+fn noter_echec(dossier: &Dossier, raison: &str) {
+    journal::consigner(
+        dossier,
+        "mise à jour",
+        &format!("recherche impossible : {raison}"),
+    );
+}
+
 /// Une mise à jour trouvée : gardée, signalée par l'icône et par l'événement `mise-a-jour`.
 fn annoncer(app: &AppHandle, maj: MiseAJour) {
     let version = mises_a_jour::ecrire_version(maj.version);
@@ -118,11 +127,7 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
             Ok(Some(json)) => json,
             Ok(None) => return,
             Err(raison) => {
-                journal::consigner(
-                    &dossier,
-                    "mise à jour",
-                    &format!("recherche impossible : {raison}"),
-                );
+                noter_echec(&dossier, &raison);
                 return;
             }
         };
@@ -135,13 +140,19 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
 /// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage du lancement soit coché
 /// ou non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
 #[tauri::command]
-pub async fn chercher_mise_a_jour(app: AppHandle) -> Result<Option<InfosMiseAJour>, String> {
+pub async fn chercher_mise_a_jour(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+) -> Result<Option<InfosMiseAJour>, String> {
     let actuelle = mises_a_jour::lire_actuelle(identite::version())
         .ok_or_else(|| "la version de l'appli est illisible".to_owned())?;
     let json = tauri::async_runtime::spawn_blocking(demander)
         .await
         .map_err(|e| format!("la recherche a été interrompue : {e}"))?
-        .map_err(|raison| format!("recherche impossible : {raison}"))?;
+        .map_err(|raison| {
+            noter_echec(&etat.dossier, &raison);
+            format!("recherche impossible : {raison}")
+        })?;
     let Some(maj) = json.and_then(|json| mises_a_jour::analyser(&json, actuelle)) else {
         return Ok(None);
     };
@@ -297,6 +308,18 @@ mod tests {
                 .load(Ordering::SeqCst)
                 .then(|| "une partie est en cours".to_owned())
         })))
+    }
+
+    #[test]
+    fn un_echec_de_recherche_va_au_journal() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        noter_echec(&dossier, "réseau coupé");
+        let journal = std::fs::read_to_string(dossier.journal()).unwrap();
+        assert!(
+            journal.contains("recherche impossible : réseau coupé"),
+            "{journal}"
+        );
     }
 
     #[test]
