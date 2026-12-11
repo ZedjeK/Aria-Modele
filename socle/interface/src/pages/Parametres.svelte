@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import {
+    chercherMiseAJour,
     apercuAncienneVersion,
     lireAssociations,
     lireDemarrageAuto,
@@ -49,6 +50,26 @@
 
   let { identite, reglages = $bindable(), enregistrer, signaler, ouvrirAssistant, appli }: Props = $props();
   let demarrageAuto = $state(false);
+  let enRecherche = $state(false);
+  let retourRecherche = $state('Une seule requête vers GitHub, seulement quand tu cliques ; rien n’est installé sans ton accord.');
+
+  async function verifierMaintenant() {
+    enRecherche = true;
+    // L'erreur d'un essai précédent ne reste pas à côté du résultat de celui-ci.
+    signaler('');
+    retourRecherche = 'Recherche en cours…';
+    try {
+      const trouvee = await chercherMiseAJour();
+      retourRecherche = trouvee
+        ? `La version ${trouvee.version} est publiée (en cours : ${trouvee.actuelle}).`
+        : `${identite.version} est à jour.`;
+    } catch (e) {
+      retourRecherche = messageErreur(e);
+      signaler(messageErreur(e), true);
+    } finally {
+      enRecherche = false;
+    }
+  }
   let dialogueDesinstallation = $state(false);
   const avecFichiers = $derived(identite.modules.includes('fichiers'));
   let associations = $state<EtatAssociation[]>([]);
@@ -349,6 +370,10 @@
     <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={enregistrer} />
     <span>Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)</span>
   </label>
+  <div class="ligne">
+    <Bouton petit desactive={enRecherche} onclick={() => void verifierMaintenant()}>Vérifier maintenant</Bouton>
+    <span class="aide" role="status">{retourRecherche}</span>
+  </div>
 </Panneau>
 
 <Panneau titre="Fond animé">
@@ -472,6 +497,10 @@
 
   .case + .case {
     margin-top: 8px;
+  }
+
+  .case + .ligne {
+    margin-top: 12px;
   }
 
   .desinstaller {

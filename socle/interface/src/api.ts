@@ -156,6 +156,10 @@ export interface InfosMiseAJour {
 export const miseAJourDisponible = (): Promise<InfosMiseAJour | null> =>
   invoke<InfosMiseAJour | null>('mise_a_jour_disponible');
 
+/** « Vérifier maintenant » : la version trouvée, ou rien quand l'appli est à jour. */
+export const chercherMiseAJour = (): Promise<InfosMiseAJour | null> =>
+  invoke<InfosMiseAJour | null>('chercher_mise_a_jour');
+
 /** Ouvre la page de la release dans le navigateur. */
 export const voirNotes = (): Promise<void> => invoke<void>('voir_notes');
 

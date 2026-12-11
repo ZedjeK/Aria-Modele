@@ -32,6 +32,7 @@ const reponses: Record<string, unknown> = {
   },
   lire_reglages: reglages,
   enregistrer_reglages: reglages,
+  chercher_mise_a_jour: null,
   mise_a_jour_disponible: { nom: 'Aria Essai', actuelle: '0.1.0', version: '0.2.0', taille: 18_400_000 },
   lire_journal: Array.from({ length: 12 }, (_, i) => ({
     date: '2026-11-29T18:07:09+01:00',

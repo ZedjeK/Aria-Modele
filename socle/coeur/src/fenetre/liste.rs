@@ -18,6 +18,7 @@ pub const COMMANDES: &[&str] = &[
     "installer",
     "refuser_installation",
     "mise_a_jour_disponible",
+    "chercher_mise_a_jour",
     "voir_notes",
     "installer_mise_a_jour",
     "desinstaller",

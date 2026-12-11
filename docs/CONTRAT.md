@@ -177,7 +177,8 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   - **Décompresser d'abord** : le zip se décompresse en entier (clic droit, « Extraire tout ») avant de lancer l'exe.
     Lancé depuis l'aperçu du zip de l'Explorateur, l'exe ne s'installe pas : il demande de décompresser d'abord. Le
     README et les notes de chaque version le disent en toutes lettres (« décompresse d'abord le zip »).
-- **Mises à jour** : lire `releases/latest` du dépôt de l'appli, proposer, ne télécharger que depuis cette release
+- **Mises à jour** : lire `releases/latest` du dépôt de l'appli (au lancement si le réglage le permet, ou par
+  « Vérifier maintenant » dans les Paramètres), proposer, ne télécharger que depuis cette release
   sur `github.com` en HTTPS, vérifier la taille (plafonnée) et le SHA-256, plafonner aussi la taille décompressée,
   garder l'ancienne version, ne rien installer sans accord. Une recherche qui échoue au lancement se note au journal,
   sans rien montrer. Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la
