@@ -316,6 +316,13 @@ Appli::new(…).empecher_mise_a_jour(|app| {
   <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
 - Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
 
+### Diagnostic d'une appli aux réglages privés
+
+Le diagnostic recopie les réglages et les 50 dernières lignes du journal. Une appli dont les réglages propres disent
+quelque chose de l'utilisateur (des mots, des phrases, des favoris, des chemins) le déclare :
+`.diagnostic_sans_reglages_propres()`. Le diagnostic n'en donne alors que les noms, et masque les lignes « réglages » du
+journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles.
+
 ### Fenêtre vide
 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
