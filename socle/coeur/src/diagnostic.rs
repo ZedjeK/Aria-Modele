@@ -22,8 +22,33 @@ pub struct Contexte {
     pub profil: Option<String>,
 }
 
+/// Ce que montre un réglage de l'appli masqué.
+const MASQUE: &str = "masqué";
+
 /// Le texte du diagnostic.
 pub fn texte(dossier: &Dossier, contexte: &Contexte) -> String {
+    composer(dossier, contexte, false)
+}
+
+/// Le texte du diagnostic d'une appli dont les réglages propres sont privés (mots, phrases, favoris, chemins) : ils
+/// sont réduits à leur nom, et les lignes du journal qui en citent une valeur aussi. Voir
+/// `Appli::diagnostic_sans_reglages_propres`.
+pub fn texte_sans_reglages_propres(dossier: &Dossier, contexte: &Contexte) -> String {
+    composer(dossier, contexte, true)
+}
+
+/// Le bilan d'une opération tel que le diagnostic le recopie : une ligne « réglages » qui cite un réglage de l'appli
+/// ne garde pas ses valeurs.
+fn bilan_a_recopier<'a>(genre: &str, bilan: &'a str, masquer: bool) -> &'a str {
+    // « appli.cle : … » pour une valeur, « appli : … » quand toute la section apparaît.
+    if masquer && genre == "réglages" && (bilan.contains("appli.") || bilan.contains("appli : ")) {
+        "réglages de l'appli modifiés (masqué)"
+    } else {
+        bilan
+    }
+}
+
+fn composer(dossier: &Dossier, contexte: &Contexte, masquer: bool) -> String {
     let valeur = |v: &Option<String>| {
         v.as_deref()
             .map(str::trim)
@@ -49,8 +74,13 @@ pub fn texte(dossier: &Dossier, contexte: &Contexte) -> String {
 
     lignes.push(String::new());
     lignes.push("Réglages :".to_owned());
-    let reglages = serde_json::to_string_pretty(&Reglages::charger(dossier))
-        .unwrap_or_else(|e| format!("illisibles : {e}"));
+    let mut propres = Reglages::charger(dossier);
+    if masquer {
+        for valeur in propres.appli.values_mut() {
+            *valeur = serde_json::Value::from(MASQUE);
+        }
+    }
+    let reglages = serde_json::to_string_pretty(&propres).unwrap_or_else(|e| format!("illisibles : {e}"));
     lignes.extend(reglages.lines().map(|l| format!("  {l}")));
 
     lignes.push(String::new());
@@ -62,7 +92,9 @@ pub fn texte(dossier: &Dossier, contexte: &Contexte) -> String {
     for operation in operations.iter().skip(debut) {
         lignes.push(format!(
             "  {}  {}  {}",
-            operation.date, operation.genre, operation.bilan
+            operation.date,
+            operation.genre,
+            bilan_a_recopier(&operation.genre, &operation.bilan, masquer)
         ));
     }
 
@@ -181,6 +213,52 @@ mod tests {
         let texte = texte(&dossier, &Contexte::default());
         assert!(!texte.contains("VALEUR-SECRETE-7f3a"), "{texte}");
         assert!(texte.contains("jeton-api enregistré"), "{texte}");
+    }
+
+    #[test]
+    fn les_reglages_propres_prives_ne_sortent_ni_des_reglages_ni_du_journal() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let mut reglages = Reglages::default();
+        reglages.enregistrer(&dossier).unwrap();
+        reglages
+            .appli
+            .insert("filtre".to_owned(), serde_json::json!({ "mot": "PRIVE-9c1d" }));
+        // L'écriture note au journal l'avant et l'après.
+        reglages.enregistrer(&dossier).unwrap();
+        assert!(texte(&dossier, &Contexte::default()).contains("PRIVE-9c1d"));
+
+        let masque = texte_sans_reglages_propres(&dossier, &Contexte::default());
+        assert!(!masque.contains("PRIVE-9c1d"), "{masque}");
+        assert!(masque.contains("\"filtre\": \"masqué\""), "{masque}");
+        assert!(
+            masque.contains("réglages de l'appli modifiés (masqué)"),
+            "{masque}"
+        );
+        assert!(
+            masque.contains("chercherMisesAJour"),
+            "les réglages communs restent : {masque}"
+        );
+    }
+
+    #[test]
+    fn une_section_appli_ecrite_pour_la_premiere_fois_ne_sort_pas_non_plus() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        // Un fichier écrit à la main ou par un format ancien, sans la clé « appli » : le journal cite alors la section
+        // entière, en une seule différence.
+        std::fs::write(dossier.reglages(), "{\"format\":1}").unwrap();
+        let mut reglages = Reglages::default();
+        reglages
+            .appli
+            .insert("filtre".to_owned(), serde_json::json!("PRIVE-4b2e"));
+        reglages.enregistrer(&dossier).unwrap();
+        assert!(texte(&dossier, &Contexte::default()).contains("appli : (absent)"));
+
+        let masque = texte_sans_reglages_propres(&dossier, &Contexte::default());
+        assert!(!masque.contains("PRIVE-4b2e"), "{masque}");
     }
 
     #[test]

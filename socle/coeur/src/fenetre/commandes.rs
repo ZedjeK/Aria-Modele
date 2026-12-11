@@ -27,6 +27,9 @@ pub struct Identite {
     garder: Vec<Garde>,
 }
 
+/// Les réglages propres de l'appli sont-ils privés (`Appli::diagnostic_sans_reglages_propres`) ?
+pub struct ReglagesPrives(pub bool);
+
 /// Un dossier gardé à l'effacement des données.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,7 +105,7 @@ pub fn quitter(app: AppHandle) {
 /// Le diagnostic à coller dans un signalement de bug : rien n'est envoyé, l'interface le copie dans le
 /// presse-papiers. Aucun secret, et le chemin du profil devient `%USERPROFILE%` (voir `crate::diagnostic`).
 #[tauri::command(rename = "socle_diagnostic")]
-pub fn diagnostic(etat: State<'_, Etat>) -> String {
+pub fn diagnostic(etat: State<'_, Etat>, prives: State<'_, ReglagesPrives>) -> String {
     let build = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.join(installation::INFOS_BUILD)))
@@ -113,7 +116,11 @@ pub fn diagnostic(etat: State<'_, Etat>) -> String {
         webview2: tauri::webview_version().ok(),
         profil: std::env::var("USERPROFILE").ok(),
     };
-    diagnostic::texte(&etat.dossier, &contexte)
+    if prives.0 {
+        diagnostic::texte_sans_reglages_propres(&etat.dossier, &contexte)
+    } else {
+        diagnostic::texte(&etat.dossier, &contexte)
+    }
 }
 
 /// Les sauvegardes du dossier de données, la plus récente d'abord.

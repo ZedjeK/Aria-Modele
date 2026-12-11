@@ -101,6 +101,7 @@ pub struct Appli {
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     empechement: Option<mise_a_jour::Empechement>,
     demarrage_attendu: bool,
+    reglages_prives: bool,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
     #[cfg(feature = "fichiers")]
@@ -139,6 +140,7 @@ impl Appli {
             garder_a_l_effacement: &[],
             empechement: None,
             demarrage_attendu: false,
+            reglages_prives: false,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
             #[cfg(feature = "fichiers")]
@@ -283,6 +285,14 @@ impl Appli {
     #[must_use]
     pub fn demarrage_attendu(mut self) -> Self {
         self.demarrage_attendu = true;
+        self
+    }
+
+    /// Les réglages propres de l'appli (clé `appli`) sont privés : le diagnostic n'en donne que les noms, et masque les
+    /// lignes du journal qui en citent les valeurs. Sans cet appel, il les recopie.
+    #[must_use]
+    pub fn diagnostic_sans_reglages_propres(mut self) -> Self {
+        self.reglages_prives = true;
         self
     }
 
@@ -531,6 +541,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         garder_a_l_effacement,
         empechement,
         demarrage_attendu,
+        reglages_prives,
         #[cfg(feature = "fichiers")]
         types_fichiers,
         #[cfg(feature = "fichiers")]
@@ -597,6 +608,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(icone::Presence::new(demarrage_attendu))
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
         .manage(taches::Taches::default())
+        .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement));
     #[cfg(feature = "fichiers")]
