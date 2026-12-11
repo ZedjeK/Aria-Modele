@@ -66,16 +66,35 @@ function Lire-Processus { @(Get-Process -Name $nomExe -ErrorAction SilentlyConti
 function Lancer-Seul([string]$exe) {
     $p = Start-Process -FilePath $exe -ArgumentList '--quitter' -PassThru
     if ($p.WaitForExit(20000)) { return ('0x{0:X8}' -f $p.ExitCode) }
+    # Où en était-il ? Ses dernières bibliothèques chargées le disent.
+    try {
+        $p.Refresh()
+        Write-Host "        $($p.Threads.Count) fil(s), bibliothèques : $(@($p.Modules | ForEach-Object { $_.ModuleName }) -join ', ')"
+    }
+    catch { Write-Host "        bibliothèques illisibles : $_" }
     $p.Kill()
     return "ne s'arrête pas"
 }
 
-# La fenêtre de l'appli ; $null si elle n'est pas ouverte.
+# La fenêtre de l'appli, la plus grande si elle en a plusieurs (l'icône de notification a la sienne) ; $null sinon.
 function Lire-Fenetre {
+    $trouvee = $null
+    $surface = 0
     foreach ($p in (Lire-Processus)) {
-        if ($p.MainWindowHandle -ne 0) { return [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) }
+        $siennes = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $p.Id
+        try {
+            foreach ($f in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $siennes)) {
+                $cadre = $f.Current.BoundingRectangle
+                if (-not $cadre.IsEmpty -and $cadre.Width * $cadre.Height -gt $surface) {
+                    $surface = $cadre.Width * $cadre.Height
+                    $trouvee = $f
+                }
+            }
+        }
+        # Une fenêtre a pu se fermer pendant la lecture : les autres comptent.
+        catch { continue }
     }
-    return $null
+    return $trouvee
 }
 
 # Les éléments de la fenêtre qui portent ce nom (une expression régulière) et qu'on peut actionner.
