@@ -203,6 +203,7 @@
     <textarea
       class="diagnostic"
       readonly
+      spellcheck="false"
       rows="16"
       aria-label="Texte du diagnostic"
       value={texteDiagnostic}
