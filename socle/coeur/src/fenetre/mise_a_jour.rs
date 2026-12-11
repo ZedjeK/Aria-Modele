@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::mises_a_jour::{self, MiseAJour};
 use crate::{Dossier, Reglages, identite, journal};
 use serde::Serialize;
+use serde::de::IgnoredAny;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ureq::Agent;
 
@@ -60,8 +61,24 @@ fn client(delai: Duration) -> Agent {
     crate::http::client(delai)
 }
 
+/// Ce que GitHub répond sur la dernière version publiée : son JSON, rien si l'appli n'a encore rien publié, ou
+/// pourquoi la réponse manque.
+fn lire_reponse(reponse: Result<String, ureq::Error>) -> Result<Option<String>, String> {
+    match reponse {
+        Ok(json) if serde_json::from_str::<IgnoredAny>(&json).is_err() => {
+            Err("la réponse de GitHub est illisible".to_owned())
+        }
+        Ok(json) => Ok(Some(json)),
+        Err(ureq::Error::StatusCode(404)) => Ok(None),
+        // Le message de Windows, sans le préfixe d'ureq.
+        Err(ureq::Error::Io(e)) => Err(e.to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Au lancement : vide le dossier de travail, puis, si le réglage le permet, cherche une mise à jour sans bloquer
-/// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé.
+/// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé. Une recherche qui échoue se note au journal,
+/// sans rien montrer : ouvrir l'appli hors ligne n'est pas une erreur.
 pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
     mises_a_jour::nettoyer(&mises_a_jour::dossier_travail(dossier));
     if !Reglages::charger(dossier).chercher_mises_a_jour {
@@ -72,14 +89,26 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
         return;
     };
     let app = app.clone();
+    let dossier = dossier.clone();
     std::thread::spawn(move || {
         let reponse = client(Duration::from_secs(30))
             .get(mises_a_jour::adresse_derniere_release())
             .header("Accept", "application/vnd.github+json")
             .call()
-            .ok()
-            .and_then(|mut r| r.body_mut().read_to_string().ok());
-        let Some(maj) = reponse.and_then(|json| mises_a_jour::analyser(&json, actuelle)) else {
+            .and_then(|mut r| r.body_mut().read_to_string());
+        let json = match lire_reponse(reponse) {
+            Ok(Some(json)) => json,
+            Ok(None) => return,
+            Err(raison) => {
+                journal::consigner(
+                    &dossier,
+                    "mise à jour",
+                    &format!("recherche impossible : {raison}"),
+                );
+                return;
+            }
+        };
+        let Some(maj) = mises_a_jour::analyser(&json, actuelle) else {
             return;
         };
         let version = mises_a_jour::ecrire_version(maj.version);
@@ -236,6 +265,24 @@ mod tests {
                 .load(Ordering::SeqCst)
                 .then(|| "une partie est en cours".to_owned())
         })))
+    }
+
+    #[test]
+    fn une_recherche_qui_echoue_dit_pourquoi() {
+        // GitHub qui refuse (trop de requêtes), puis un réseau coupé.
+        let refus = lire_reponse(Err(ureq::Error::StatusCode(403))).unwrap_err();
+        assert!(refus.contains("403"), "{refus}");
+        let coupe = std::io::Error::new(std::io::ErrorKind::NotConnected, "réseau coupé");
+        let raison = lire_reponse(Err(ureq::Error::Io(coupe))).unwrap_err();
+        assert_eq!(raison, "réseau coupé");
+        // La page d'un portail de connexion, à la place du JSON.
+        assert!(lire_reponse(Ok("<html>Connecte-toi</html>".to_owned())).is_err());
+    }
+
+    #[test]
+    fn une_appli_qui_n_a_rien_publie_n_est_pas_un_echec() {
+        assert_eq!(lire_reponse(Err(ureq::Error::StatusCode(404))), Ok(None));
+        assert_eq!(lire_reponse(Ok("{}".to_owned())), Ok(Some("{}".to_owned())));
     }
 
     #[test]
