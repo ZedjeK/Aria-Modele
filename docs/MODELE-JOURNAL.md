@@ -6,6 +6,21 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.8.1
+
+Une correction d'affichage. Rien ne casse : une appli passe de la v2.8.0 à la v2.8.1 par la PR « Monter le socle » et
+la reçoit sans rien faire.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #206 | Interface : une page s'ouvre toujours en haut, même quand la précédente avait défilé (#205). Demandé par Aria Cockpit |
+
+### À reporter dans les applis
+
+**Contournement à retirer**, une fois le socle monté : **Aria Cockpit**, le repère caché qui remonte la page.
+
 ## v2.8.0
 
 Ce que les applis ont vu à l'usage (Aria Atrium, Aria Cockpit, Aria Etabli, Aria MD et Aria Vault), surtout à
