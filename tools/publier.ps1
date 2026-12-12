@@ -14,7 +14,8 @@ Deux appels séparés, chacun confirmé avant d'écrire quoi que ce soit :
 
 Avant le tag, tout est bloquant : dépôt GitHub lisible par gh, branche par défaut propre et identique à celle de
 GitHub, version du dépôt égale à -Version, notes de version complètes, tag absent en local et sur GitHub, check
-« tests » réussi sur le commit. Le tag est posé sur ce commit, écrit en entier ; il n'est jamais déplacé ni supprimé.
+« tests » réussi sur le commit. Les cases « Avant le tag » de docs/RECETTE.md sont rappelées : le script ne peut pas
+les vérifier, c'est à toi. Le tag est posé sur ce commit, écrit en entier ; il n'est jamais déplacé ni supprimé.
 
 Avant la publication : brouillon trouvé, chaque fichier joint accompagné de son .sha256, empreinte recalculée sur le
 fichier téléchargé, attestation de provenance vérifiée (gh attestation verify). Une version d'essai
@@ -115,6 +116,25 @@ function Lire-Release([string]$depot) {
     return $trouvees[0]
 }
 
+# Les cases « Avant le tag » de la recette : rien ne les vérifie, elles se relisent au moment où elles comptent.
+function Afficher-AvantLeTag {
+    $recette = Join-Path $racine 'docs\RECETTE.md'
+    $section = $null
+    if (Test-Path -LiteralPath $recette -PathType Leaf) {
+        $texte = [IO.File]::ReadAllText($recette, [Text.Encoding]::UTF8)
+        $section = [regex]::Match($texte, '(?ms)^## Avant le tag[^\r\n]*\r?\n(.*?)(?=^## |\z)')
+    }
+    if ($null -eq $section -or -not $section.Success) {
+        Write-Warning 'Section « Avant le tag » introuvable dans docs\RECETTE.md : relis la recette toi-même.'
+        return
+    }
+    $cases = [regex]::Matches($section.Groups[1].Value, '(?m)^- \[[ xX]\] .*(\r?\n {2,}\S.*)*')
+    Write-Host ''
+    Write-Host 'Avant le tag (docs\RECETTE.md) : as-tu fait tout ceci ?'
+    foreach ($case in $cases) { Write-Host "  $($case.Value.TrimEnd())" }
+    Write-Host ''
+}
+
 function Poser-Tag {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([string]$depot, [int]$attente)
@@ -135,6 +155,8 @@ function Poser-Tag {
     $tests = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') |
             ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.name -eq 'tests' } | ForEach-Object { "$($_.conclusion)" })
     Verifier ($tests.Count -gt 0 -and @($tests | Where-Object { $_ -ne 'success' }).Count -eq 0) "check « tests » réussi sur $sha"
+
+    Afficher-AvantLeTag
 
     if (-not $PSCmdlet.ShouldProcess("$depot, commit $sha", "Poser et pousser le tag $tag")) { return }
 
