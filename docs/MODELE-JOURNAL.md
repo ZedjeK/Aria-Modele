@@ -18,6 +18,7 @@ Retours d'Aria Studio et d'Aria MD.
 | #238 | Contrat, « Diagnostic » : les lignes de journal d'une appli sont recopiées telles quelles, elle n'y écrit rien de privé |
 | #239 | `tools/essai-profil.ps1` (socle commun) : lance l'exe dans un profil jetable sans reprendre les clés du compte. Venu d'Aria Studio |
 | #243 | `tools/connexions.ps1` : relevé par `netstat`, plus serré, annoncé comme un échantillonnage. Pour Aria MD |
+| #PRN | `tools/publier.ps1` rappelle les cases « Avant le tag » de la recette avant de demander la confirmation. Pour Aria MD |
 
 ### À reporter dans les applis
 
