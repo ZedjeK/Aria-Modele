@@ -16,6 +16,7 @@ Retours d'Aria Studio sur le socle 2.10.0.
 | --- | --- |
 | #237 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
 | #238 | Contrat, « Diagnostic » : les lignes de journal d'une appli sont recopiées telles quelles, elle n'y écrit rien de privé |
+| #239 | `tools/essai-profil.ps1` (socle commun) : lance l'exe dans un profil jetable sans reprendre les clés du compte. Venu d'Aria Studio |
 
 ### À reporter dans les applis
 
