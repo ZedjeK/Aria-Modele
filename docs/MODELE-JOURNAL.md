@@ -8,12 +8,21 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 
 ## v2.11.0
 
-Retours d'Aria Studio et d'Aria MD.
+Une appli élevée en permanence fonctionne de bout en bout, WebView2 parle moins à Microsoft, et les retours d'Aria
+Studio et d'Aria MD sur les outils et le contrat sont réglés.
+
+- **Appli élevée** : manifeste administrateur dans le squelette, lancement protégé, désinstallation du dossier entier.
+- **WebView2** : SmartScreen et correcteur orthographique coupés.
+- **Publication** : une release publiée n'est plus annoncée en échec, et les cases « Avant le tag » sont rappelées.
+- **Essais** : un profil jetable sans les clés du compte, et un relevé des connexions.
+- **Journal** : le contrat dit qu'une appli n'y écrit rien de privé.
 
 ### Ce qui change
 
 | PR | Sujet |
 | --- | --- |
+| #189 | Cœur et squelette : appli élevée en permanence (`fenetre::proteger_lancement`, manifeste, bibliothèques chargées depuis `System32`, désinstallation). Pour Aria Cockpit |
+| #226 | Cœur, interface et outil : SmartScreen et correcteur coupés, `tools/connexions.ps1` (socle commun). Pour Aria MD |
 | #237 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
 | #238 | Contrat, « Diagnostic » : les lignes de journal d'une appli sont recopiées telles quelles, elle n'y écrit rien de privé |
 | #239 | `tools/essai-profil.ps1` (socle commun) : lance l'exe dans un profil jetable sans reprendre les clés du compte. Venu d'Aria Studio |
@@ -22,9 +31,15 @@ Retours d'Aria Studio et d'Aria MD.
 
 ### À reporter dans les applis
 
-**Code de l'appli** : relis ce que tes propres lignes de journal disent de l'utilisateur.
-
 **Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard.
+
+**À la main**, fichiers du squelette :
+
+- toutes les applis : `spellcheck="false"` sur `<html>` dans `interface/index.html`, et l'option
+  `/DEPENDENTLOADFLAG:0x800` de `appli/build.rs` ;
+- une appli élevée en permanence : `appli/administrateur.manifest`, `ELEVEE_EN_PERMANENCE` dans `appli/build.rs`,
+  `fenetre::proteger_lancement();` en première ligne de `main` et `.elevee_en_permanence()` ;
+- relis ce que tes propres lignes de journal disent de l'utilisateur.
 
 ## v2.10.0
 
