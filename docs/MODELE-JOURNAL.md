@@ -15,8 +15,11 @@ Retours d'Aria Studio sur le socle 2.10.0.
 | PR | Sujet |
 | --- | --- |
 | #237 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
+| #238 | Contrat, « Diagnostic » : les lignes de journal d'une appli sont recopiées telles quelles, elle n'y écrit rien de privé |
 
 ### À reporter dans les applis
+
+**Code de l'appli** : relis ce que tes propres lignes de journal disent de l'utilisateur.
 
 **Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard.
 
