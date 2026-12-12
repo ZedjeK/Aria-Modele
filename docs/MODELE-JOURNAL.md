@@ -8,7 +8,7 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 
 ## v2.11.0
 
-Retours d'Aria Studio sur le socle 2.10.0.
+Retours d'Aria Studio et d'Aria MD.
 
 ### Ce qui change
 
@@ -17,6 +17,7 @@ Retours d'Aria Studio sur le socle 2.10.0.
 | #237 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
 | #238 | Contrat, « Diagnostic » : les lignes de journal d'une appli sont recopiées telles quelles, elle n'y écrit rien de privé |
 | #239 | `tools/essai-profil.ps1` (socle commun) : lance l'exe dans un profil jetable sans reprendre les clés du compte. Venu d'Aria Studio |
+| #PRN | `tools/connexions.ps1` : relevé par `netstat`, plus serré, annoncé comme un échantillonnage. Pour Aria MD |
 
 ### À reporter dans les applis
 
