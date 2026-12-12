@@ -13,7 +13,8 @@ retire le profil jetable.
 Il rend une ligne par destination hors de la machine (processus, adresse, port, premier relevé). La boucle locale
 (127.0.0.0/8, ::1) n'est pas comptée.
 
-Limites : un relevé ne lit pas le contenu des connexions ; une connexion plus brève que l'intervalle peut échapper ;
+Limites : c'est un échantillonnage, pas une écoute : une connexion qui s'ouvre et se ferme entre deux relevés échappe
+(fermée, elle n'a plus de processus). « Aucune vue » ne prouve donc pas « aucune ». Un relevé ne lit pas le contenu ;
 UDP (dont QUIC) n'a pas d'adresse distante lisible sans les droits administrateur : le script dit seulement si
 l'arbre a ouvert des ports UDP. Une appli élevée en permanence se relève depuis une console administrateur.
 
@@ -29,9 +30,9 @@ param(
     # Durée du relevé, en secondes.
     [ValidateRange(5, 600)]
     [int]$Secondes = 30,
-    # Intervalle entre deux relevés, en millisecondes.
-    [ValidateRange(50, 5000)]
-    [int]$Intervalle = 200,
+    # Pause entre deux relevés, en millisecondes ; le relevé lui-même en ajoute quelques dizaines.
+    [ValidateRange(10, 5000)]
+    [int]$Intervalle = 50,
     # Cherche le nom inverse (DNS) de chaque adresse relevée : une requête DNS par adresse.
     [switch]$Noms,
     # Garde le profil jetable à la fin (pour lire le journal de l'appli).
@@ -79,6 +80,26 @@ function Get-ArbreProcessus([int]$racine) {
     return $noms
 }
 
+# Les connexions TCP et leur processus. Par netstat, et non Get-NetTCPConnection, dix fois plus lent : un relevé rare
+# manque les connexions brèves. L'en-tête de netstat est traduit, ses lignes TCP non.
+function Get-ConnexionTcp {
+    foreach ($protocole in 'tcp', 'tcpv6') {
+        foreach ($ligne in @(& netstat.exe -ano -p $protocole)) {
+            if ($ligne -notmatch '^\s*TCP\s+\S+\s+(\S+)\s+(\S+)\s+(\d+)\s*$') { continue }
+            $distant = $Matches[1]
+            $etat = $Matches[2]
+            $id = [int]$Matches[3]
+            $coupe = $distant.LastIndexOf(':')
+            [pscustomobject]@{
+                Adresse = $distant.Substring(0, $coupe).Trim('[', ']')
+                Port    = [int]$distant.Substring($coupe + 1)
+                Etat    = $etat
+                Id      = $id
+            }
+        }
+    }
+}
+
 $profil = Join-Path ([System.IO.Path]::GetTempPath()) ("aria-connexions-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $null = New-Item -ItemType Directory -Path $profil
 
@@ -106,34 +127,50 @@ try {
     $debut = Get-Date
     $fin = $debut.AddSeconds($Secondes)
     $arbre = @{}
-    $prochainArbre = $debut
+    # Les processus vus hors de l'arbre de l'appli.
+    $ailleurs = @{}
+    $prochainUdp = $debut.AddSeconds(1)
+    $tours = 0
     while ((Get-Date) -lt $fin) {
         if ($processus.HasExited -and ((Get-Date) - $debut).TotalSeconds -lt 5) {
             throw "L'exe s'est fermé tout de suite (code $($processus.ExitCode)) : une instance déjà ouverte, ou un lancement refusé (exe dans %TEMP%, par exemple). Relance avec -GarderProfil et lis le journal de l'appli."
         }
-        if ((Get-Date) -ge $prochainArbre) {
+        $tours++
+        $connexions = @(Get-ConnexionTcp)
+        # La liste des processus se relit lentement : seulement quand un processus encore inconnu ouvre une connexion,
+        # pour ne pas laisser de trou dans le relevé.
+        $inconnus = @($connexions | Where-Object { $_.Id -ne 0 -and -not $arbre.ContainsKey($_.Id) -and -not $ailleurs.ContainsKey($_.Id) })
+        if ($inconnus.Count -gt 0) {
             $arbre = Get-ArbreProcessus $processus.Id
-            $prochainArbre = (Get-Date).AddSeconds(1)
+            foreach ($c in $inconnus) {
+                if (-not $arbre.ContainsKey($c.Id)) { $ailleurs[$c.Id] = $true }
+            }
         }
-        foreach ($c in @(Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
-            $id = [int]$c.OwningProcess
-            if (-not $arbre.ContainsKey($id) -or (Test-AdresseLocale $c.RemoteAddress)) { continue }
-            $cle = "$($arbre[$id])|$($c.RemoteAddress)|$($c.RemotePort)"
+        # Les ports UDP restent ouverts : une lecture toutes les cinq secondes suffit, avec l'arbre à jour.
+        if ((Get-Date) -ge $prochainUdp) {
+            $arbre = Get-ArbreProcessus $processus.Id
+            foreach ($u in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)) {
+                $id = [int]$u.OwningProcess
+                if ($arbre.ContainsKey($id) -and -not (Test-AdresseLocale $u.LocalAddress)) {
+                    $portsUdp["$($arbre[$id])|$($u.LocalPort)"] = $true
+                }
+            }
+            $prochainUdp = (Get-Date).AddSeconds(5)
+        }
+        foreach ($c in $connexions) {
+            $id = $c.Id
+            # Port 0 : une écoute, sans destination.
+            if ($c.Port -eq 0 -or -not $arbre.ContainsKey($id) -or (Test-AdresseLocale $c.Adresse)) { continue }
+            $cle = "$($arbre[$id])|$($c.Adresse)|$($c.Port)"
             if (-not $releves.Contains($cle)) {
                 $releves[$cle] = [pscustomobject]@{
                     Processus = $arbre[$id]
-                    Adresse   = $c.RemoteAddress
-                    Port      = $c.RemotePort
-                    Etat      = "$($c.State)"
+                    Adresse   = $c.Adresse
+                    Port      = $c.Port
+                    Etat      = $c.Etat
                     Seconde   = [math]::Round(((Get-Date) - $debut).TotalSeconds, 1)
                     Nom       = ''
                 }
-            }
-        }
-        foreach ($u in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)) {
-            $id = [int]$u.OwningProcess
-            if ($arbre.ContainsKey($id) -and -not (Test-AdresseLocale $u.LocalAddress)) {
-                $portsUdp["$($arbre[$id])|$($u.LocalPort)"] = $true
             }
         }
         Start-Sleep -Milliseconds $Intervalle
@@ -175,8 +212,10 @@ if ($Noms) {
 }
 
 Write-Host ''
+$ecart = [math]::Round(((Get-Date) - $debut).TotalMilliseconds / [math]::Max($tours, 1))
+Write-Host "Échantillonnage : $tours relevés, un toutes les $ecart ms environ. Une connexion plus brève peut échapper."
 if ($liste.Count -eq 0) {
-    Write-Host 'Aucune connexion TCP hors de la machine relevée.'
+    Write-Host 'Aucune connexion TCP hors de la machine vue.'
 } else {
     Write-Host "$($liste.Count) destination(s) TCP hors de la machine :"
 }
