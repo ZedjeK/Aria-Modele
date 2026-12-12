@@ -10,6 +10,7 @@ Deux appels séparés, chacun confirmé avant d'écrire quoi que ce soit :
     .\tools\publier.ps1 -Version 1.4.0              contrôles, tag annoté, suivi du run, brouillon affiché
     .\tools\publier.ps1 -Version 1.4.0 -Publier     contrôle du brouillon et de ses fichiers, publication, relecture
     .\tools\publier.ps1 -Version 1.4.0 -WhatIf      les contrôles seuls, rien n'est écrit
+    .\tools\publier.ps1 -Version 1.4.0 -Oui         sans la question de confirmation (console non interactive)
 
 Avant le tag, tout est bloquant : dépôt GitHub lisible par gh, branche par défaut propre et identique à celle de
 GitHub, version du dépôt égale à -Version, notes de version complètes, tag absent en local et sur GitHub, check
@@ -42,11 +43,16 @@ param(
 
     # Temps maximal d'attente des runs déclenchés par le tag.
     [ValidateRange(5, 120)]
-    [int]$AttenteMinutes = 30
+    [int]$AttenteMinutes = 30,
+
+    # Tient la confirmation pour donnée : sous un PowerShell non interactif, la question ne peut pas se poser.
+    [switch]$Oui
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Les fonctions héritent de cette préférence ; -WhatIf garde la main, et -Confirm demandé explicitement aussi.
+if ($Oui -and -not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
 
 $racine = Split-Path -Parent $PSScriptRoot
 $tag = "v$Version"
@@ -196,14 +202,19 @@ function Publier-Release {
     if ($preversion) { $options += '--prerelease' }
     $null = Lancer gh $options
 
-    # GitHub agit avec un délai : relecture jusqu'à trois fois.
-    foreach ($essaiLecture in 1..3) {
-        Start-Sleep -Seconds 5
+    # GitHub agit avec un délai, relectures de plus en plus espacées.
+    $delais = 5, 10, 15, 30
+    foreach ($delai in $delais) {
+        Start-Sleep -Seconds $delai
         $publiee = Lire-Release $depot
         $derniere = if ($preversion) { $null } else { (Lancer gh @('api', "repos/$depot/releases/latest", '--jq', '.tag_name') -PeutEchouer) }
-        $latestOk = $preversion -or ($null -ne $derniere -and $derniere[0] -eq $tag)
+        # @() : sorti d'un « if », un tableau d'un seul nom redevient une chaîne, et [0] n'en rendrait que la première lettre.
+        $latestOk = $preversion -or @($derniere)[0] -eq $tag
         if ($null -ne $publiee -and -not $publiee.draft -and $latestOk) { break }
-        if ($essaiLecture -eq 3) { throw "Publication demandée, mais pas encore lue publiée : vérifie $($release.html_url)" }
+        Write-Host '  GitHub ne la montre pas encore publiée, nouvelle lecture…'
+    }
+    if ($null -eq $publiee -or $publiee.draft -or -not $latestOk) {
+        throw "Publication demandée, mais toujours pas lue publiée. Ne republie pas : vérifie avec « gh release view $tag --repo $depot »."
     }
     Verifier $true "release $tag publiée$(if ($preversion) { ' en préversion' } else { ', releases/latest pointe sur elle' })"
     Write-Host $publiee.html_url

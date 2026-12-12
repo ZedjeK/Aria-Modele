@@ -6,6 +6,20 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.11.0
+
+Retours d'Aria Studio sur le socle 2.10.0.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #233 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard.
+
 ## v2.10.0
 
 Deux protections dont Aria Studio a besoin pour passer sur la fenêtre du socle, et qu'une autre appli peut reprendre.
