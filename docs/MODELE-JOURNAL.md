@@ -14,7 +14,7 @@ Retours d'Aria Studio sur le socle 2.10.0.
 
 | PR | Sujet |
 | --- | --- |
-| #233 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
+| #237 | `tools/publier.ps1` : une publication normale n'est plus annoncée en échec alors qu'elle a réussi (le tag de la dernière release était mal lu), relectures plus espacées, et `-Oui` pour une console non interactive. Pour Aria Studio |
 
 ### À reporter dans les applis
 
