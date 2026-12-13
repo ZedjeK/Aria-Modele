@@ -174,8 +174,7 @@ pub fn relancer(app: &AppHandle, exe: &Path) -> Result<(), String> {
 /// L'installation est refusée : l'appli se ferme (décision 0008), sans rien avoir écrit hors de son dossier de
 /// données.
 #[tauri::command(rename = "socle_refuser_installation")]
-pub fn refuser_installation(app: AppHandle, etat: State<'_, Etat>) {
-    journal::consigner(&etat.dossier, "installation", "refusée : l'appli se ferme");
+pub fn refuser_installation(app: AppHandle) {
     app.exit(0);
 }
 

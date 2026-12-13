@@ -17,6 +17,9 @@ const FORME_DATE: &[BorrowedFormatItem<'static>] = format_description!(
     "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
 );
 
+/// Le nom sous lequel un journal illisible est gardé.
+const ILLISIBLE: &str = "journal.illisible.json";
+
 /// Le plus d'opérations gardées.
 pub const OPERATIONS_MAX: usize = 500;
 
@@ -68,6 +71,7 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
+    garder_l_illisible(dossier);
     let mut operations = lire(dossier);
     operations.push(Operation {
         // La forme ne demande que des champs qu'une date a toujours : le formatage ne peut pas échouer.
@@ -81,6 +85,23 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     if let Ok(texte) = serde_json::to_string_pretty(&operations) {
         // Dossier en lecture seule, fichier verrouillé : l'opération a eu lieu quand même.
         let _ = donnees::ecrire_entier(&dossier.journal(), texte.as_bytes());
+    }
+}
+
+/// Un journal qui ne se lit pas (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant que le
+/// journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version.
+fn garder_l_illisible(dossier: &Dossier) {
+    let journal = dossier.journal();
+    let Ok(octets) = fs::read(&journal) else {
+        return;
+    };
+    if serde_json::from_slice::<Vec<Operation>>(&octets).is_ok() {
+        return;
+    }
+    let cote = journal.with_file_name(ILLISIBLE);
+    if !cote.exists() {
+        // Fichier verrouillé ou dossier en lecture seule : l'écriture qui suit échouera de même.
+        let _ = fs::rename(&journal, cote);
     }
 }
 
@@ -168,6 +189,20 @@ mod tests {
         assert!(lire(&dossier).is_empty());
         consigner(&dossier, "essai", "repart");
         assert_eq!(lire(&dossier).len(), 1);
+        let cote = temp.path().join(ILLISIBLE);
+        assert_eq!(fs::read_to_string(&cote).unwrap(), "{ abîmé");
+    }
+
+    #[test]
+    fn le_journal_d_une_ancienne_version_est_garde_une_seule_fois() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        let ancien = r#"{"format":"v2","lignes":[]}"#;
+        fs::write(dossier.journal(), ancien).unwrap();
+        consigner(&dossier, "essai", "premier");
+        fs::write(dossier.journal(), "abîmé ensuite").unwrap();
+        consigner(&dossier, "essai", "second");
+        assert_eq!(fs::read_to_string(temp.path().join(ILLISIBLE)).unwrap(), ancien);
     }
 
     #[test]

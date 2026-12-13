@@ -63,6 +63,8 @@ pub struct Etat {
     pub dossier: Dossier,
     /// Contrat : WebView2 range ses données dans le dossier de l'appli, jamais dans %LOCALAPPDATA%.
     pub cache_webview: PathBuf,
+    /// Ce lancement propose l'installation : « Annuler » ne doit rien changer.
+    pub installation_proposee: bool,
     /// Désinstallée, `programme\` reste à supprimer à la fermeture (voir `desinstallation::a_la_sortie`).
     pub desinstallee: AtomicBool,
     /// L'utilisateur a demandé d'effacer aussi ses données : fait à la fermeture, par la copie de fin.
@@ -230,6 +232,9 @@ impl Appli {
     }
 
     /// Ajoute au constructeur Tauri ce que l'appli gère elle-même : son état (`.manage`), un greffon.
+    ///
+    /// Elle n'est pas jouée pendant la proposition d'installation, ni par `--quitter` : rien de l'appli ne démarre avant
+    /// l'accord.
     #[must_use]
     pub fn preparer(mut self, preparation: impl FnOnce(Builder<Wry>) -> Builder<Wry> + 'static) -> Self {
         self.preparation = Some(Box::new(preparation));
@@ -534,24 +539,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             erreur_fatale::plantage(ligne);
         }
     });
-    journal::consigner(
-        &dossier,
-        "lancement",
-        &format!(
-            "{} {} (socle {})",
-            identite::nom(),
-            identite::version(),
-            identite::VERSION_SOCLE
-        ),
-    );
-    #[cfg(feature = "droits")]
-    if let Some(e) = sans_protection {
-        journal::consigner(
-            &dossier,
-            "lancement",
-            &format!("ce Windows ne sait pas refuser les jonctions posées sans droits : {e}"),
-        );
-    }
     // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
     crate::installation::nettoyer(&dossier.programme());
     // La copie qui a fini une désinstallation précédente : elle ne pouvait pas se supprimer elle-même.
@@ -592,6 +579,28 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         Lancement::Developpement => false,
     };
+    // Pendant la proposition d'installation, rien ne s'écrit au journal : « Annuler » ne doit rien changer, et celui
+    // d'une ancienne version peut être d'un autre format.
+    if !proposer && !quitter {
+        journal::consigner(
+            &dossier,
+            "lancement",
+            &format!(
+                "{} {} (socle {})",
+                identite::nom(),
+                identite::version(),
+                identite::VERSION_SOCLE
+            ),
+        );
+        #[cfg(feature = "droits")]
+        if let Some(e) = sans_protection {
+            journal::consigner(
+                &dossier,
+                "lancement",
+                &format!("ce Windows ne sait pas refuser les jonctions posées sans droits : {e}"),
+            );
+        }
+    }
     let cache_webview = dossier.cache_webview();
     let Appli {
         contexte,
@@ -646,11 +655,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _dossier| {
             // `--quitter` : l'appli se ferme comme par « Quitter ».
             if demarrage::quitter_demande(arguments.iter().skip(1)) {
-                journal::consigner(
-                    &app.state::<Etat>().dossier,
-                    "arrêt",
-                    "fermeture demandée par --quitter",
-                );
+                let etat = app.state::<Etat>();
+                if !etat.installation_proposee {
+                    journal::consigner(&etat.dossier, "arrêt", "fermeture demandée par --quitter");
+                }
                 app.exit(0);
                 return;
             }
@@ -663,6 +671,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(Etat {
             dossier,
             cache_webview,
+            installation_proposee: proposer,
             desinstallee: AtomicBool::new(false),
             effacer_donnees: AtomicBool::new(false),
             ancienne,
@@ -702,7 +711,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     {
         constructeur = constructeur.manage(echanges::Echanges::new(port_echanges, echanges_proposes));
     }
-    if let Some(preparation) = preparation {
+    // La préparation de l'appli (moteurs, reprise de secrets, écritures) attend l'accord d'installer : l'appli
+    // installée se relance, et la joue alors.
+    if let Some(preparation) = preparation.filter(|_| !proposer && !quitter) {
         constructeur = preparation(constructeur);
     }
     let du_socle = commandes_du_socle();
@@ -745,7 +756,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .run(|app, evenement| {
             if let RunEvent::Exit = evenement {
                 let etat = app.state::<Etat>();
-                journal::consigner(&etat.dossier, "arrêt", "appli fermée");
+                if !etat.installation_proposee {
+                    journal::consigner(&etat.dossier, "arrêt", "appli fermée");
+                }
                 #[cfg(feature = "echanges")]
                 echanges::arreter(app);
                 desinstallation::a_la_sortie(&etat);
