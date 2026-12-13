@@ -217,8 +217,9 @@ pub fn a_la_sortie(etat: &Etat) {
 /// avait quelque chose à retirer.
 fn oublier_demarrage(dossier: &Dossier) -> std::io::Result<bool> {
     let entree = systeme::oublier_demarrage()?;
+    // La tâche élevée ne se retire qu'avec les droits : sans eux, la copie élevée s'en charge à la fermeture.
     #[cfg(all(windows, feature = "droits"))]
-    if dossier.reserve().is_some() {
+    if dossier.reserve().is_some() && super::installation::est_eleve() {
         let tache = crate::demarrage::tache::windows::oublier(crate::demarrage::nom_valeur())?;
         return Ok(tache | entree);
     }
@@ -256,11 +257,34 @@ fn confier_sans_copie(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)])
     Ok(())
 }
 
+/// Dans la copie élevée : retire la tâche de démarrage et le dossier du programme d'une appli élevée, une fois
+/// l'appli fermée. Les données ne sont pas touchées.
+#[cfg(feature = "droits")]
+pub(super) fn retirer_eleve(_demande: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let dossier = super::reserver(Dossier::du_profil().map_err(|e| e.to_string())?)?;
+    #[cfg(windows)]
+    crate::demarrage::tache::windows::oublier(crate::demarrage::nom_valeur())
+        .map_err(|e| format!("la tâche de démarrage n'a pas pu être retirée : {e}"))?;
+    confier_sans_copie(&dossier, false, &[])?;
+    Ok(serde_json::Value::Null)
+}
+
 /// Lance la copie de l'exe qui videra `programme\` (si l'appli tourne depuis là) et, avec `effacer`, tout le dossier
 /// de données, une fois l'appli fermée. Une appli élevée s'en passe, quelle que soit la façon dont elle se ferme
 /// ([`confier_sans_copie`]).
 fn confier(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)]) -> Result<(), String> {
     if dossier.reserve().is_some() {
+        #[cfg(feature = "droits")]
+        if !super::installation::est_eleve() {
+            // Le programme part par une copie élevée ; les données, elles, s'effacent ensuite sans les droits.
+            super::droits::lancer_la_copie(dossier, super::droits::RETIRER, &serde_json::Value::Null)?;
+            if !effacer {
+                return Ok(());
+            }
+        } else {
+            return confier_sans_copie(dossier, effacer, gardes);
+        }
+        #[cfg(not(feature = "droits"))]
         return confier_sans_copie(dossier, effacer, gardes);
     }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;

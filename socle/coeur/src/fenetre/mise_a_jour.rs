@@ -222,11 +222,48 @@ pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
     let appli = app.clone();
     let installe = tauri::async_runtime::spawn_blocking(move || {
         let libre = || appli.state::<Occupation>().verifier(&appli);
+        #[cfg(feature = "droits")]
+        if dossier.reserve().is_some() && !super::installation::est_eleve() {
+            return demander_a_la_copie(&dossier, &libre);
+        }
         installer(&maj, &dossier, &exe, &libre)
     })
     .await
     .map_err(|e| format!("mise à jour interrompue : {e}"))??;
     installation::relancer(&app, &installe)
+}
+
+/// La mise à jour d'une appli élevée dont l'interface n'a pas les droits : une copie élevée de l'exe la fait, après
+/// l'accord de Windows. Une appli devenue occupée pendant ce temps n'est pas relancée.
+#[cfg(feature = "droits")]
+fn demander_a_la_copie(dossier: &Dossier, libre: &dyn Fn() -> Result<(), String>) -> Result<PathBuf, String> {
+    libre()?;
+    let reponse =
+        super::droits::lancer_la_copie(dossier, super::droits::METTRE_A_JOUR, &serde_json::Value::Null)?;
+    let installe = reponse
+        .get("installe")
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| "réponse illisible de la mise à jour".to_owned())?;
+    libre().map_err(|raison| {
+        format!("La mise à jour est installée, elle prendra effet au prochain lancement : {raison}")
+    })?;
+    Ok(installe)
+}
+
+/// Dans la copie élevée : cherche elle-même la dernière version publiée et l'installe. Rien de ce que dit
+/// l'interface (adresse, version) n'est repris.
+#[cfg(feature = "droits")]
+pub(super) fn mettre_a_jour_eleve(_demande: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let dossier = super::reserver(Dossier::du_profil().map_err(|e| e.to_string())?)?;
+    let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
+    let actuelle = mises_a_jour::lire_actuelle(identite::version())
+        .ok_or_else(|| "la version de l'appli est illisible".to_owned())?;
+    let maj = demander()?
+        .and_then(|json| mises_a_jour::analyser(&json, actuelle))
+        .ok_or_else(|| "aucune version plus récente n'est publiée".to_owned())?;
+    let installe = installer(&maj, &dossier, &exe, &|| Ok(()))?;
+    Ok(serde_json::json!({ "installe": installe.to_string_lossy() }))
 }
 
 /// `libre` : l'appli peut-elle se mettre à jour maintenant ? Demandé avant le téléchargement, puis juste avant de
