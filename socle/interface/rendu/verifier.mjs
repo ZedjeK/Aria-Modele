@@ -185,7 +185,7 @@ function mesurer() {
 
 /** Le dialogue ouvert : tout son cadre, boutons compris, dans la fenêtre, sans défilement sur le côté. */
 function mesurerDialogue() {
-  const cadre = document.querySelector('[role="dialog"]');
+  const cadre = document.querySelector('dialog[open] .cadre');
   if (!cadre) return ['dialogue introuvable'];
   const problemes = [];
   const r = cadre.getBoundingClientRect();
@@ -198,6 +198,24 @@ function mesurerDialogue() {
   const dedans = cadre.querySelector('.dedans');
   if (dedans && dedans.scrollWidth > dedans.clientWidth + 1) problemes.push('contenu plus large que le dialogue');
   return problemes;
+}
+
+/** Au clavier, le dialogue ouvert garde le focus : Tab et Maj+Tab n'atteignent jamais la page derrière lui. */
+async function mesurerFocus(page) {
+  for (const touche of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 12; i += 1) {
+      await page.keyboard.press(touche);
+      // `body` : le focus est passé au navigateur, rien de la page n'est atteint.
+      const dehors = await page.evaluate(() => {
+        const actif = document.activeElement;
+        const cadre = document.querySelector('dialog[open]');
+        if (!actif || actif === document.body || cadre?.contains(actif)) return null;
+        return `${actif.tagName.toLowerCase()} « ${actif.textContent.trim().slice(0, 30)} »`;
+      });
+      if (dehors) return [`${touche} sort du dialogue : ${dehors}`];
+    }
+  }
+  return [];
 }
 
 /** Après un geste qui donne un message : la ligne d'état se lit dans la fenêtre, sans défiler. */
@@ -264,7 +282,7 @@ try {
         await page.getByRole('button', { name: 'Restaurer', exact: true }).first().click();
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-restaurer.png`) });
-        const dialogue = await page.evaluate(mesurerDialogue);
+        const dialogue = [...(await page.evaluate(mesurerDialogue)), ...(await mesurerFocus(page))];
         if (dialogue.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, dialogue`);
         else {
           echecs += dialogue.length;
@@ -272,6 +290,16 @@ try {
         }
         await page.keyboard.press('Escape');
         await page.waitForTimeout(200);
+        // Échap ferme, et le focus revient au bouton qui a ouvert le dialogue.
+        const retour = await page.evaluate(() => {
+          if (document.querySelector('dialog[open]')) return 'Échap ne ferme pas le dialogue';
+          const actif = document.activeElement?.textContent.trim();
+          return actif === 'Restaurer' ? null : `focus non rendu au bouton d'origine : ${actif?.slice(0, 30)}`;
+        });
+        if (retour) {
+          echecs += 1;
+          console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, dialogue : ${retour}`);
+        }
       }
       if (nom === 'parametres') {
         // Un réglage changé au milieu d'une page qui défile : « Réglages enregistrés. » se voit.
