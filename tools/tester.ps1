@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Neuf scénarios, les six premiers et le dernier chacun dans sa propre copie du dépôt :
+Dix scénarios, les six premiers et le neuvième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ;
   2. un port déjà pris est refusé, sans rien modifier ;
   3. un arbre de travail modifié est refusé, sans rien modifier ;
@@ -19,7 +19,8 @@ Neuf scénarios, les six premiers et le dernier chacun dans sa propre copie du d
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
-  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée.
+  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée ;
+  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -509,6 +510,27 @@ try {
     # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
     $jonction = Join-Path $depot '.work\release'
     if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
+    Write-Host "`n10. publier.ps1 ne publie jamais sur une simple touche Entrée"
+    $publier = Join-Path $racine 'tools\publier.ps1'
+    $arbre = [Management.Automation.Language.Parser]::ParseFile($publier, [ref]$null, [ref]$null)
+    $confirmer = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Confirmer-Version' }, $true)
+    . ([scriptblock]::Create($confirmer.Extent.Text))
+    $Version = '1.4.0'
+    $saisies = @{ '' = $false; 'o' = $false; 'oui' = $false; '1.4.1' = $false; ' 1.4.0 ' = $true }
+    foreach ($saisie in $saisies.Keys) {
+        $ConfirmPreference = 'High'
+        Set-Item -Path function:Read-Host -Value { return $saisie }
+        Verifier ((Confirmer-Version 'Essai') -eq $saisies[$saisie]) "la saisie « $saisie » $(if ($saisies[$saisie]) { 'confirme' } else { 'annule' })"
+    }
+    Set-Item -Path function:Read-Host -Value { throw 'non interactif' }
+    $refus = $false
+    try { $null = Confirmer-Version 'Essai' } catch { $refus = $_.Exception.Message -like '*-Oui*' }
+    Verifier $refus 'sans console, la confirmation échoue et cite -Oui'
+    $ConfirmPreference = 'None'
+    Verifier (Confirmer-Version 'Essai') '-Oui passe la question'
+    $texte = [IO.File]::ReadAllText($publier)
+    Verifier ($texte -notmatch "ConfirmImpact") 'aucune confirmation de PowerShell, dont le choix par défaut est « Oui »'
+    Verifier (([regex]::Matches($texte, 'Confirmer-Version "')).Count -eq 2) 'le tag et la publication la demandent'
 }
 finally {
     foreach ($copie in $copies) {
