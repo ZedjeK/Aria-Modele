@@ -331,15 +331,26 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, 
         journal::consigner(dossier, GENRE, PAS_FERMEE);
         return;
     }
-    let programme = dossier.programme();
-    let bilan = desinstallation::vider_programme_en_attendant(&programme, REPRISE);
-    let texte = match bilan.resume(&programme) {
-        Ok(texte) | Err(texte) => texte,
-    };
-    journal::consigner(dossier, GENRE, &format!("Programme : {texte}"));
+    // Le programme d'une appli élevée ne se vide qu'avec les droits : sans eux, une copie élevée s'en charge.
+    if dossier.reserve().is_none() || droits_admin() {
+        let programme = dossier.programme();
+        let bilan = desinstallation::vider_programme_en_attendant(&programme, REPRISE);
+        let texte = match bilan.resume(&programme) {
+            Ok(texte) | Err(texte) => texte,
+        };
+        journal::consigner(dossier, GENRE, &format!("Programme : {texte}"));
+    }
     if effacer {
         effacer_donnees(dossier, gardes);
     }
+}
+
+/// L'appli tourne-t-elle avec les droits administrateur ?
+fn droits_admin() -> bool {
+    #[cfg(feature = "droits")]
+    return super::installation::est_eleve();
+    #[cfg(not(feature = "droits"))]
+    false
 }
 
 /// Efface le dossier de données : tout de suite, sauf la copie de fin, qui tourne, et les dossiers que l'appli garde

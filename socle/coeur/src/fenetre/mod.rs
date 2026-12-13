@@ -337,10 +337,11 @@ impl Appli {
         self
     }
 
-    /// L'appli tourne en administrateur en permanence (son manifeste le demande, décision 0017). Son programme, ses
-    /// mises à jour, la version gardée et le dossier de WebView2 vont alors dans `Program Files\Aria-<Nom>`, que seuls
-    /// les administrateurs modifient ; ses données restent dans le profil, à lire comme venant de dehors. Elle ne se
-    /// lance pas si ce dossier est modifiable sans droits, ni si `main` ne commence pas par [`proteger_lancement`].
+    /// L'appli a besoin des droits administrateur en permanence (décisions 0017 et 0018). Son programme, ses mises à
+    /// jour et la version gardée vont alors dans `Program Files\Aria-<Nom>`, que seuls les administrateurs modifient.
+    /// Son interface tourne sans droits ; ce qui les exige est fait par le processus élevé
+    /// ([`Appli::operations_permanentes`]). Elle ne se lance pas si ce dossier est modifiable sans droits, ni si
+    /// `main` ne commence pas par [`proteger_lancement`].
     #[cfg(feature = "droits")]
     #[must_use]
     pub fn elevee_en_permanence(mut self) -> Self {
@@ -531,16 +532,13 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // autres : elle n'a ni manifeste ni dossier réservé.
     let dossier = if appli.elevee && !cfg!(debug_assertions) {
         lancement_protege(LANCEMENT_PROTEGE.get())?;
-        if !installation::est_eleve() {
-            return Err(
-                "cette appli doit tourner avec les droits administrateur : son manifeste doit les demander \
-                        (décision 0017)"
-                    .to_owned(),
-            );
-        }
+        // L'interface tourne sans droits (décision 0018), mais elle parle au processus élevé : son moteur d'affichage
+        // ne se choisit pas dans l'environnement.
         oublier_reglages_webview2();
-        // Avant toute écriture dans le dossier de données.
-        sans_protection = refuser_les_redirections().err();
+        // Avec les droits (processus élevé, copie élevée) : avant toute écriture dans le dossier de données.
+        if installation::est_eleve() {
+            sans_protection = refuser_les_redirections().err();
+        }
         reserver(dossier)?
     } else {
         dossier
@@ -555,6 +553,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
     #[cfg(feature = "droits")]
     {
+        droits::retenir_permanentes(!appli.operations_permanentes.is_empty());
         // Le processus élevé qui vit avec l'interface : ni fenêtre, ni Tauri, ni journal.
         if let Some(demande) = crate::canal::processus_demande(&arguments) {
             // Hors développement, seul l'exe d'un dossier que les administrateurs modifient travaille élevé.
@@ -616,10 +615,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 return Err(raison);
             }
             // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
-            // Une appli élevée ne démarre pas par `Run` : Windows ne lance pas ainsi un exe qui demande les droits.
-            if dossier.reserve().is_none() {
-                demarrage_auto::suivre(&dossier, &exe);
-            }
+            demarrage_auto::suivre(&dossier, &exe);
             false
         }
         Lancement::Developpement => false,
@@ -797,6 +793,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 installation::ouvrir_fenetre(app.handle())?;
             } else {
                 ouvrir_principale(app.handle(), !silencieux)?;
+                #[cfg(all(windows, feature = "droits"))]
+                if silencieux && droits::a_des_permanentes() {
+                    droits::rejoindre_le_processus(app.handle());
+                }
                 #[cfg(feature = "raccourcis")]
                 raccourcis::appliquer(app.handle());
                 #[cfg(feature = "echanges")]

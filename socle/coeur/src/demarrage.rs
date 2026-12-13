@@ -95,12 +95,12 @@ where
 pub mod tache {
     use std::path::Path;
 
-    use super::ARGUMENT_SILENCIEUX;
     use crate::installation;
 
-    /// La description XML de la tâche : `exe`, en silencieux, à l'ouverture de session de `utilisateur` (son SID),
+    /// La description XML de la tâche : `exe`, avec `arguments`, à l'ouverture de session de `utilisateur` (son SID),
     /// avec les droits les plus élevés, sur batterie comme sur secteur et sans limite de durée.
-    pub fn xml(exe: &Path, utilisateur: &str) -> String {
+    pub fn xml(exe: &Path, utilisateur: &str, arguments: &str) -> String {
+        let arguments = echapper(arguments);
         let commande = echapper(&exe.display().to_string());
         let dossier = echapper(&exe.parent().map_or_else(String::new, |d| d.display().to_string()));
         let utilisateur = echapper(utilisateur);
@@ -129,7 +129,7 @@ pub mod tache {
   <Actions Context="Author">
     <Exec>
       <Command>{commande}</Command>
-      <Arguments>{ARGUMENT_SILENCIEUX}</Arguments>
+      <Arguments>{arguments}</Arguments>
       <WorkingDirectory>{dossier}</WorkingDirectory>
     </Exec>
   </Actions>
@@ -222,14 +222,14 @@ pub mod tache {
         ///
         /// # Errors
         /// Un fichier qui ne s'écrit pas, ou le refus du planificateur (sans les droits administrateur, notamment).
-        pub fn inscrire(nom: &str, exe: &Path, reserve: &Path) -> io::Result<()> {
+        pub fn inscrire(nom: &str, exe: &Path, reserve: &Path, arguments: &str) -> io::Result<()> {
             if !exe.is_absolute() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "chemin de l'exe attendu en entier",
                 ));
             }
-            let description = xml(exe, &utilisateur()?);
+            let description = xml(exe, &utilisateur()?, arguments);
             let fichier = reserve.join("tache-demarrage.xml");
             let mut octets = vec![0xFF, 0xFE];
             octets.extend(description.encode_utf16().flat_map(u16::to_le_bytes));
@@ -334,7 +334,7 @@ pub mod tache {
                 let exe = temp.path().join("Aria-Essai.exe");
                 assert!(!est_inscrite(&nom.0, &exe));
                 assert!(!oublier(&nom.0).unwrap());
-                inscrire(&nom.0, &exe, temp.path()).unwrap();
+                inscrire(&nom.0, &exe, temp.path(), "--silencieux").unwrap();
                 assert!(est_inscrite(&nom.0, &exe), "{:?}", lire(&nom.0));
                 assert!(!est_inscrite(&nom.0, &temp.path().join("autre.exe")));
                 assert!(!temp.path().join("tache-demarrage.xml").exists());
@@ -357,7 +357,7 @@ pub mod tache {
 
         #[test]
         fn la_tache_lance_l_exe_eleve_en_silencieux() {
-            let texte = xml(Path::new(EXE), "S-1-5-21-1");
+            let texte = xml(Path::new(EXE), "S-1-5-21-1", "--silencieux");
             for attendu in [
                 r"<Command>C:\Program Files\Aria-Essai\Aria-Essai.exe</Command>",
                 "<Arguments>--silencieux</Arguments>",
@@ -373,7 +373,7 @@ pub mod tache {
         #[test]
         fn une_tache_desactivee_detournee_ou_sans_droits_ne_compte_pas() {
             let exe = Path::new(EXE);
-            let texte = xml(exe, "S-1-5-21-1");
+            let texte = xml(exe, "S-1-5-21-1", "--silencieux");
             let desactivee = texte.replace("<Priority>", "<Enabled>false</Enabled><Priority>");
             assert!(!lance_et_activee(&desactivee, exe));
             let sans_droits = texte.replace("HighestAvailable", "LeastPrivilege");
@@ -388,7 +388,7 @@ pub mod tache {
         #[test]
         fn un_chemin_avec_une_esperluette_se_relit() {
             let exe = Path::new(r"C:\A & B\Aria-Essai.exe");
-            let texte = xml(exe, "S-1-5-21-1");
+            let texte = xml(exe, "S-1-5-21-1", "--silencieux");
             assert!(texte.contains("A &amp; B"), "{texte}");
             assert!(lance_et_activee(&texte, exe));
         }

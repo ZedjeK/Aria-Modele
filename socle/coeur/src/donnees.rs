@@ -106,13 +106,10 @@ impl Dossier {
         self.racine.join(DOSSIER_CACHE)
     }
 
-    /// `cache\webview\` : le dossier de WebView2, qui sinon irait dans `%LOCALAPPDATA%`. Dans le dossier réservé
-    /// pour une appli élevée : un programme sans droits ne doit pas toucher à ce qu'affiche sa fenêtre.
+    /// `cache\webview\` : le dossier de WebView2, qui sinon irait dans `%LOCALAPPDATA%`. Aussi pour une appli élevée
+    /// (décision 0018) : son interface tourne sans droits, et WebView2 doit pouvoir y écrire.
     pub fn cache_webview(&self) -> PathBuf {
-        match &self.reserve {
-            Some(reserve) => reserve.join("webview"),
-            None => self.cache().join("webview"),
-        }
+        self.cache().join("webview")
     }
 
     /// `secrets\`.
@@ -214,13 +211,14 @@ mod tests {
             eleve.versions(),
             eleve.travail_installation(),
             eleve.travail_mise_a_jour(),
-            eleve.cache_webview(),
         ] {
             assert!(chemin.starts_with(reserve), "{}", chemin.display());
         }
         // Les données restent dans le profil.
         assert_eq!(eleve.reglages(), profil.reglages());
         assert_eq!(eleve.sauvegardes(), profil.sauvegardes());
+        // Le cache d'affichage aussi : l'interface tourne sans droits (décision 0018).
+        assert_eq!(eleve.cache_webview(), profil.cache_webview());
         for chemin in [profil.programme(), profil.versions(), profil.cache_webview()] {
             assert!(chemin.starts_with("profil"), "{}", chemin.display());
         }

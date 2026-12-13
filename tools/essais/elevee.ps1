@@ -8,10 +8,13 @@ tools\tester-squelettes.ps1, sur l'appli « Essai » qu'il vient de créer ; il 
 
 Il passe l'appli en « élevée en permanence », la compile et l'empaquette, puis joue, dans la vraie fenêtre, par
 l'accessibilité de Windows :
-  1. l'exe demande les droits administrateur dans son manifeste ;
+  1. l'exe ne demande pas les droits administrateur dans son manifeste (décision 0018) ;
   2. à côté de bibliothèques illisibles, « Installer » la range dans Program Files et la relance de là ;
-  3. « Démarrer avec Windows » pose une tâche planifiée élevée, qui lance l'appli ;
-  4. « Désinstaller » retire le dossier de Program Files et la tâche, et garde les données.
+  3. « Démarrer avec Windows » inscrit l'exe installé, sans tâche pour une appli sans opération élevée ;
+  4. « Désinstaller » retire le dossier de Program Files et l'inscription, et garde les données.
+
+La machine d'essai tourne en administrateur sans jeton filtré : l'interface y a les droits. Que l'interface sans droits
+s'ouvre et parle au processus élevé ne se prouve que sur un vrai poste (docs/RECETTE.md).
 
 Il écrit dans Program Files et dans le planificateur : il refuse de tourner hors de la CI.
 
@@ -152,6 +155,12 @@ function Lire-Journal {
 
 function Compter-Interface { @(Lire-Journal | Where-Object { $_.bilan -eq 'interface montée' }).Count }
 
+# Ce que `Run` lancera pour l'appli, ou rien.
+function Lire-Demarrage {
+    $cle = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+    if ($cle -and $cle.PSObject.Properties[$nomExe]) { $cle.$nomExe } else { $null }
+}
+
 function Lire-Tache { @(Get-ScheduledTask | Where-Object { @($_.Actions | Where-Object { $_.PSObject.Properties['Execute'] -and $_.Execute -like "*$nomExe.exe*" }).Count -gt 0 }) }
 
 function Remplacer([string]$relatif, [string]$avant, [string]$apres) {
@@ -173,7 +182,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "L'appli élevée ne se compile pas." }
     $exe = Join-Path $Appli ".work\sortie\$nomExe.exe"
     $octets = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
-    Verifier ($octets -match 'requestedExecutionLevel level="requireAdministrator"') "l'exe demande les droits administrateur"
+    Verifier ($octets -notmatch 'requestedExecutionLevel level="requireAdministrator"') "l'exe ne demande pas les droits administrateur"
 
     # Comme un utilisateur : le zip décompressé, hors du dossier temporaire.
     Remove-Item -LiteralPath (Join-Path $Appli '.work\release') -Recurse -Force -ErrorAction SilentlyContinue
@@ -229,28 +238,16 @@ try {
         $null = Cliquer '^Paramètres$'
         Photographier 'parametres'
         if (Cliquer '^Démarrer avec Windows') {
-            Verifier (Attendre { @(Lire-Tache).Count -eq 1 } 15) "« Démarrer avec Windows » pose une tâche planifiée"
-            $tache = @(Lire-Tache)
-            if ($tache.Count -eq 1) {
-                Verifier ($tache[0].Principal.RunLevel -eq 'Highest') "la tâche lance l'appli avec les droits les plus élevés"
-                Verifier ($tache[0].Actions[0].Execute.Trim('"') -eq (Join-Path $programme "$nomExe.exe")) "la tâche vise l'exe de Program Files"
-                Start-Process -FilePath (Join-Path $programme "$nomExe.exe") -ArgumentList '--quitter' -Wait
-                Verifier (Attendre { @(Lire-Processus).Count -eq 0 } 30) "elle se ferme par --quitter"
-                Start-ScheduledTask -TaskName $tache[0].TaskName -TaskPath $tache[0].TaskPath
-                Verifier (Attendre { @(Lire-Processus).Count -gt 0 } 30) "la tâche lance l'appli"
-                Start-Sleep -Seconds 5
-                # Lancée en silence par la tâche : un second lancement ramène sa fenêtre.
-                $null = Start-Process -FilePath (Join-Path $programme "$nomExe.exe") -PassThru
-            }
+            Verifier (Attendre { (Lire-Demarrage) -like "*$programme\$nomExe.exe*" } 15) "« Démarrer avec Windows » inscrit l'exe de Program Files"
+            Verifier (@(Lire-Tache).Count -eq 0) "aucune tâche planifiée sans opération élevée"
         }
-
         # 3. Désinstallation, les données gardées.
         if ((Cliquer '^Paramètres$') -and (Cliquer '^Désinstaller$') -and (Cliquer '^Désinstaller$')) {
             Photographier 'desinstallation'
             $null = Cliquer "^Fermer l.appli$"
             Verifier (Attendre { @(Lire-Processus).Count -eq 0 } 30) "elle se ferme après la désinstallation"
             Verifier (Attendre { -not (Test-Path -LiteralPath $programme) } 60) "son dossier de Program Files est retiré"
-            Verifier (@(Lire-Tache).Count -eq 0) "sa tâche planifiée est retirée"
+            Verifier ($null -eq (Lire-Demarrage)) "son inscription au démarrage est retirée"
             Verifier (Test-Path -LiteralPath (Join-Path $donnees 'journal.json')) "les données sont gardées"
         }
     }
