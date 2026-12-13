@@ -5,6 +5,8 @@
 //! active) porte la fenêtre Tauri, ses commandes et le lancement de l'appli.
 
 pub mod ancienne_version;
+#[cfg(feature = "droits")]
+pub mod canal;
 #[cfg(feature = "carte-graphique")]
 pub mod carte_graphique;
 pub mod commun;
