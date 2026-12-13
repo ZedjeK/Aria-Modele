@@ -15,8 +15,11 @@ pub fn est_actif(dossier: &crate::Dossier) -> bool {
     }
     #[cfg(all(windows, feature = "droits"))]
     if let Some(reserve) = dossier.reserve() {
+        // L'interface démarre par `Run`, comme toute appli ; le processus élevé, par sa tâche s'il y en a un.
         let exe = reserve.join(crate::installation::nom_exe());
-        return crate::demarrage::tache::windows::est_inscrite(crate::demarrage::nom_valeur(), &exe);
+        return crate::demarrage::windows::est_inscrit()
+            && (!super::droits::a_des_permanentes()
+                || crate::demarrage::tache::windows::est_inscrite(crate::demarrage::nom_valeur(), &exe));
     }
     #[cfg(windows)]
     {
@@ -72,7 +75,31 @@ fn regler_tache(dossier: &crate::Dossier, reserve: &std::path::Path, actif: bool
     if let Some(raison) = super::non_reservee(dossier) {
         return Err(raison);
     }
-    tache::inscrire(nom_valeur(), &exe, reserve).map_err(|e| e.to_string())
+    let sid = crate::canal::windows::decrire(std::process::id())
+        .map_err(|e| format!("compte illisible : {e}"))?
+        .sid;
+    let arguments = format!("{} {sid}", crate::canal::ARGUMENT_PROCESSUS);
+    tache::inscrire(nom_valeur(), &exe, reserve, &arguments).map_err(|e| e.to_string())
+}
+
+/// Dans la copie élevée : pose ou retire la tâche qui lance le processus élevé. La demande ne porte qu'un oui ou non.
+#[cfg(all(windows, feature = "droits"))]
+pub(super) fn tache_eleve(demande: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let actif = demande
+        .get("actif")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "demande illisible".to_owned())?;
+    let dossier = super::reserver(crate::Dossier::du_profil().map_err(|e| e.to_string())?)?;
+    let reserve = dossier
+        .reserve()
+        .ok_or_else(|| "cette appli n'a pas de dossier réservé".to_owned())?;
+    regler_tache(&dossier, reserve, actif)?;
+    Ok(serde_json::Value::Null)
+}
+
+#[cfg(all(not(windows), feature = "droits"))]
+pub(super) fn tache_eleve(_demande: &serde_json::Value) -> Result<serde_json::Value, String> {
+    Err("Windows seulement".to_owned())
 }
 
 fn inscrire(dossier: &crate::Dossier, actif: bool) -> Result<(), String> {
@@ -81,7 +108,26 @@ fn inscrire(dossier: &crate::Dossier, actif: bool) -> Result<(), String> {
     }
     #[cfg(all(windows, feature = "droits"))]
     if let Some(reserve) = dossier.reserve() {
-        return regler_tache(dossier, reserve, actif);
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        // `Run` lance l'exe en cours : seul celui du dossier réservé y entre.
+        if actif
+            && !exe
+                .parent()
+                .is_some_and(|d| crate::installation::meme_dossier(d, reserve))
+        {
+            return Err("installe d'abord l'appli".to_owned());
+        }
+        if super::droits::a_des_permanentes() {
+            if super::installation::est_eleve() {
+                regler_tache(dossier, reserve, actif)?;
+            } else {
+                super::droits::lancer_la_copie(
+                    dossier,
+                    super::droits::TACHE,
+                    &serde_json::json!({ "actif": actif }),
+                )?;
+            }
+        }
     }
     let _ = dossier;
     #[cfg(windows)]

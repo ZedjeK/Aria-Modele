@@ -73,6 +73,20 @@ pub fn prendre_empreinte() {
 /// Le préfixe des opérations du socle : celles de l'appli ne peuvent pas le prendre.
 const PREFIXE_SOCLE: &str = "socle-";
 
+/// L'appli déclare-t-elle des opérations pour le processus élevé ? La tâche de démarrage n'a de sens qu'avec.
+static PERMANENTES: OnceLock<bool> = OnceLock::new();
+
+pub(super) fn retenir_permanentes(declarees: bool) {
+    let _ = PERMANENTES.set(declarees);
+}
+
+pub(super) fn a_des_permanentes() -> bool {
+    PERMANENTES.get().copied().unwrap_or(false)
+}
+
+/// La tâche de démarrage d'une appli élevée, quand son interface n'a pas les droits.
+pub(super) const TACHE: &str = "socle-tache";
+
 /// L'installation d'une appli élevée, quand son interface n'a pas les droits (décision 0018).
 pub(super) const INSTALLER: &str = "socle-installer";
 
@@ -88,6 +102,7 @@ const OPERATIONS_DU_SOCLE: &[(&str, Operation)] = &[
     (INSTALLER, super::installation::installer_eleve),
     (METTRE_A_JOUR, super::mise_a_jour::mettre_a_jour_eleve),
     (RETIRER, super::desinstallation::retirer_eleve),
+    (TACHE, super::demarrage_auto::tache_eleve),
 ];
 
 fn chercher(socle: &[(&str, Operation)], appli: &[(&str, Operation)], nom: &str) -> Option<Operation> {
@@ -208,9 +223,24 @@ fn demander_par(_connexion: &mut Connexion, _nom: &str, _donnees: Value) -> Resu
     Err("droits administrateur : Windows seulement".to_owned())
 }
 
+/// Au lancement silencieux (ouverture de session) : rejoint le processus élevé que la tâche vient de lancer, avant
+/// qu'il ne s'arrête faute de client. Ne le lance jamais : aucune demande de Windows à l'ouverture de session.
 #[cfg(windows)]
-fn joindre_ou_lancer() -> Result<std::fs::File, String> {
-    use crate::canal::ARGUMENT_PROCESSUS;
+pub(super) fn rejoindre_le_processus(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Ok(Some(tube)) = joindre_existant(Duration::from_secs(30)) else {
+            return;
+        };
+        let etat = app.state::<ProcessusEleve>();
+        let mut connexion = etat.0.lock().unwrap_or_else(PoisonError::into_inner);
+        connexion.tube.get_or_insert(tube);
+    });
+}
+
+/// Le processus élevé déjà lancé, vérifié ; rien s'il n'y en a pas après `attente`.
+#[cfg(windows)]
+fn joindre_existant(attente: Duration) -> Result<Option<std::fs::File>, String> {
     use crate::canal::windows::{Attendu, INTEGRITE_ELEVEE, decrire, joindre, nom_du_tube};
 
     let exe = std::env::current_exe().map_err(|e| format!("exe introuvable : {e}"))?;
@@ -219,24 +249,36 @@ fn joindre_ou_lancer() -> Result<std::fs::File, String> {
         .sid;
     let tube = nom_du_tube(crate::identite::nom_exe(), &sid);
     let attendu = Attendu {
-        sid: sid.clone(),
-        exe: exe.clone(),
+        sid,
+        exe,
         integrite_minimale: INTEGRITE_ELEVEE,
     };
-    // Déjà là (lancé à l'ouverture de session) : rien à demander.
-    match joindre(&tube, &attendu, Duration::ZERO) {
-        Ok(connexion) => return Ok(connexion),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("processus élevé refusé : {e}")),
+    match joindre(&tube, &attendu, attente) {
+        Ok(connexion) => Ok(Some(connexion)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("processus élevé refusé : {e}")),
     }
+}
+
+#[cfg(windows)]
+fn joindre_ou_lancer() -> Result<std::fs::File, String> {
+    use crate::canal::ARGUMENT_PROCESSUS;
+    use crate::canal::windows::decrire;
+
+    // Déjà là (lancé à l'ouverture de session) : rien à demander.
+    if let Some(connexion) = joindre_existant(Duration::ZERO)? {
+        return Ok(connexion);
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("exe introuvable : {e}"))?;
     if let Some(refus) = refus_avant_elevation(&exe) {
         return Err(refus);
     }
+    let sid = decrire(std::process::id())
+        .map_err(|e| format!("compte illisible : {e}"))?
+        .sid;
     systeme::demarrer_eleve(&exe, &format!("{ARGUMENT_PROCESSUS} {sid}"))?;
-    joindre(&tube, &attendu, Duration::from_secs(30))
-        .map_err(|e| format!("le processus élevé n'a pas répondu : {e}"))
+    joindre_existant(Duration::from_secs(30))?.ok_or_else(|| "le processus élevé n'a pas répondu".to_owned())
 }
-
 /// La copie élevée, lancée avec `--operation-elevee` : lit la demande, fait l'opération, écrit la réponse.
 /// Code de sortie : 0 si la réponse est écrite (succès ou erreur de l'opération dedans), 2 sinon.
 pub fn executer_dans_la_copie(lancement: Result<Lancement, String>) -> i32 {
