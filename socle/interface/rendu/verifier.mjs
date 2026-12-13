@@ -10,6 +10,7 @@
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
 // - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
+// - un message long passe à la ligne sans dépasser de son cadre ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
@@ -222,6 +223,9 @@ async function mesurerFocus(page) {
 function mesurerEtat() {
   const etat = document.querySelector('.page > .etat');
   if (!etat || !etat.textContent.trim()) return ["pas de message dans la ligne d'état"];
+  if (etat.scrollHeight > etat.clientHeight + 1) {
+    return [`message qui dépasse de son cadre : ${etat.scrollHeight} px de texte dans ${etat.clientHeight}`];
+  }
   const r = etat.getBoundingClientRect();
   if (r.top < 0 || r.bottom > innerHeight + 1) return [`ligne d'état hors de vue : ${Math.round(r.top)} px sur ${innerHeight}`];
   const devant = document.elementFromPoint(r.left + 10, r.top + r.height / 2);
@@ -311,6 +315,16 @@ try {
         else {
           echecs += etat.length;
           for (const p of etat) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, ligne d'état : ${p}`);
+        }
+        // Une erreur longue, au même endroit : elle tient entière dans son cadre.
+        await page.getByRole('button', { name: 'Vérifier maintenant', exact: true }).click();
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-erreur.png`) });
+        const longue = await page.evaluate(mesurerEtat);
+        if (longue.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, erreur longue`);
+        else {
+          echecs += longue.length;
+          for (const p of longue) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, erreur longue : ${p}`);
         }
         // Puis tout en bas, et le Journal : il s'ouvre en haut.
         await page.evaluate(() => document.querySelector('.page').scrollTo(0, 1e6));

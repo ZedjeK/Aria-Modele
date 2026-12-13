@@ -116,10 +116,19 @@ const reponses: Record<string, unknown> = {
   },
 };
 
+// Une recherche hors ligne : un message d'erreur assez long pour passer à la ligne, même sur un grand écran.
+const horsLigne =
+  'recherche impossible : Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée. ' +
+  '(os error 10061). Vérifie ta connexion, ton pare-feu et ton mandataire, puis recommence dans quelques minutes.';
+
 // Comme le cœur, l'enregistrement rend les réglages reçus : les réglages de l'appli gardent leur valeur à l'écran.
 mockIPC(
-  (commande, args) =>
-    commande === 'socle_enregistrer_reglages' && args && 'reglages' in args ? args.reglages : (reponses[commande] ?? null),
+  (commande, args) => {
+    if (commande === 'socle_chercher_mise_a_jour') return Promise.reject(horsLigne);
+    return commande === 'socle_enregistrer_reglages' && args && 'reglages' in args
+      ? args.reglages
+      : (reponses[commande] ?? null);
+  },
   { shouldMockEvents: true },
 );
 

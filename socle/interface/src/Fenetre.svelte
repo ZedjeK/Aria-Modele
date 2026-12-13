@@ -481,7 +481,9 @@
     color: var(--texte-2);
   }
 
+  /* Sans ce refus de rétrécir, une page qui défile tasse le message à une ligne et le reste sort de son cadre. */
   .etat {
+    flex-shrink: 0;
     min-height: 1.5em;
     margin: auto 0 0;
     color: var(--texte-2);
