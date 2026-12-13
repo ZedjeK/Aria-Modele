@@ -136,6 +136,8 @@ pub struct ProcessusEleve(Mutex<Connexion>);
 struct Connexion {
     tube: Option<std::fs::File>,
     numero: u64,
+    /// Le dernier échec de lecture noté au journal : le même, répété, ne s'y ajoute pas.
+    dernier_echec: Option<String>,
 }
 
 /// Le processus élevé (décision 0018), lancé avec `--processus-eleve <sid>` : il sert l'interface de ce compte,
@@ -183,6 +185,7 @@ pub fn executer_processus_eleve(
 }
 
 /// Demande l'opération `nom` au processus élevé, en le lançant au besoin (accord de Windows), et rend sa réponse.
+/// Pour relire un état en boucle, c'est [`interroger_eleve`].
 /// Bloque jusqu'à la réponse : à appeler depuis une commande `async`. Une demande à la fois.
 ///
 /// # Errors
@@ -191,7 +194,7 @@ pub fn executer_processus_eleve(
 pub fn demander_eleve(app: &AppHandle, nom: &str, donnees: Value) -> Result<Value, String> {
     let etat = app.state::<ProcessusEleve>();
     let mut connexion = etat.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let resultat = demander_par(&mut connexion, nom, donnees);
+    let resultat = demander_par(&mut connexion, nom, donnees, true);
     let bilan = if !nom_valide(nom) {
         "opération au nom refusé".to_owned()
     } else {
@@ -204,12 +207,55 @@ pub fn demander_eleve(app: &AppHandle, nom: &str, donnees: Value) -> Result<Valu
     resultat
 }
 
+/// Relit un état auprès du processus élevé, sans rien changer : pour une page qui suit une opération longue. La
+/// demande réussie ne va pas au journal (décision 0019), un échec une seule fois tant qu'il se répète, et le
+/// processus n'est jamais lancé : aucune demande de Windows ne part d'une lecture.
+///
+/// # Errors
+/// Le processus élevé n'est pas lancé, ne répond plus, ou l'opération refuse.
+pub fn interroger_eleve(app: &AppHandle, nom: &str, donnees: Value) -> Result<Value, String> {
+    let etat = app.state::<ProcessusEleve>();
+    let mut connexion = etat.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let resultat = demander_par(&mut connexion, nom, donnees, false);
+    let nom = if nom_valide(nom) { nom } else { "au nom refusé" };
+    if let Some(bilan) = echec_a_noter(&resultat, nom, &mut connexion.dernier_echec) {
+        journal::consigner(&app.state::<Etat>().dossier, "droits", &bilan);
+    }
+    resultat
+}
+
+/// La ligne de journal d'une lecture, ou rien : seulement un échec qui n'est pas celui d'avant. Un processus pas
+/// encore lancé n'est pas un échec.
+fn echec_a_noter(
+    resultat: &Result<Value, String>,
+    nom: &str,
+    dernier: &mut Option<String>,
+) -> Option<String> {
+    let bilan = match resultat {
+        Ok(_) => {
+            *dernier = None;
+            return None;
+        }
+        Err(e) if e == PAS_LANCE => return None,
+        Err(e) => format!("« {nom} » : lecture refusée ou échouée ({e})"),
+    };
+    if dernier.as_ref() == Some(&bilan) {
+        return None;
+    }
+    *dernier = Some(bilan.clone());
+    Some(bilan)
+}
+
+/// Ce que rend une lecture quand le processus élevé ne tourne pas.
+const PAS_LANCE: &str = "le processus élevé n'est pas lancé";
+
 #[cfg(windows)]
-fn demander_par(connexion: &mut Connexion, nom: &str, donnees: Value) -> Result<Value, String> {
+fn demander_par(connexion: &mut Connexion, nom: &str, donnees: Value, lancer: bool) -> Result<Value, String> {
     let coupe = |e: std::io::Error| format!("le processus élevé ne répond plus : {e}");
     let mut tube = match connexion.tube.take() {
         Some(tube) => tube,
-        None => joindre_ou_lancer()?,
+        None if lancer => joindre_ou_lancer()?,
+        None => joindre_existant(Duration::ZERO)?.ok_or_else(|| PAS_LANCE.to_owned())?,
     };
     connexion.numero += 1;
     let reponse = crate::canal::demander(&mut tube, connexion.numero, nom, donnees).map_err(coupe)?;
@@ -219,7 +265,12 @@ fn demander_par(connexion: &mut Connexion, nom: &str, donnees: Value) -> Result<
 }
 
 #[cfg(not(windows))]
-fn demander_par(_connexion: &mut Connexion, _nom: &str, _donnees: Value) -> Result<Value, String> {
+fn demander_par(
+    _connexion: &mut Connexion,
+    _nom: &str,
+    _donnees: Value,
+    _lancer: bool,
+) -> Result<Value, String> {
     Err("droits administrateur : Windows seulement".to_owned())
 }
 
@@ -539,6 +590,22 @@ mod tests {
         assert!(chercher(&[], de_l_appli, "socle-installer").is_none());
         assert!(chercher(&[], de_l_appli, "doubler").is_some());
         assert!(chercher(OPERATIONS_DU_SOCLE, de_l_appli, INSTALLER).is_some());
+    }
+
+    #[test]
+    fn une_lecture_ne_remplit_pas_le_journal() {
+        let mut dernier = None;
+        let echec = Err("refusé".to_owned());
+        assert_eq!(echec_a_noter(&Ok(Value::Null), "etat", &mut dernier), None);
+        assert_eq!(
+            echec_a_noter(&Err(PAS_LANCE.to_owned()), "etat", &mut dernier),
+            None
+        );
+        assert!(echec_a_noter(&echec, "etat", &mut dernier).is_some());
+        assert_eq!(echec_a_noter(&echec, "etat", &mut dernier), None);
+        // Après une réussite, le même échec est de nouveau une nouvelle.
+        assert_eq!(echec_a_noter(&Ok(Value::Null), "etat", &mut dernier), None);
+        assert!(echec_a_noter(&echec, "etat", &mut dernier).is_some());
     }
 
     #[test]
