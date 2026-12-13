@@ -76,8 +76,19 @@ const PREFIXE_SOCLE: &str = "socle-";
 /// L'installation d'une appli élevée, quand son interface n'a pas les droits (décision 0018).
 pub(super) const INSTALLER: &str = "socle-installer";
 
+/// La mise à jour et le retrait du programme d'une appli élevée, quand son interface n'a pas les droits.
+pub(super) const METTRE_A_JOUR: &str = "socle-mettre-a-jour";
+pub(super) const RETIRER: &str = "socle-retirer";
+
+/// Le temps d'une mise à jour : le zip se télécharge dans la copie élevée.
+const ATTENTE_MISE_A_JOUR: Duration = Duration::from_secs(900);
+
 /// Les opérations que le socle fait lui-même dans la copie élevée.
-const OPERATIONS_DU_SOCLE: &[(&str, Operation)] = &[(INSTALLER, super::installation::installer_eleve)];
+const OPERATIONS_DU_SOCLE: &[(&str, Operation)] = &[
+    (INSTALLER, super::installation::installer_eleve),
+    (METTRE_A_JOUR, super::mise_a_jour::mettre_a_jour_eleve),
+    (RETIRER, super::desinstallation::retirer_eleve),
+];
 
 fn chercher(socle: &[(&str, Operation)], appli: &[(&str, Operation)], nom: &str) -> Option<Operation> {
     let liste = if nom.starts_with(PREFIXE_SOCLE) {
@@ -328,7 +339,12 @@ pub(super) fn lancer_la_copie(dossier: &Dossier, nom: &str, demande: &Value) -> 
     };
     let texte = serde_json::to_vec(demande).map_err(|e| e.to_string())?;
     donnees::ecrire_entier(&lancement.demande, &texte).map_err(|e| e.to_string())?;
-    let issue = systeme::lancer_eleve(&exe, &parametres(&lancement)?, ATTENTE)
+    let attente = if nom == METTRE_A_JOUR {
+        ATTENTE_MISE_A_JOUR
+    } else {
+        ATTENTE
+    };
+    let issue = systeme::lancer_eleve(&exe, &parametres(&lancement)?, attente)
         .and_then(|()| lire_reponse(&lancement.reponse));
     let _ = std::fs::remove_file(&lancement.demande);
     let _ = std::fs::remove_file(&lancement.reponse);
