@@ -94,8 +94,9 @@ function Reussit([scriptblock]$commande) {
 
 # Lance l'exe, vérifie qu'il tient 15 secondes et qu'il note son lancement dans son journal, puis l'arrête. Avec
 # -Interface (fenêtre principale), vérifie aussi que l'interface s'est montée : une fenêtre vide (une dépendance qui
-# échoue au chargement) laisse l'exe tourner et noter son lancement, sans rien afficher.
-function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Quitter) {
+# échoue au chargement) laisse l'exe tourner et noter son lancement, sans rien afficher. Avec -Proposition (zip
+# décompressé), la preuve est la fenêtre « Installer… », et le journal ne doit pas bouger : « Annuler » ne change rien.
+function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Quitter, [switch]$Proposition) {
     if ($env:OS -ne 'Windows_NT' -or -not (Test-Path -LiteralPath $exe)) { return }
     $journal = Join-Path $env:USERPROFILE '.Aria-Essai\journal.json'
     $avant = if (Test-Path $journal) { (Get-Item $journal).LastWriteTimeUtc } else { [datetime]::MinValue }
@@ -105,7 +106,14 @@ function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Q
     Verifier $tient "$quoi se lance et tient 15 secondes (code de sortie : $(if ($tient) { 'aucun' } else { $processus.ExitCode }))"
     $ecrit = (Test-Path $journal) -and (Get-Item $journal).LastWriteTimeUtc -gt $avant -and
         ([IO.File]::ReadAllText($journal) -match '"lancement"')
-    Verifier $ecrit "$quoi note son lancement dans son journal"
+    if ($Proposition) {
+        $processus.Refresh()
+        $titre = if ($tient) { $processus.MainWindowTitle } else { '' }
+        Verifier ($titre -eq 'Installer Aria Essai') "$quoi ouvre la fenêtre d'installation (titre lu : « $titre »)"
+        $apres = if (Test-Path $journal) { (Get-Item $journal).LastWriteTimeUtc } else { [datetime]::MinValue }
+        Verifier ($apres -eq $avant) "$quoi n'écrit rien au journal avant l'accord"
+    }
+    else { Verifier $ecrit "$quoi note son lancement dans son journal" }
     if ($Interface -and $tient) {
         # Le socle note « interface montée » quand Fenetre s'est montée ; 45 s au plus, WebView2 compris.
         $limite = (Get-Date).AddSeconds(30)
@@ -271,7 +279,7 @@ try {
             $exe = Get-Item -LiteralPath (Join-Path $extrait "Aria-Essai-$version\Aria-Essai.exe") -ErrorAction SilentlyContinue
             if ($exe) { Write-Host "        taille de l'exe : $([math]::Round($exe.Length / 1MB, 1)) Mo, zip : $([math]::Round((Get-Item $zip).Length / 1MB, 1)) Mo" }
             # Décompressé en entier, avec son fichiers.txt : l'exe propose de s'installer et attend.
-            if ($exe) { Essayer-Exe $exe.FullName "$($s.Name) : l'exe du zip décompressé (proposition d'installation)" }
+            if ($exe) { Essayer-Exe $exe.FullName "$($s.Name) : l'exe du zip décompressé (proposition d'installation)" -Proposition }
         }
 
         # La même appli, élevée en permanence (décision 0017) : installée dans Program Files, lancée, désinstallée.
