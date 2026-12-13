@@ -1,6 +1,6 @@
 # 0018 : dans une appli élevée en permanence, l'interface tourne sans droits et un processus élevé à part agit
 
-Date : 2026-12-13. **Proposée, pas encore acceptée.** Revoit la partie « toute l'appli tourne élevée » de
+Date : 2026-12-13. Acceptée. Revoit la partie « toute l'appli tourne élevée » de
 [0017](0017-appli-elevee-dossier-reserve.md) ; le reste de 0017 (installation dans `%ProgramFiles%`, tâche de
 démarrage, contrôle des droits du dossier) tient.
 
