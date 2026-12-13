@@ -28,7 +28,7 @@ use tauri::{AppHandle, Manager};
 use super::Etat;
 use crate::canal::OperationPermanente;
 use crate::droits::{DOSSIER_ELEVE, Lancement, nom_valide, parametres};
-use crate::{donnees, journal};
+use crate::{Dossier, donnees, journal};
 
 /// Une opération élevée : la demande en JSON, la réponse en JSON ou un message d'erreur.
 pub type Operation = fn(&Value) -> Result<Value, String>;
@@ -70,14 +70,34 @@ pub fn prendre_empreinte() {
     EMPREINTE.get_or_init(|| std::env::current_exe().ok().and_then(|exe| empreinte(&exe)));
 }
 
-fn trouver(nom: &str) -> Option<Operation> {
-    OPERATIONS
-        .get()?
+/// Le préfixe des opérations du socle : celles de l'appli ne peuvent pas le prendre.
+const PREFIXE_SOCLE: &str = "socle-";
+
+/// L'installation d'une appli élevée, quand son interface n'a pas les droits (décision 0018).
+pub(super) const INSTALLER: &str = "socle-installer";
+
+/// Les opérations que le socle fait lui-même dans la copie élevée.
+const OPERATIONS_DU_SOCLE: &[(&str, Operation)] = &[(INSTALLER, super::installation::installer_eleve)];
+
+fn chercher(socle: &[(&str, Operation)], appli: &[(&str, Operation)], nom: &str) -> Option<Operation> {
+    let liste = if nom.starts_with(PREFIXE_SOCLE) {
+        socle
+    } else {
+        appli
+    };
+    liste
         .iter()
         .find(|(n, _)| *n == nom && nom_valide(n))
         .map(|(_, f)| *f)
 }
 
+fn trouver(nom: &str) -> Option<Operation> {
+    chercher(
+        OPERATIONS_DU_SOCLE,
+        OPERATIONS.get().copied().unwrap_or_default(),
+        nom,
+    )
+}
 /// Le temps laissé à l'interface pour se connecter au processus élevé qu'elle vient de lancer.
 #[cfg(windows)]
 const ATTENTE_CLIENT: Duration = Duration::from_secs(60);
@@ -273,38 +293,46 @@ fn dll_voisine(exe: &Path) -> Option<String> {
 /// est à montrer tel quel. Chaque essai est noté au journal.
 pub fn executer_eleve(app: &AppHandle, nom: &str, demande: &Value) -> Result<Value, String> {
     let dossier = app.state::<Etat>().dossier.clone();
-    let resultat = (|| {
-        if trouver(nom).is_none() {
-            return Err(format!("« {nom} » n'est pas une opération déclarée par l'appli"));
-        }
-        let exe = std::env::current_exe().map_err(|e| format!("exe introuvable : {e}"))?;
-        if let Some(refus) = refus_avant_elevation(&exe) {
-            return Err(refus);
-        }
-        let eleve = dossier.cache().join(DOSSIER_ELEVE);
-        std::fs::create_dir_all(&eleve).map_err(|e| format!("{} : {e}", eleve.display()))?;
-        let numero = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let lancement = Lancement {
-            operation: nom.to_owned(),
-            demande: eleve.join(format!("{numero}-demande.json")),
-            reponse: eleve.join(format!("{numero}-reponse.json")),
-        };
-        let texte = serde_json::to_vec(demande).map_err(|e| e.to_string())?;
-        donnees::ecrire_entier(&lancement.demande, &texte).map_err(|e| e.to_string())?;
-        let issue = systeme::lancer_eleve(&exe, &parametres(&lancement)?, ATTENTE)
-            .and_then(|()| lire_reponse(&lancement.reponse));
-        let _ = std::fs::remove_file(&lancement.demande);
-        let _ = std::fs::remove_file(&lancement.reponse);
-        issue
-    })();
+    let resultat = if nom.starts_with(PREFIXE_SOCLE) {
+        Err(format!("« {nom} » est réservé au socle"))
+    } else {
+        lancer_la_copie(&dossier, nom, demande)
+    };
     let bilan = match &resultat {
         Ok(_) => format!("« {nom} » : fait, avec les droits administrateur"),
         Err(e) => format!("« {nom} » : pas fait ({e})"),
     };
     journal::consigner(&dossier, "droits", &bilan);
     resultat
+}
+
+/// Fait l'opération `nom` dans une copie élevée de l'exe, sans rien noter au journal : l'installation s'en sert
+/// avant l'accord, quand rien ne doit changer.
+pub(super) fn lancer_la_copie(dossier: &Dossier, nom: &str, demande: &Value) -> Result<Value, String> {
+    if trouver(nom).is_none() {
+        return Err(format!("« {nom} » n'est pas une opération déclarée par l'appli"));
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("exe introuvable : {e}"))?;
+    if let Some(refus) = refus_avant_elevation(&exe) {
+        return Err(refus);
+    }
+    let eleve = dossier.cache().join(DOSSIER_ELEVE);
+    std::fs::create_dir_all(&eleve).map_err(|e| format!("{} : {e}", eleve.display()))?;
+    let numero = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let lancement = Lancement {
+        operation: nom.to_owned(),
+        demande: eleve.join(format!("{numero}-demande.json")),
+        reponse: eleve.join(format!("{numero}-reponse.json")),
+    };
+    let texte = serde_json::to_vec(demande).map_err(|e| e.to_string())?;
+    donnees::ecrire_entier(&lancement.demande, &texte).map_err(|e| e.to_string())?;
+    let issue = systeme::lancer_eleve(&exe, &parametres(&lancement)?, ATTENTE)
+        .and_then(|()| lire_reponse(&lancement.reponse));
+    let _ = std::fs::remove_file(&lancement.demande);
+    let _ = std::fs::remove_file(&lancement.reponse);
+    issue
 }
 
 fn lire_reponse(chemin: &Path) -> Result<Value, String> {
@@ -445,6 +473,14 @@ mod tests {
         assert_eq!(executer_dans_la_copie(Ok(inconnue)), 0);
         assert!(lire_reponse(&lancement.reponse).unwrap_err().contains("inconnue"));
         assert_eq!(executer_dans_la_copie(Err("refusé".to_owned())), 2);
+    }
+
+    #[test]
+    fn une_appli_ne_prend_pas_la_place_d_une_operation_du_socle() {
+        let de_l_appli: &[(&str, Operation)] = &[("socle-installer", doubler), ("doubler", doubler)];
+        assert!(chercher(&[], de_l_appli, "socle-installer").is_none());
+        assert!(chercher(&[], de_l_appli, "doubler").is_some());
+        assert!(chercher(OPERATIONS_DU_SOCLE, de_l_appli, INSTALLER).is_some());
     }
 
     #[test]
