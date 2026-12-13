@@ -18,7 +18,7 @@
 //! copie élevée) ; la copie élevée ne lit que sa demande, à un emplacement vérifié, et n'ouvre ni fenêtre ni Tauri.
 
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
 use super::Etat;
+use crate::canal::OperationPermanente;
 use crate::droits::{DOSSIER_ELEVE, Lancement, nom_valide, parametres};
 use crate::{donnees, journal};
 
@@ -75,6 +76,134 @@ fn trouver(nom: &str) -> Option<Operation> {
         .iter()
         .find(|(n, _)| *n == nom && nom_valide(n))
         .map(|(_, f)| *f)
+}
+
+/// Le temps laissé à l'interface pour se connecter au processus élevé qu'elle vient de lancer.
+#[cfg(windows)]
+const ATTENTE_CLIENT: Duration = Duration::from_secs(60);
+
+/// La connexion de l'interface au processus élevé, gardée tant que l'appli tourne : la fermer l'arrête.
+#[derive(Debug, Default)]
+pub struct ProcessusEleve(Mutex<Connexion>);
+
+#[derive(Debug, Default)]
+struct Connexion {
+    tube: Option<std::fs::File>,
+    numero: u64,
+}
+
+/// Le processus élevé (décision 0018), lancé avec `--processus-eleve <sid>` : il sert l'interface de ce compte,
+/// puis joue `a_l_arret` (rendre la main sur un ventilateur, par exemple). Ni fenêtre ni journal.
+/// Code de sortie : 0 à la fermeture normale, 1 sur un canal coupé, 2 sans les droits, 3 si un autre tourne déjà,
+/// 4 si personne ne s'est connecté.
+#[cfg(windows)]
+pub fn executer_processus_eleve(
+    sid: &str,
+    operations: &[(&str, OperationPermanente)],
+    a_l_arret: Option<fn()>,
+) -> i32 {
+    use crate::canal::windows::{Attendu, Serveur, nom_du_tube, vivre};
+
+    if !super::installation::est_eleve() {
+        return 2;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return 2;
+    };
+    let Ok(serveur) = Serveur::creer(&nom_du_tube(crate::identite::nom_exe(), sid), sid) else {
+        return 3;
+    };
+    let attendu = Attendu {
+        sid: sid.to_owned(),
+        exe,
+        integrite_minimale: 0,
+    };
+    let fini = vivre(serveur, &attendu, operations, ATTENTE_CLIENT, || {
+        std::process::exit(4)
+    });
+    if let Some(arret) = a_l_arret {
+        arret();
+    }
+    i32::from(fini.is_err())
+}
+
+#[cfg(not(windows))]
+pub fn executer_processus_eleve(
+    _sid: &str,
+    _operations: &[(&str, OperationPermanente)],
+    _a_l_arret: Option<fn()>,
+) -> i32 {
+    2
+}
+
+/// Demande l'opération `nom` au processus élevé, en le lançant au besoin (accord de Windows), et rend sa réponse.
+/// Bloque jusqu'à la réponse : à appeler depuis une commande `async`. Une demande à la fois.
+///
+/// # Errors
+/// Un refus (de l'utilisateur, d'un garde-fou ou de l'opération) ou le processus élevé qui ne répond plus : le message
+/// est à montrer tel quel. Chaque demande est notée au journal.
+pub fn demander_eleve(app: &AppHandle, nom: &str, donnees: Value) -> Result<Value, String> {
+    let etat = app.state::<ProcessusEleve>();
+    let mut connexion = etat.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let resultat = demander_par(&mut connexion, nom, donnees);
+    let bilan = if !nom_valide(nom) {
+        "opération au nom refusé".to_owned()
+    } else {
+        match &resultat {
+            Ok(_) => format!("« {nom} » : fait par le processus élevé"),
+            Err(e) => format!("« {nom} » : pas fait ({e})"),
+        }
+    };
+    journal::consigner(&app.state::<Etat>().dossier, "droits", &bilan);
+    resultat
+}
+
+#[cfg(windows)]
+fn demander_par(connexion: &mut Connexion, nom: &str, donnees: Value) -> Result<Value, String> {
+    let coupe = |e: std::io::Error| format!("le processus élevé ne répond plus : {e}");
+    let mut tube = match connexion.tube.take() {
+        Some(tube) => tube,
+        None => joindre_ou_lancer()?,
+    };
+    connexion.numero += 1;
+    let reponse = crate::canal::demander(&mut tube, connexion.numero, nom, donnees).map_err(coupe)?;
+    // La connexion n'est gardée que si elle a répondu : sinon la demande suivante en ouvre une neuve.
+    connexion.tube = Some(tube);
+    reponse
+}
+
+#[cfg(not(windows))]
+fn demander_par(_connexion: &mut Connexion, _nom: &str, _donnees: Value) -> Result<Value, String> {
+    Err("droits administrateur : Windows seulement".to_owned())
+}
+
+#[cfg(windows)]
+fn joindre_ou_lancer() -> Result<std::fs::File, String> {
+    use crate::canal::ARGUMENT_PROCESSUS;
+    use crate::canal::windows::{Attendu, INTEGRITE_ELEVEE, decrire, joindre, nom_du_tube};
+
+    let exe = std::env::current_exe().map_err(|e| format!("exe introuvable : {e}"))?;
+    let sid = decrire(std::process::id())
+        .map_err(|e| format!("compte illisible : {e}"))?
+        .sid;
+    let tube = nom_du_tube(crate::identite::nom_exe(), &sid);
+    let attendu = Attendu {
+        sid: sid.clone(),
+        exe: exe.clone(),
+        integrite_minimale: INTEGRITE_ELEVEE,
+    };
+    // Déjà là (lancé à l'ouverture de session) : rien à demander.
+    match joindre(&tube, &attendu, Duration::ZERO) {
+        Ok(connexion) => return Ok(connexion),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("processus élevé refusé : {e}")),
+    }
+    if let Some(refus) = refus_avant_elevation(&exe) {
+        return Err(refus);
+    }
+    systeme::demarrer_eleve(&exe, &format!("{ARGUMENT_PROCESSUS} {sid}"))?;
+    joindre(&tube, &attendu, Duration::from_secs(30))
+        .map_err(|e| format!("le processus élevé n'a pas répondu : {e}"))
 }
 
 /// La copie élevée, lancée avec `--operation-elevee` : lit la demande, fait l'opération, écrit la réponse.
@@ -204,8 +333,17 @@ mod systeme {
     use windows::core::{HSTRING, PCWSTR};
 
     /// Lance l'exe élevé (« runas ») et attend sa fin.
-    #[allow(unsafe_code)]
     pub fn lancer_eleve(exe: &Path, parametres: &str, attente: Duration) -> Result<(), String> {
+        lancer(exe, parametres, Some(attente))
+    }
+
+    /// Lance l'exe élevé (« runas ») sans l'attendre : le processus qui vit avec l'interface.
+    pub fn demarrer_eleve(exe: &Path, parametres: &str) -> Result<(), String> {
+        lancer(exe, parametres, None)
+    }
+
+    #[allow(unsafe_code)]
+    fn lancer(exe: &Path, parametres: &str, attente: Option<Duration>) -> Result<(), String> {
         let verbe = HSTRING::from("runas");
         let fichier = HSTRING::from(exe.as_os_str());
         let parametres = HSTRING::from(parametres);
@@ -225,7 +363,6 @@ mod systeme {
             nShow: SW_HIDE.0,
             ..Default::default()
         };
-        let millisecondes = u32::try_from(attente.as_millis()).unwrap_or(u32::MAX);
         // SAFETY : `info` et les chaînes qu'il désigne vivent pendant l'appel ; la poignée du processus rendue est
         // attendue, lue puis fermée une seule fois.
         unsafe {
@@ -240,6 +377,11 @@ mod systeme {
             if processus.is_invalid() {
                 return Err("Windows n'a pas rendu le processus élevé".to_owned());
             }
+            let Some(attente) = attente else {
+                let _ = CloseHandle(processus);
+                return Ok(());
+            };
+            let millisecondes = u32::try_from(attente.as_millis()).unwrap_or(u32::MAX);
             let fini = WaitForSingleObject(processus, millisecondes) == WAIT_OBJECT_0;
             let mut code = 1_u32;
             let lu = GetExitCodeProcess(processus, &raw mut code).is_ok();

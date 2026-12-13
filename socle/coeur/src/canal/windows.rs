@@ -9,6 +9,7 @@ use std::io::{self, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,8 @@ use ::windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use ::windows::core::{HSTRING, PWSTR};
+
+use super::{Client, OperationPermanente, servir, sid_valide};
 
 /// L'intégrité d'un processus qui a les droits administrateur.
 pub const INTEGRITE_ELEVEE: u32 = 0x3000;
@@ -92,7 +95,7 @@ impl Serveur {
     #[allow(unsafe_code)]
     pub fn creer(nom: &str, sid: &str) -> io::Result<Self> {
         // Le SID entre dans la description des droits : rien d'autre qu'un SID ne doit s'y glisser.
-        if !sid.starts_with("S-") || !sid.bytes().skip(2).all(|c| c.is_ascii_digit() || c == b'-') {
+        if !sid_valide(sid) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "compte illisible"));
         }
         let droits = HSTRING::from(format!("D:P(A;;GRGW;;;{sid})(A;;GA;;;SY)"));
@@ -185,6 +188,42 @@ impl Write for Serveur {
         // `FlushFileBuffers` attendrait que l'autre côté ait tout lu : rien à faire ici.
         Ok(())
     }
+}
+
+/// La vie du processus élevé : il attend son client, le sert jusqu'à ce qu'il ferme, puis rend la main. Il n'en sert
+/// qu'un : une interface fermée ou plantée ne laisse aucun processus élevé derrière elle. Si personne ne passe le
+/// contrôle avant `delai`, `personne` est appelé (le processus s'arrête).
+///
+/// # Errors
+/// La connexion se coupe au milieu d'un message, ou le client envoie autre chose qu'une demande.
+pub fn vivre(
+    mut serveur: Serveur,
+    attendu: &Attendu,
+    operations: &[(&str, OperationPermanente)],
+    delai: Duration,
+    personne: impl FnOnce() + Send + 'static,
+) -> io::Result<()> {
+    let (arrive, attente) = channel::<()>();
+    let veille = thread::spawn(move || {
+        if attente.recv_timeout(delai) == Err(RecvTimeoutError::Timeout) {
+            personne();
+        }
+    });
+    let client = loop {
+        match serveur.attendre(attendu) {
+            Ok(client) => break client,
+            // Un client refusé, ou parti avant d'être vérifié : le suivant.
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    };
+    drop(arrive);
+    let _ = veille.join();
+    servir(
+        &mut serveur,
+        operations,
+        &Client { sid: client.sid },
+        |_: &str| {},
+    )
 }
 
 /// Côté interface : ouvre le tube `nom`, en attendant au plus `attente` qu'il existe, et vérifie le serveur avant
@@ -323,7 +362,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::canal::{Client, OperationPermanente, demander, servir};
+    use crate::canal::demander;
 
     fn ping(_: &Client, _: &Value) -> Result<Value, String> {
         Ok(json!("pong"))
@@ -360,8 +399,15 @@ mod tests {
             servir(&mut serveur, LISTE, &Client { sid: client.sid }, |_| {}).unwrap();
         });
         let mut flux = joindre(&nom, &attendu(), ATTENTE).unwrap();
-        assert_eq!(demander(&mut flux, 1, "ping", Value::Null), Ok(json!("pong")));
-        assert!(demander(&mut flux, 2, "format-disque", Value::Null).is_err());
+        assert_eq!(
+            demander(&mut flux, 1, "ping", Value::Null).unwrap(),
+            Ok(json!("pong"))
+        );
+        assert!(
+            demander(&mut flux, 2, "format-disque", Value::Null)
+                .unwrap()
+                .is_err()
+        );
         drop(flux);
         service.join().unwrap();
     }
@@ -411,6 +457,44 @@ mod tests {
             joindre(&nom, &plus_haut, ATTENTE).unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
+    }
+
+    #[test]
+    fn le_processus_s_arrete_quand_son_client_ferme() {
+        let nom = tube("vie");
+        let serveur = Serveur::creer(&nom, &moi().sid).unwrap();
+        let service =
+            thread::spawn(move || vivre(serveur, &attendu(), LISTE, ATTENTE, || panic!("personne")));
+        let mut flux = joindre(&nom, &attendu(), ATTENTE).unwrap();
+        assert_eq!(
+            demander(&mut flux, 1, "ping", Value::Null).unwrap(),
+            Ok(json!("pong"))
+        );
+        drop(flux);
+        service.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn sans_client_le_delai_est_signale() {
+        let nom = tube("seul");
+        let serveur = Serveur::creer(&nom, &moi().sid).unwrap();
+        let (dit, entendu) = channel();
+        let pour_debloquer = nom.clone();
+        let service = thread::spawn(move || {
+            vivre(
+                serveur,
+                &attendu(),
+                LISTE,
+                Duration::from_millis(200),
+                move || {
+                    dit.send(()).unwrap();
+                    // Dans l'appli, le processus s'arrête ici ; le test débloque l'attente en se connectant.
+                    drop(joindre(&pour_debloquer, &attendu(), ATTENTE).unwrap());
+                },
+            )
+        });
+        entendu.recv_timeout(ATTENTE).unwrap();
+        service.join().unwrap().unwrap();
     }
 
     #[test]

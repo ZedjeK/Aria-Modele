@@ -21,6 +21,26 @@ pub mod windows;
 /// La plus grande taille d'un message, en octets.
 pub const TAILLE_MAX: usize = 256 * 1024;
 
+/// L'argument qui fait d'un lancement de l'exe le processus élevé, suivi du SID du compte de l'interface.
+pub const ARGUMENT_PROCESSUS: &str = "--processus-eleve";
+
+/// Un SID sous forme de texte : « S- », des chiffres et des tirets, rien d'autre.
+pub fn sid_valide(sid: &str) -> bool {
+    sid.starts_with("S-") && sid.len() <= 184 && sid.bytes().skip(2).all(|c| c.is_ascii_digit() || c == b'-')
+}
+
+/// Ce lancement est-il celui du processus élevé ? L'argument doit être le premier ; il rend le SID du compte à servir,
+/// ou un refus si la suite n'en est pas un.
+pub fn processus_demande<S: AsRef<str>>(arguments: &[S]) -> Option<Result<String, String>> {
+    if arguments.first()?.as_ref() != ARGUMENT_PROCESSUS {
+        return None;
+    }
+    Some(match arguments {
+        [_, sid] if sid_valide(sid.as_ref()) => Ok(sid.as_ref().to_owned()),
+        _ => Err("processus élevé : compte à servir absent ou illisible".to_owned()),
+    })
+}
+
 /// Ce que l'interface demande.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -138,27 +158,28 @@ pub fn servir(
 /// Demande une opération et attend sa réponse.
 ///
 /// # Errors
-/// Le texte à montrer : la raison du processus élevé, ou le canal coupé.
+/// Le canal est coupé, ou ce qui arrive n'est pas la réponse attendue : la connexion ne sert plus. La raison d'un
+/// refus de l'opération est, elle, dans le résultat rendu.
 pub fn demander(
     flux: &mut (impl Read + Write),
     id: u64,
     operation: &str,
     donnees: Value,
-) -> Result<Value, String> {
-    let coupe = |e: io::Error| format!("le processus élevé ne répond plus : {e}");
+) -> io::Result<Result<Value, String>> {
     let demande = Demande {
         id,
         operation: operation.to_owned(),
         donnees,
     };
-    ecrire(flux, &demande).map_err(coupe)?;
-    let reponse = lire::<Reponse>(flux)
-        .map_err(coupe)?
-        .ok_or_else(|| coupe(io::ErrorKind::UnexpectedEof.into()))?;
+    ecrire(flux, &demande)?;
+    let reponse = lire::<Reponse>(flux)?.ok_or(io::ErrorKind::UnexpectedEof)?;
     if reponse.id != id {
-        return Err("le processus élevé a répondu à une autre demande".to_owned());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "le processus élevé a répondu à une autre demande",
+        ));
     }
-    reponse.resultat
+    Ok(reponse.resultat)
 }
 
 #[cfg(test)]
@@ -263,6 +284,24 @@ mod tests {
         )
         .unwrap();
         assert!(lire::<Demande>(&mut Cursor::new(intrus)).is_err());
+    }
+
+    #[test]
+    fn seul_un_premier_argument_suivi_d_un_sid_fait_le_processus_eleve() {
+        assert_eq!(processus_demande::<&str>(&[]), None);
+        assert_eq!(processus_demande(&["--silencieux", ARGUMENT_PROCESSUS]), None);
+        assert_eq!(
+            processus_demande(&[ARGUMENT_PROCESSUS, "S-1-5-21-1"]),
+            Some(Ok("S-1-5-21-1".to_owned()))
+        );
+        for faux in [
+            &[ARGUMENT_PROCESSUS][..],
+            &[ARGUMENT_PROCESSUS, r"C:\x"],
+            &[ARGUMENT_PROCESSUS, "S-1)(A;;GA;;;WD"],
+            &[ARGUMENT_PROCESSUS, "S-1-5", "de trop"],
+        ] {
+            assert!(processus_demande(faux).is_some_and(|r| r.is_err()), "{faux:?}");
+        }
     }
 
     #[test]
