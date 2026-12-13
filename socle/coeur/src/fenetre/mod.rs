@@ -120,6 +120,10 @@ pub struct Appli {
     #[cfg(feature = "droits")]
     operations_elevees: &'static [(&'static str, droits::Operation)],
     #[cfg(feature = "droits")]
+    operations_permanentes: &'static [(&'static str, crate::canal::OperationPermanente)],
+    #[cfg(feature = "droits")]
+    a_l_arret_eleve: Option<fn()>,
+    #[cfg(feature = "droits")]
     elevee: bool,
     #[cfg(feature = "echanges")]
     echanges: (u16, &'static [crate::echanges::Echange]),
@@ -160,6 +164,10 @@ impl Appli {
             #[cfg(feature = "droits")]
             operations_elevees: &[],
             #[cfg(feature = "droits")]
+            operations_permanentes: &[],
+            #[cfg(feature = "droits")]
+            a_l_arret_eleve: None,
+            #[cfg(feature = "droits")]
             elevee: false,
             #[cfg(feature = "echanges")]
             echanges: (0, &[]),
@@ -184,6 +192,21 @@ impl Appli {
         self
     }
 
+    /// Les opérations du processus élevé qui vit avec l'interface (décision 0018), demandées par
+    /// [`droits::demander_eleve`]. Chacune doit rester sans danger quel que soit le demandeur : un programme qui
+    /// s'injecte dans l'interface parle en son nom. `a_l_arret` est joué quand l'interface ferme ou disparaît.
+    /// Réservé à une appli [`Appli::elevee_en_permanence`].
+    #[cfg(feature = "droits")]
+    #[must_use]
+    pub fn operations_permanentes(
+        mut self,
+        operations: &'static [(&'static str, crate::canal::OperationPermanente)],
+        a_l_arret: Option<fn()>,
+    ) -> Self {
+        self.operations_permanentes = operations;
+        self.a_l_arret_eleve = a_l_arret;
+        self
+    }
     /// Les sites dont l'appli ouvre des pages dans le navigateur (fonction `liens`) : des hôtes seuls
     /// (`"huggingface.co"`), en HTTPS, ceux que la fiche annonce dans « Connexions sortantes ». Un sous-domaine se
     /// déclare à part. Un hôte mal formé arrête le lancement avec son explication.
@@ -482,6 +505,13 @@ pub(crate) fn non_reservee(_dossier: &Dossier) -> Option<String> {
     None
 }
 
+/// L'exe en cours est-il celui du programme installé ?
+#[cfg(feature = "droits")]
+fn installe_ici(dossier: &Dossier) -> bool {
+    std::env::current_exe().is_ok_and(|exe| {
+        crate::installation::place_de(&exe, &dossier.programme()) == crate::installation::Place::Installee
+    })
+}
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
@@ -525,6 +555,21 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
     #[cfg(feature = "droits")]
     {
+        // Le processus élevé qui vit avec l'interface : ni fenêtre, ni Tauri, ni journal.
+        if let Some(demande) = crate::canal::processus_demande(&arguments) {
+            // Hors développement, seul l'exe d'un dossier que les administrateurs modifient travaille élevé.
+            // Et c'est cet exe-ci qui doit y être : lancé du zip ou du profil, il ne travaille pas.
+            let reserve = appli.elevee && non_reservee(&dossier).is_none() && installe_ici(&dossier);
+            let code = match demande {
+                Ok(sid) if reserve || cfg!(debug_assertions) => droits::executer_processus_eleve(
+                    &sid,
+                    appli.operations_permanentes,
+                    appli.a_l_arret_eleve,
+                ),
+                _ => 2,
+            };
+            std::process::exit(code);
+        }
         droits::retenir(appli.operations_elevees);
         if let Some(lancement) = crate::droits::lancement(&arguments, identite::dossier_donnees()) {
             std::process::exit(droits::executer_dans_la_copie(lancement));
@@ -630,6 +675,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         #[cfg(feature = "droits")]
             operations_elevees: _,
         #[cfg(feature = "droits")]
+            operations_permanentes: _,
+        #[cfg(feature = "droits")]
+            a_l_arret_eleve: _,
+        #[cfg(feature = "droits")]
             elevee: _,
         #[cfg(feature = "echanges")]
             echanges: (port_echanges, echanges_proposes),
@@ -686,6 +735,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement));
+    #[cfg(feature = "droits")]
+    {
+        constructeur = constructeur.manage(droits::ProcessusEleve::default());
+    }
     // Chaque fenêtre, du socle ou de l'appli, reçoit les réglages de WebView2 du socle (SmartScreen coupé).
     #[cfg(windows)]
     {
