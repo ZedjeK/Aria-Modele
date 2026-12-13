@@ -6,6 +6,51 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.12.0
+
+Une appli élevée en permanence s'ouvre enfin sur un poste avec le contrôle de compte : son interface tourne sans les
+droits, et un processus élevé à part fait ce qui les exige (décision 0018). Les retours d'Aria Studio, Cockpit et Atrium
+sur l'installation, la publication et les fenêtres sont réglés. Pour une appli sans droits permanents, la PR « Monter
+le socle » suffit.
+
+- **Appli élevée** : interface sans droits, processus élevé à liste fermée ; installation, mise à jour, désinstallation
+  et tâche de démarrage par une copie élevée.
+- **Installation** : « Annuler » ne touche plus au journal et la préparation de l'appli attend l'accord.
+- **Publication** : la touche Entrée ne confirme plus ni le tag ni la publication.
+- **Fenêtres** : le focus reste dans le dialogue ouvert, et un message long reste dans son cadre.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #248 | `tools/essai-profil.ps1` (socle commun) : lignes du journal comptées juste sous PowerShell 5.1, profil supprimé même tenu par WebView2 |
+| #253 | Interface : un dialogue garde le focus et le rend à sa fermeture |
+| #255 | Décision 0018 : dans une appli élevée, l'interface tourne sans droits |
+| #257 | Fenêtre : un message long reste dans son cadre. Pour Aria Atrium |
+| #261 | Cœur : le canal entre l'interface et le processus élevé (tube nommé, liste fermée d'opérations) |
+| #266 | `tools/publier.ps1` : la confirmation demande de taper le numéro de version. Pour Aria Cockpit |
+| #267 | Cœur : rien au journal ni de l'appli avant l'accord d'installer ; un journal illisible est gardé sous `journal.illisible.json`. Pour Aria Studio |
+| #268 | Cœur : le processus élevé (`Appli::operations_permanentes`, `droits::demander_eleve`) |
+| #269, #270 | Cœur : installation, mise à jour et désinstallation d'une appli élevée par une copie élevée |
+| #271 | Cœur, squelette et contrat : l'interface d'une appli élevée tourne sans les droits ; le manifeste administrateur disparaît. Pour Aria Cockpit |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard.
+
+**À la main**, fichiers du squelette, toutes les applis : retire `appli/administrateur.manifest` et, dans
+`appli/build.rs`, le bloc qui l'applique.
+
+**Code de l'appli**, élevée en permanence seulement :
+
+- déclare ce qui exige les droits par `.operations_permanentes(liste, a_l_arret)` et demande-le par
+  `fenetre::droits::demander_eleve` : les commandes de l'interface ne les ont plus (`socle/LISEZ-MOI.md`) ;
+- chaque opération valide ses valeurs et reste sans danger quel que soit le demandeur ; un réglage de l'utilisateur
+  s'écrit sous `HKEY_USERS\<sid du client>` ;
+- le canal n'a ni avancement ni annulation : une opération longue attend une version suivante.
+
+**Recette**, élevée en permanence : sur un poste avec le contrôle de compte, installer, ouvrir, faire une opération
+élevée, cocher « Démarrer avec Windows », désinstaller. La CI ne peut pas le jouer.
 ## v2.11.0
 
 Une appli élevée en permanence fonctionne de bout en bout, WebView2 parle moins à Microsoft, et les retours d'Aria
