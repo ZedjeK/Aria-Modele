@@ -410,6 +410,7 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 | `.\build.ps1` | compile (sortie dans `.work\sortie\`) |
 | `.\tools\tester.ps1` | teste |
 | `.\tools\version.ps1` | affiche la version |
+| `.\tools\preparer-version.ps1 -Version X.Y.Z` | prépare la version : numéro, `Cargo.lock`, licences, notes et CHANGELOG ; rien n'est commité |
 | `.\tools\verifier-release.ps1 -Tag vX.Y.Z` | vérifie, avant le tag, les notes, la fiche et les licences (`vX.Y.Z-essai.N` pour une version d'essai) |
 | `.\tools\proteger-depot.ps1` | pose et relit les protections GitHub du dépôt |
 | `.\tools\nettoyer.ps1` | libère la place des compilations (dossiers `target` de Cargo, `.work\sortie`, `.work\release`, `dist`), avec `-Dossier` pour tous les dépôts Aria-* d'un dossier ; montre la place gagnée et demande l'accord |

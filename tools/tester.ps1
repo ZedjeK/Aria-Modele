@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix scénarios, les six premiers et le neuvième chacun dans sa propre copie du dépôt :
+Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ;
   2. un port déjà pris est refusé, sans rien modifier ;
   3. un arbre de travail modifié est refusé, sans rien modifier ;
@@ -20,7 +20,10 @@ Dix scénarios, les six premiers et le neuvième chacun dans sa propre copie du 
      outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée ;
-  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication.
+  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ;
+  11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
+      n'est écrit avec -Montrer ni sur un dépôt modifié ;
+  12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -531,6 +534,63 @@ try {
     $texte = [IO.File]::ReadAllText($publier)
     Verifier ($texte -notmatch "ConfirmImpact") 'aucune confirmation de PowerShell, dont le choix par défaut est « Oui »'
     Verifier (([regex]::Matches($texte, 'Confirmer-Version "')).Count -eq 2) 'le tag et la publication la demandent'
+
+    Write-Host "`n11. preparer-version.ps1 prépare une version"
+    $c = Nouvelle-Copie
+    $preparer = Join-Path $c 'tools\preparer-version.ps1'
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $preparer -Version 99.0.0 -Montrer | Out-Host
+    Verifier ($LASTEXITCODE -eq 0 -and -not (git -C $c status --porcelain)) "-Montrer n'écrit rien"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $preparer -Version 99.0.0 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "modèle : la préparation se termine sans erreur"
+    $changes = @(git -C $c status --porcelain | ForEach-Object { $_.Substring(3) } | Sort-Object)
+    $attendus = @('docs/MODELE-JOURNAL.md', 'socle/coeur/Cargo.lock', 'socle/coeur/Cargo.toml', 'socle/interface/package-lock.json',
+        'socle/interface/package.json', 'stacks/rust-tauri/Cargo.lock', 'stacks/rust-tauri/interface/package-lock.json') | Sort-Object
+    Verifier (($changes -join ' ') -eq ($attendus -join ' ')) "modèle : les fichiers de version, et eux seuls ($($changes -join ', '))"
+    Verifier ((Texte $c 'docs\MODELE-JOURNAL.md') -match '(?m)^## v99\.0\.0\r?$') "modèle : le journal a sa section"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $preparer -Version 99.0.1 | Out-Host
+    Verifier ($LASTEXITCODE -ne 0) "un dépôt aux modifications en cours est refusé"
+
+    # Une appli réduite à ce que le script lit, avec la version.ps1 de la stack rust-tauri.
+    $a = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-appli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($a)
+    foreach ($d in 'tools', '.github') { New-Item -ItemType Directory -Path (Join-Path $a $d) -Force | Out-Null }
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\preparer-version.ps1'), (Join-Path $racine 'tools\verifier-release.ps1'), (Join-Path $racine 'stacks\rust-tauri\tools\version.ps1') -Destination (Join-Path $a 'tools')
+    Copy-Item -LiteralPath (Join-Path $racine '.github\release-notes.md') -Destination (Join-Path $a '.github')
+    [IO.File]::WriteAllText((Join-Path $a 'Cargo.toml'), "[workspace.package]`nedition = `"2024`"`nversion = `"0.1.0`"`n")
+    [IO.File]::WriteAllText((Join-Path $a 'Cargo.lock'), "version = 4`n`n[[package]]`nname = `"aria-appli`"`nversion = `"0.1.0`"`n`n[[package]]`nname = `"autre`"`nversion = `"0.1.0`"`nsource = `"registry`"`n")
+    [IO.File]::WriteAllText((Join-Path $a 'CHANGELOG.md'), "# Journal`n`n## Non publié`n`n### Ajouté`n`n- Une nouveauté accentuée.`n")
+    git -C $a init --quiet
+    git -C $a add -A
+    git -C $a -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m essai
+    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $a 'tools\preparer-version.ps1') -Version 0.2.0 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "appli : la préparation se termine sans erreur"
+    $verrou = Texte $a 'Cargo.lock'
+    Verifier ((Texte $a 'Cargo.toml') -match 'version = "0\.2\.0"') "appli : Cargo.toml porte la version"
+    Verifier ($verrou -match 'name = "aria-appli"\nversion = "0\.2\.0"' -and $verrou -match 'name = "autre"\nversion = "0\.1\.0"') "appli : seules les crates de l'appli changent dans Cargo.lock"
+    Verifier ((Texte $a 'CHANGELOG.md') -match '(?s)## Non publié\s+## 0\.2\.0\s+### Ajouté') "appli : « Non publié » devient la version"
+    $notes = Texte $a 'docs\releases\v0.2.0.md'
+    Verifier ($notes.Contains('- Une nouveauté accentuée.') -and -not $notes.Contains('{VERSION}')) "appli : les notes reprennent le CHANGELOG"
+    Verifier ($notes.Contains('<!--')) "appli : le commentaire du modèle reste, la relecture est exigée"
+
+    Write-Host "`n12. publier.ps1 contrôle le contenu du zip"
+    $fonction = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-Zip' }, $true)
+    function Verifier-Publier([bool]$condition, [string]$quoi) { if (-not $condition) { throw "Arrêt : $quoi" } }
+    $controle = $fonction.Extent.Text -replace '(?m)^(\s*)Verifier ', '$1Verifier-Publier '
+    . ([scriptblock]::Create($controle))
+    foreach ($cas in @(@('complet', @('Aria-Essai.exe'), $true), @('manquant', @('Aria-Essai.exe', 'absent.dll'), $false), @('en-trop', @(), $false))) {
+        $dossierZip = Join-Path $a "zip-$($cas[0])\Aria-Essai-1.0.0"
+        New-Item -ItemType Directory -Path $dossierZip -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $dossierZip 'Aria-Essai.exe'), 'faux')
+        [IO.File]::WriteAllLines((Join-Path $dossierZip 'fichiers.txt'), [string[]]$cas[1])
+        $zip = Join-Path $a "$($cas[0]).zip"
+        Compress-Archive -LiteralPath $dossierZip -DestinationPath $zip
+        $accepte = $true
+        # Comme sous « publier.ps1 -Publier -WhatIf », qui doit contrôler autant.
+        $WhatIfPreference = $true
+        try { $null = Verifier-Zip $zip (Join-Path $a "contenu-$($cas[0])") } catch { $accepte = $false; Write-Host "  $($_.Exception.Message)" }
+        $WhatIfPreference = $false
+        Verifier ($accepte -eq $cas[2]) "zip $($cas[0]) : $(if ($cas[2]) { 'accepté' } else { 'refusé' })"
+    }
 }
 finally {
     foreach ($copie in $copies) {
