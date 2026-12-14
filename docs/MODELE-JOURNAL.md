@@ -6,6 +6,27 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.12.1
+
+Une page qui suit une opération longue d'une appli élevée ne vide plus le journal. La PR « Monter le socle » suffit.
+
+- **Processus élevé** : `droits::interroger_eleve` relit un état sans ligne au journal quand il réussit, et sans jamais
+  faire apparaître une demande de Windows (décision 0019).
+- **Guide** : un journal d'ancien format se convertit avant `fenetre::lancer`.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #274 | Cœur : `droits::interroger_eleve`, décision 0019 ; les décisions 0018 et 0019 rejoignent le socle commun. Pour Aria Cockpit |
+| #276 | Guide : ce qu'il advient d'un journal d'ancien format à l'installation. Pour Aria Studio |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard.
+
+**Code de l'appli**, élevée en permanence seulement : ce qui relit un état en boucle passe par
+`droits::interroger_eleve`, après un premier `demander_eleve`.
 ## v2.12.0
 
 Une appli élevée en permanence s'ouvre enfin sur un poste avec le contrôle de compte : son interface tourne sans les
