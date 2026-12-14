@@ -50,10 +50,15 @@
   <Panneau titre="Dossier d'installation" accentue>
     {#if infos}
       <p class="code">{infos.dossier}</p>
-      {#if infos.versionInstallee}
+      {#if infos.miseDeCote}
         <p class="discret">
-          La version {infos.versionInstallee} déjà installée sera remplacée par la {infos.version}, et gardée dans les
-          sauvegardes.
+          L'ancienne version déjà installée sera mise de côté, entière, puis remplacée par la {infos.version} :
+        </p>
+        <p class="code">{infos.miseDeCote}</p>
+      {:else if infos.versionInstallee}
+        <p class="discret">
+          {infos.versionInstallee === 'precedente' ? 'La version' : `La version ${infos.versionInstallee}`} déjà installée
+          sera remplacée par la {infos.version}, et gardée dans les sauvegardes.
         </p>
       {/if}
     {/if}

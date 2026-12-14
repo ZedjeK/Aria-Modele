@@ -44,6 +44,8 @@ pub struct InfosInstallation {
     version: &'static str,
     dossier: String,
     version_installee: Option<String>,
+    /// Pour une version que le socle n'a pas installée : le dossier où elle sera mise de côté, entière.
+    mise_de_cote: Option<String>,
     /// Le raccourci du Bureau ; `None` si le Bureau est introuvable.
     raccourci: Option<String>,
     /// Ce qui est déjà à la place du raccourci : rien, un raccourci vers l'appli, ou vers un autre programme.
@@ -68,6 +70,9 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
         version: identite::version(),
         dossier: programme.display().to_string(),
         version_installee: installation::version_installee(&programme),
+        mise_de_cote: Chemins::du_dossier(&etat.dossier)
+            .a_mettre_de_cote()
+            .map(|c| c.display().to_string()),
         raccourci_existant: lien
             .as_deref()
             .map_or(raccourci::Existant::Absent, |l| raccourci::existant(l, &exes)),

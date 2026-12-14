@@ -138,7 +138,10 @@ export interface InfosInstallation {
   version: string;
   /** Le dossier programme\ du dossier de données. */
   dossier: string;
+  /** Son numéro ; « precedente » quand il ne se lit pas. */
   versionInstallee: string | null;
+  /** Où part une version que le socle n'a pas installée ; null sinon. */
+  miseDeCote: string | null;
   /** Le raccourci du Bureau qui serait créé ; null si le Bureau est introuvable. */
   raccourci: string | null;
   /** Ce qui est déjà à sa place : rien, un raccourci vers l'appli (mis à jour), ou vers un autre programme (gardé). */
