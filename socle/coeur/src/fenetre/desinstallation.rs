@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::desinstallation::{self, Programme};
@@ -128,21 +128,14 @@ pub fn desinstaller(
         etat.desinstallee.store(true, Ordering::SeqCst);
     }
 
-    let mut donnees_effacees = false;
-    if effacer_donnees {
-        let racine = etat.dossier.racine();
-        let issue = if !effacable(racine) {
-            Err(format!(
-                "gardées : {} n'est pas un dossier de données d'appli Aria",
-                racine.display()
-            ))
-        } else if let Err(raison) = desinstallation::a_garder(&etat.dossier, etat.garder_a_l_effacement) {
-            Err(format!("gardées : {raison}"))
-        } else {
-            etat.effacer_donnees.store(true, Ordering::SeqCst);
-            donnees_effacees = true;
-            Ok(EFFACEES_A_LA_FERMETURE.to_owned())
-        };
+    let donnees = choisir_les_donnees(
+        &etat.effacer_donnees,
+        &etat.dossier,
+        effacer_donnees,
+        etat.garder_a_l_effacement,
+    );
+    let donnees_effacees = matches!(donnees, Some(Ok(_)));
+    if let Some(issue) = donnees {
         suivi.noter("Données", issue);
     }
 
@@ -151,6 +144,33 @@ pub fn desinstaller(
         donnees: etat.dossier.racine().display().to_string(),
         a_la_fermeture: sort == Programme::ALaFermeture || donnees_effacees,
         donnees_effacees,
+    })
+}
+
+/// L'étape « Données » : `a_la_fermeture` dit si elles seront effacées une fois l'appli fermée. Le dernier choix seul
+/// compte : une désinstallation sans la case annule un effacement demandé plus tôt. Rend le bilan de l'étape ; rien
+/// sans la case.
+fn choisir_les_donnees(
+    a_la_fermeture: &AtomicBool,
+    dossier: &Dossier,
+    effacer: bool,
+    gardes: &[(&str, &str)],
+) -> Option<Result<String, String>> {
+    a_la_fermeture.store(false, Ordering::SeqCst);
+    if !effacer {
+        return None;
+    }
+    let racine = dossier.racine();
+    Some(if !effacable(racine) {
+        Err(format!(
+            "gardées : {} n'est pas un dossier de données d'appli Aria",
+            racine.display()
+        ))
+    } else if let Err(raison) = desinstallation::a_garder(dossier, gardes) {
+        Err(format!("gardées : {raison}"))
+    } else {
+        a_la_fermeture.store(true, Ordering::SeqCst);
+        Ok(EFFACEES_A_LA_FERMETURE.to_owned())
     })
 }
 
@@ -495,5 +515,20 @@ mod systeme {
 
     pub fn effacer_apres(_ligne: &str) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Windows seulement"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La case cochée, « Plus tard », puis une désinstallation sans la case : les données doivent rester.
+    #[test]
+    fn une_desinstallation_sans_la_case_annule_l_effacement_demande_avant() {
+        let temp = tempfile::tempdir().unwrap();
+        let a_la_fermeture = AtomicBool::new(true);
+        let issue = choisir_les_donnees(&a_la_fermeture, &Dossier::a(temp.path()), false, &[]);
+        assert!(issue.is_none());
+        assert!(!a_la_fermeture.load(Ordering::SeqCst));
     }
 }
