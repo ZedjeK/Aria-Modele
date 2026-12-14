@@ -7,14 +7,20 @@
 >
 > Une stack : `rust-tauri` (Rust, Tauri 2, Svelte 5 en TypeScript). Elle tient
 > tout le contrat des applis Aria (dossier de données, journal, secrets chiffrés,
-> icône de notification, démarrage avec Windows, installation, mises à
-> jour vérifiées), et son interface suit celle d'Aria Studio et d'Aria Cockpit.
+> icône de notification, démarrage avec Windows, installation et désinstallation,
+> sauvegardes, mises à jour vérifiées ; une appli qui exige les droits
+> administrateur garde son interface sans droits), et son interface suit celle d'Aria Studio et d'Aria Cockpit.
 > Le détail est dans [stacks/LISEZ-MOI.md](stacks/LISEZ-MOI.md). Pour construire :
 > Rust (rustup) et Node.js 24 (version exacte dans `stacks/rust-tauri/.node-version`).
 >
 > Le socle partagé, dans `socle/`, n'est pas copié dans l'appli : elle le reçoit
 > par une dépendance épinglée sur le tag de la version du modèle (décision 0007),
 > et une PR de montée par semaine le met à jour.
+>
+> Le modèle fournit aussi les outils communs de `tools/` : protéger le dépôt,
+> préparer une version, contrôler puis publier son brouillon, essayer un exe dans
+> un profil jetable. Ce qui change d'une version à l'autre est dans
+> [docs/MODELE-JOURNAL.md](docs/MODELE-JOURNAL.md).
 >
 > Le contrat des applis Aria, [docs/CONTRAT.md](docs/CONTRAT.md), fait foi : en
 > cas de doute, c'est lui qui tranche, pour le modèle comme pour chaque appli.
