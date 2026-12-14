@@ -267,6 +267,12 @@ Une ligne « Agir » appelle le rappel hors du fil de l'interface, sans ouvrir l
 la fenêtre sur la page qui porte son identifiant (`aller-a`, comme `outils.ouvrir`). Une ligne mal déclarée
 (identifiant vide ou en double, ou déjà dans le menu du socle) arrête le lancement avec son explication.
 
+### Un journal d'ancienne version, dans un autre format
+
+Avant l'accord d'installer, le socle n'écrit rien au journal ; dès l'accord, il y note l'installation, avant toute
+préparation ou reprise de l'appli. Un journal que le socle ne sait pas lire est alors gardé sous
+`journal.illisible.json` et le journal repart de zéro. Pour que l'historique suive, l'appli le convertit avant
+`fenetre::lancer`.
 ### Ranger l'ancienne version
 
 Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
