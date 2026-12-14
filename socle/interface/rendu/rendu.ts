@@ -26,6 +26,7 @@ const reponses: Record<string, unknown> = {
     version: '0.1.0',
     promesse: "Vérifie ce que fait le socle, de l'installation aux mises à jour.",
     enFond: true,
+    programme: 'C:\\Users\\exemple\\.Aria-Essai\\programme',
     dossier: DOSSIER,
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
     garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
