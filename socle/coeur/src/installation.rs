@@ -10,6 +10,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::mises_a_jour::lire_actuelle;
 use crate::{Dossier, identite};
 
 /// Le fichier qui liste ce que livre une version, un nom par ligne (écrit par `tools\empaqueter.ps1`).
@@ -177,7 +178,7 @@ pub fn version_installee(programme: &Path) -> Option<String> {
         .as_deref()
         .and_then(|t| t.lines().next())
         .and_then(|l| l.split_whitespace().last())
-        .filter(|v| v.split('.').count() == 3 && v.split('.').all(|p| p.parse::<u32>().is_ok()));
+        .filter(|v| lire_actuelle(v).is_some());
     Some(version.unwrap_or("precedente").to_owned())
 }
 
@@ -693,6 +694,27 @@ mod tests {
             ["tmp", "Temp1_a.rar", "x"],
         ] {
             assert!(!dossier_d_apercu(&chemin(&parties)), "{parties:?}");
+        }
+    }
+
+    #[test]
+    fn une_version_d_essai_installee_est_reconnue() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join(nom_exe()), "exe").unwrap();
+        for (ligne, attendue) in [
+            ("Aria-Essai 1.0.0-essai.6", "1.0.0-essai.6"),
+            ("Aria-Essai 1.0.0", "1.0.0"),
+            // Ce qui n'est pas une version ne nomme jamais un dossier.
+            ("Aria-Essai 1.0.0-essai.0", "precedente"),
+            ("Aria-Essai 1.0.0-beta.1", "precedente"),
+            ("Aria-Essai 1.0.0-essai.1\\..\\..", "precedente"),
+        ] {
+            fs::write(temp.path().join(INFOS_BUILD), format!("{ligne}\n")).unwrap();
+            assert_eq!(
+                version_installee(temp.path()).as_deref(),
+                Some(attendue),
+                "{ligne}"
+            );
         }
     }
 
