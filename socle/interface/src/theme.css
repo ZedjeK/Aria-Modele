@@ -48,12 +48,22 @@ code,
 }
 
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: var(--texte);
   background: var(--fond);
   border: 1px solid var(--ligne);
   padding: 6px 8px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+/* Sans quoi une liste prend la largeur de son plus long choix, et élargit la page. */
+select {
+  max-width: 100%;
 }
 
 input[type='number'] {
