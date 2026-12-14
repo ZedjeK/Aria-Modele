@@ -28,6 +28,10 @@ const REMPLACEMENT: u32 = 0x0000_0040 // FILE_DELETE_CHILD
     | 0x0008_0000 // WRITE_OWNER
     | 0x1000_0000; // GENERIC_ALL
 
+/// La racine du disque ne se supprime ni ne se renomme : `DELETE` n'y donne rien, et certains Windows l'accordent à
+/// tous les comptes connectés. Les autres droits de [`REMPLACEMENT`] y gardent leur effet.
+const REMPLACEMENT_A_LA_RACINE: u32 = REMPLACEMENT & !0x0001_0000;
+
 /// « CREATEUR PROPRIETAIRE » : ne vaut que pour celui qui crée un fichier, donc qui avait déjà le droit d'en créer.
 const CREATEUR: &str = "S-1-3-0";
 
@@ -58,7 +62,7 @@ fn de_confiance(sid: &str) -> bool {
 }
 
 /// Pourquoi ce dossier n'est pas réservé, lui seul (`masque` : [`ECRITURE`] pour le dossier de l'appli,
-/// [`REMPLACEMENT`] pour un parent).
+/// [`REMPLACEMENT`] pour un parent, [`REMPLACEMENT_A_LA_RACINE`] pour la racine du disque).
 fn refus(droits: &Droits, masque: u32, parent: bool) -> Option<String> {
     if !de_confiance(&droits.proprietaire) {
         return Some(format!(
@@ -86,11 +90,20 @@ fn refus(droits: &Droits, masque: u32, parent: bool) -> Option<String> {
 /// Pourquoi le premier dossier de la chaîne n'est pas réservé aux administrateurs ; rien s'il l'est. `chaine` va du
 /// dossier jugé à la racine du disque.
 pub fn juger<'a>(chaine: impl IntoIterator<Item = (&'a str, &'a Droits)>) -> Option<String> {
-    chaine.into_iter().enumerate().find_map(|(rang, (nom, droits))| {
+    let mut chaine = chaine.into_iter().enumerate().peekable();
+    while let Some((rang, (nom, droits))) = chaine.next() {
         let parent = rang > 0;
-        let masque = if parent { REMPLACEMENT } else { ECRITURE };
-        refus(droits, masque, parent).map(|raison| format!("« {nom} » : {raison}"))
-    })
+        // Le dernier maillon est la racine du disque.
+        let masque = match (parent, chaine.peek()) {
+            (false, _) => ECRITURE,
+            (true, Some(_)) => REMPLACEMENT,
+            (true, None) => REMPLACEMENT_A_LA_RACINE,
+        };
+        if let Some(raison) = refus(droits, masque, parent) {
+            return Some(format!("« {nom} » : {raison}"));
+        }
+    }
+    None
 }
 
 /// La lecture des droits, par l'API de Windows.
@@ -568,6 +581,31 @@ mod tests {
         let sain = reserve();
         let racine = droits(INSTALLEUR, vec![regle("S-1-5-11", 0x4)]);
         assert_eq!(juger([("appli", &sain), ("racine", &racine)]), None);
+    }
+
+    /// « Modification » pour les comptes connectés, vue à la racine du disque de certains Windows (0x1301bf : avec
+    /// `DELETE`, sans `FILE_DELETE_CHILD`).
+    #[test]
+    fn supprimer_la_racine_du_disque_ne_remplace_rien() {
+        let sain = reserve();
+        let racine = droits(INSTALLEUR, vec![regle("S-1-5-11", 0x0013_01BF)]);
+        assert_eq!(juger([("appli", &sain), ("racine", &racine)]), None);
+        // Le même droit sur un parent qui n'est pas la racine permet de le renommer : il reste refusé.
+        assert!(juger([("appli", &sain), ("parent", &racine), ("racine", &sain)]).is_some());
+        // Et sur le dossier de l'appli, même à la racine du disque.
+        assert!(juger([("appli", &racine)]).is_some());
+    }
+
+    #[test]
+    fn les_autres_droits_de_remplacement_restent_refuses_sur_la_racine() {
+        let sain = reserve();
+        for droit in [0x40, 0x4_0000, 0x8_0000, 0x1000_0000] {
+            let racine = droits(INSTALLEUR, vec![regle("S-1-5-11", droit)]);
+            assert!(
+                juger([("appli", &sain), ("racine", &racine)]).is_some(),
+                "droit {droit:#x}"
+            );
+        }
     }
 
     #[test]
