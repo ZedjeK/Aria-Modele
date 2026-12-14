@@ -42,10 +42,18 @@
 
 <div class="dialogue">
   <h1>{infos ? `Installer ${infos.nom}` : 'Installer'}</h1>
-  <ASavoir>
-    L'appli s'installe dans ton dossier de données avant de s'ouvrir, et se lance ensuite de là. Rien n'est installé
-    ailleurs, et rien ne change dans Windows. Annuler ferme l'appli sans rien installer.
-  </ASavoir>
+  {#if infos}
+    <ASavoir>
+      {#if infos.reservee}
+        Cette appli tourne avec les droits administrateur : elle s'installe dans Program Files avant de s'ouvrir, et
+        Windows peut te demander ton accord. Tes données restent dans ton profil. Annuler ferme l'appli sans rien
+        installer.
+      {:else}
+        L'appli s'installe dans ton dossier de données avant de s'ouvrir, et se lance ensuite de là. Rien n'est installé
+        ailleurs, et rien ne change dans Windows. Annuler ferme l'appli sans rien installer.
+      {/if}
+    </ASavoir>
+  {/if}
 
   <Panneau titre="Dossier d'installation" accentue>
     {#if infos}
@@ -58,7 +66,8 @@
       {:else if infos.versionInstallee}
         <p class="discret">
           {infos.versionInstallee === 'precedente' ? 'La version' : `La version ${infos.versionInstallee}`} déjà installée
-          sera remplacée par la {infos.version}, et gardée dans les sauvegardes.
+          sera remplacée par la {infos.version}, et gardée
+          {infos.reservee ? 'avec les versions précédentes' : 'dans les sauvegardes'}.
         </p>
       {/if}
     {/if}

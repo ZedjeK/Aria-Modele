@@ -43,6 +43,8 @@ pub struct InfosInstallation {
     nom: &'static str,
     version: &'static str,
     dossier: String,
+    /// `dossier` est réservé aux administrateurs (appli élevée en permanence, décision 0017).
+    reservee: bool,
     version_installee: Option<String>,
     /// Pour une version que le socle n'a pas installée : le dossier où elle sera mise de côté, entière.
     mise_de_cote: Option<String>,
@@ -69,6 +71,7 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
         nom: identite::nom(),
         version: identite::version(),
         dossier: programme.display().to_string(),
+        reservee: etat.dossier.reserve().is_some(),
         version_installee: installation::version_installee(&programme),
         mise_de_cote: Chemins::du_dossier(&etat.dossier)
             .a_mettre_de_cote()

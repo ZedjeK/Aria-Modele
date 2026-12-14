@@ -36,6 +36,8 @@ export interface Identite {
   version: string;
   promesse: string;
   enFond: boolean;
+  /** Où l'appli s'installe : programme\ dans le dossier de données, ou son dossier réservé. */
+  programme: string;
   dossier: string;
   /** Les modules en option activés dans la crate (« fichiers »…). */
   modules: string[];
@@ -136,8 +138,10 @@ export const tailleMenu = (hauteur: number): Promise<void> => invoke<void>('socl
 export interface InfosInstallation {
   nom: string;
   version: string;
-  /** Le dossier programme\ du dossier de données. */
+  /** programme\ du dossier de données, ou le dossier réservé d'une appli élevée. */
   dossier: string;
+  /** Le dossier est réservé aux administrateurs : appli élevée en permanence. */
+  reservee: boolean;
   /** Son numéro ; « precedente » quand il ne se lit pas. */
   versionInstallee: string | null;
   /** Où part une version que le socle n'a pas installée ; null sinon. */

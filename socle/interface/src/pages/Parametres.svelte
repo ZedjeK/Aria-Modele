@@ -290,7 +290,7 @@
 {/if}
 
 <Panneau titre="Installation">
-  <p class="code discret">{identite.dossier}\programme</p>
+  <p class="code discret">{identite.programme}</p>
   <div class="ligne desinstaller">
     <Bouton onclick={() => (dialogueDesinstallation = true)}>Désinstaller</Bouton>
     <span class="aide">

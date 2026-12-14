@@ -21,6 +21,8 @@ pub struct Identite {
     promesse: &'static str,
     en_fond: bool,
     dossier: String,
+    /// Où l'appli s'installe : `programme\` dans le dossier de données, ou son dossier réservé.
+    programme: String,
     /// Les modules en option activés (`fichiers`…) : l'interface montre leurs réglages.
     modules: Vec<&'static str>,
     /// Les dossiers que « Supprimer aussi mes données » garde, avec ce qu'ils contiennent : le dialogue les nomme.
@@ -72,6 +74,7 @@ pub fn identite(etat: State<'_, Etat>) -> Identite {
         promesse: identite::promesse(),
         en_fond: identite::en_fond(),
         dossier: etat.dossier.racine().display().to_string(),
+        programme: etat.dossier.programme().display().to_string(),
         modules: modules(),
         garder: etat
             .garder_a_l_effacement
