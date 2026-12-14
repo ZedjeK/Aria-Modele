@@ -6,6 +6,43 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.13.0
+
+Une version se prépare désormais en une commande, et son brouillon est contrôlé avant publication. Une version d'essai
+installée garde son numéro, et deux retouches touchent l'installation et le thème. La PR « Monter le socle » suffit pour
+le code ; les fichiers communs et le README se reportent à part.
+
+- **Préparer une version** : `tools/preparer-version.ps1` monte le numéro, les verrous, les licences, les notes et le
+  CHANGELOG, sans rien committer ; `-Montrer` fait l'essai à blanc.
+- **Contrôler le brouillon** : `tools/publier.ps1 -Publier` compare le zip à `fichiers.txt` et contrôle le manifeste de
+  l'exe ; avec `-Secrets`, l'exe est lancé dans un profil jetable.
+- **Installation** : une version d'essai `X.Y.Z-essai.N` est reconnue ; une version sans numéro lisible n'est plus
+  appelée « precedente » et son dossier de mise de côté est dit.
+- **Thème** : les zones de texte sont habillées comme les autres champs, et une liste ne dépasse plus de son conteneur.
+- **Smart App Control** : là où il est actif, un exe non signé est refusé ; le README et la recette le disent.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #278 | Installation : l'ancienne version est nommée et située correctement. Pour Aria Studio |
+| #279 | Thème : les zones de texte sont habillées, une liste ne déborde plus. Pour Aria Studio |
+| #284 | `tools/preparer-version.ps1` (socle commun) et contrôles de `tools/publier.ps1` avant publication |
+| #285 | README du modèle : l'encadré dit ce que le modèle fournit aujourd'hui |
+| #287 | Installation : une version d'essai installée garde son numéro. Pour Aria Atrium |
+| #288 | README et recette : le contrôle intelligent des applications bloque un exe non signé |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard, et ajoute
+`tools/preparer-version.ps1`, qui est nouveau.
+
+**Fichiers à marqueurs, à reporter à la main** : dans le `README.md`, « Si ça ne marche pas », la ligne « Le contrôle
+intelligent des applications bloque l'exe ».
+
+**Recette** : dans Windows Sandbox, coupe le contrôle intelligent des applications dans le bac seulement ; l'essai ne
+dit alors rien d'un PC où il est actif.
+
 ## v2.12.1
 
 Une page qui suit une opération longue d'une appli élevée ne vide plus le journal. La PR « Monter le socle » suffit.
