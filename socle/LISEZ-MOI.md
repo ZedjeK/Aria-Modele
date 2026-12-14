@@ -188,7 +188,9 @@ profil. Ce qui exige les droits se déclare par `.operations_permanentes(LISTE, 
 `fenetre::droits::demander_eleve(&app, "nom", json)`, depuis une commande `async` : le socle lance au besoin le
 processus élevé (accord de Windows), qui ne sert que cette interface et s'arrête avec elle. Chaque opération reçoit le
 SID du client (un réglage de l'utilisateur s'écrit sous `HKEY_USERS\<sid>`), valide ses valeurs et reste sans danger
-quel que soit le demandeur. Il n'y a ni avancement ni annulation pour l'instant.
+quel que soit le demandeur. Il n'y a ni avancement ni annulation dans le canal : une opération longue lance un fil et
+répond aussitôt, et la page suit avec `interroger_eleve(&app, "nom", json)`, qui ne note rien au journal quand elle
+réussit et ne lance jamais le processus (décision 0019). Une lecture ne change rien.
 
 Installer, mettre à jour, désinstaller et poser la tâche de démarrage passent par une copie élevée de l'exe, avec
 l'accord de Windows. Les bibliothèques chargées viennent de `System32`, jamais du dossier de l'exe, et les variables
