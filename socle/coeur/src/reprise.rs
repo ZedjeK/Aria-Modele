@@ -93,8 +93,8 @@ fn exclus(dossier: &Dossier, ancien: &Path) -> Vec<String> {
 /// `sauvegardes\`, `cache\` et `programme\`, que le socle gère. Elle ne recopie jamais le dossier où elle s'écrit.
 ///
 /// # Errors
-/// La copie de l'ancien dossier ou l'écriture du témoin échouent : rien n'est repris, et la reprise sera retentée
-/// au prochain lancement.
+/// La copie de l'ancien dossier ou l'écriture du témoin échouent : rien n'est repris, aucune copie partielle ne reste,
+/// et la reprise sera retentée au prochain lancement.
 pub fn une_fois(
     dossier: &Dossier,
     ancien: &Path,
@@ -110,8 +110,12 @@ pub fn une_fois(
     if ancien.is_dir() {
         let horodatage = crate::maintenant().unix_timestamp();
         let copie: PathBuf = dossier.sauvegardes().join(format!("reprise-{horodatage}"));
-        copier_dossier(ancien, &copie, &exclus(dossier, ancien))
-            .map_err(|e| format!("l'ancien dossier n'a pas pu être copié : {e}"))?;
+        if let Err(e) = copier_dossier(ancien, &copie, &exclus(dossier, ancien)) {
+            // Pas de copie à moitié : la reprise est retentée au prochain lancement, et en laisserait une de plus à
+            // chaque fois.
+            let _ = fs::remove_dir_all(&copie);
+            return Err(format!("l'ancien dossier n'a pas pu être copié : {e}"));
+        }
         bilan.copie = copie.display().to_string();
         reprendre(&copie, dossier, &mut bilan);
     }
@@ -139,6 +143,38 @@ pub fn une_fois(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Une copie qui échoue en route ne laisse pas sa moitié dans `sauvegardes\`, et la reprise est retentée au
+    /// prochain lancement : sinon chaque lancement en ajoute une, et le disque se remplit sans un mot.
+    #[cfg(windows)]
+    #[test]
+    fn une_copie_qui_echoue_ne_laisse_pas_sa_moitie() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let ancien = temp.path().join("ancien");
+        fs::create_dir_all(&ancien).unwrap();
+        fs::write(ancien.join("a.txt"), "a").unwrap();
+        fs::write(ancien.join("b.txt"), "b").unwrap();
+        // Un fichier tenu ouvert sans partage : la copie ne peut pas le lire.
+        let _tenu = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(ancien.join("b.txt"))
+            .unwrap();
+        let erreur = une_fois(&dossier, &ancien, |_, _, _| {
+            panic!("la reprise ne part pas d'une copie incomplète")
+        })
+        .unwrap_err();
+        assert!(erreur.contains("copié"), "{erreur}");
+        let restes: Vec<String> = fs::read_dir(dossier.sauvegardes())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(restes.iter().all(|n| !n.starts_with("reprise-")), "{restes:?}");
+        assert!(bilan(&dossier).is_none(), "la reprise sera retentée");
+    }
 
     #[test]
     fn la_reprise_part_d_une_copie_et_ne_se_fait_qu_une_fois() {
