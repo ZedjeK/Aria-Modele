@@ -23,7 +23,8 @@ Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa p
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ;
-  12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt.
+  12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
+      déclare en plus (tools\zip-en-plus.txt) près.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -577,19 +578,52 @@ try {
     function Verifier-Publier([bool]$condition, [string]$quoi) { if (-not $condition) { throw "Arrêt : $quoi" } }
     $controle = $fonction.Extent.Text -replace '(?m)^(\s*)Verifier ', '$1Verifier-Publier '
     . ([scriptblock]::Create($controle))
-    foreach ($cas in @(@('complet', @('Aria-Essai.exe'), $true), @('manquant', @('Aria-Essai.exe', 'absent.dll'), $false), @('en-trop', @(), $false))) {
-        $dossierZip = Join-Path $a "zip-$($cas[0])\Aria-Essai-1.0.0"
+    # Un cas : son nom, ce que dit fichiers.txt, s'il doit être accepté, les fichiers rangés en plus dans le dossier du
+    # zip (chemins relatifs), et ce que l'appli en déclare.
+    $cas = @(
+        @{ Nom = 'complet'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @(); Declare = @() },
+        @{ Nom = 'manquant'; Liste = @('Aria-Essai.exe', 'absent.dll'); Ok = $false; EnPlus = @(); Declare = @() },
+        @{ Nom = 'en-trop'; Liste = @(); Ok = $false; EnPlus = @(); Declare = @() },
+        @{ Nom = 'declare'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @('app/__init__.py'); Declare = @('app/__init__.py') },
+        @{ Nom = 'non-declare'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py'); Declare = @() },
+        @{ Nom = 'autre-chemin'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py', 'app/autre.py'); Declare = @('app/__init__.py') }
+    )
+    foreach ($c in $cas) {
+        $dossierZip = Join-Path $a "zip-$($c.Nom)\Aria-Essai-1.0.0"
         New-Item -ItemType Directory -Path $dossierZip -Force | Out-Null
         [IO.File]::WriteAllText((Join-Path $dossierZip 'Aria-Essai.exe'), 'faux')
-        [IO.File]::WriteAllLines((Join-Path $dossierZip 'fichiers.txt'), [string[]]$cas[1])
-        $zip = Join-Path $a "$($cas[0]).zip"
+        [IO.File]::WriteAllLines((Join-Path $dossierZip 'fichiers.txt'), [string[]]$c.Liste)
+        foreach ($relatif in $c.EnPlus) {
+            $cible = Join-Path $dossierZip $relatif
+            New-Item -ItemType Directory -Path (Split-Path -Parent $cible) -Force | Out-Null
+            [IO.File]::WriteAllText($cible, 'en plus')
+        }
+        $zip = Join-Path $a "$($c.Nom).zip"
         Compress-Archive -LiteralPath $dossierZip -DestinationPath $zip
         $accepte = $true
         # Comme sous « publier.ps1 -Publier -WhatIf », qui doit contrôler autant.
         $WhatIfPreference = $true
-        try { $null = Verifier-Zip $zip (Join-Path $a "contenu-$($cas[0])") } catch { $accepte = $false; Write-Host "  $($_.Exception.Message)" }
+        try { $null = Verifier-Zip $zip (Join-Path $a "contenu-$($c.Nom)") ([string[]]$c.Declare) } catch { $accepte = $false; Write-Host "  $($_.Exception.Message)" }
         $WhatIfPreference = $false
-        Verifier ($accepte -eq $cas[2]) "zip $($cas[0]) : $(if ($cas[2]) { 'accepté' } else { 'refusé' })"
+        Verifier ($accepte -eq $c.Ok) "zip $($c.Nom) : $(if ($c.Ok) { 'accepté' } else { 'refusé' })"
+        if ($c.Nom -eq 'declare') {
+            Verifier (-not (Test-Path -LiteralPath (Join-Path $a 'contenu-declare\__init__.py'))) 'zip declare : le fichier déclaré en plus n''est pas extrait'
+        }
+    }
+
+    # Le fichier tools\zip-en-plus.txt : des chemins simples, des commentaires, rien d'autre.
+    $lecture = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lire-ZipEnPlus' }, $true)
+    . ([scriptblock]::Create($lecture.Extent.Text))
+    $fichierEnPlus = Join-Path $a 'zip-en-plus.txt'
+    Verifier (@(Lire-ZipEnPlus (Join-Path $a 'absent.txt')).Count -eq 0) 'zip-en-plus.txt absent : aucun chemin déclaré'
+    [IO.File]::WriteAllLines($fichierEnPlus, [string[]]@('# le témoin de la version précédente', '', 'app\__init__.py ', 'LISEZMOI.txt'))
+    $lus = @(Lire-ZipEnPlus $fichierEnPlus)
+    Verifier ($lus.Count -eq 2 -and $lus[0] -ceq 'app/__init__.py' -and $lus[1] -ceq 'LISEZMOI.txt') 'zip-en-plus.txt : commentaires et lignes vides ignorés, chemins écrits avec des /'
+    foreach ($mauvais in '../hors.txt', 'C:/Windows/x.dll', '/racine.txt', 'app/./x.py', 'app/*.py', 'fichiers.txt') {
+        [IO.File]::WriteAllLines($fichierEnPlus, [string[]]@($mauvais))
+        $refuse = $false
+        try { $null = Lire-ZipEnPlus $fichierEnPlus } catch { $refuse = $true }
+        Verifier $refuse "zip-en-plus.txt : « $mauvais » est refusé"
     }
 }
 finally {
