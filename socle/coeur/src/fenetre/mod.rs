@@ -683,17 +683,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     icone::verifier_entrees(menu_icone)?;
     #[cfg(feature = "liens")]
     crate::liens::verifier_hotes(hotes_liens)?;
-    // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation.
-    if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter)
-        && let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre)
-    {
-        journal::consigner(
-            &dossier,
-            "reprise",
-            &format!("reportée au prochain lancement : {e}"),
-        );
-    }
-
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
@@ -767,7 +756,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     let du_socle = commandes_du_socle();
     let modules = commandes_des_modules();
-    constructeur
+    let app = constructeur
         // Un appel va au socle si sa commande est dans COMMANDES, à un module activé si elle est dans sa liste,
         // sinon à l'appli.
         .invoke_handler(move |appel: Invoke<Wry>| {
@@ -805,18 +794,40 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             Ok(())
         })
         .build(contexte)
-        .map_err(|e| format!("l'interface n'a pas pu démarrer : {e}"))?
-        .run(|app, evenement| {
-            if let RunEvent::Exit = evenement {
-                let etat = app.state::<Etat>();
-                if !etat.installation_proposee {
-                    journal::consigner(&etat.dossier, "arrêt", "appli fermée");
-                }
-                #[cfg(feature = "echanges")]
-                echanges::arreter(app);
-                desinstallation::a_la_sortie(&etat);
+        .map_err(|e| format!("l'interface n'a pas pu démarrer : {e}"))?;
+    // La reprise se fait dans l'appli installée, pas pendant la proposition d'installation, et seulement ici : le
+    // greffon d'instance unique agit pendant `build`, et un second lancement s'y arrête avant de reprendre à son tour
+    // les mêmes données.
+    if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter) {
+        let dossier = app.state::<Etat>().dossier.clone();
+        if let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre) {
+            journal::consigner(
+                &dossier,
+                "reprise",
+                &format!("reportée au prochain lancement : {e}"),
+            );
+            // Lancée à l'ouverture de session, l'appli ne coupe pas la session par une boîte de dialogue.
+            if !silencieux {
+                erreur_fatale::avertir(&format!(
+                    "{} n'a pas pu reprendre les données de l'ancienne version : {e}\n\n\
+                     L'appli s'ouvre sans elles. Ferme ce qui utilise l'ancien dossier, puis relance l'appli : la \
+                     reprise sera retentée.",
+                    identite::nom()
+                ));
             }
-        });
+        }
+    }
+    app.run(|app, evenement| {
+        if let RunEvent::Exit = evenement {
+            let etat = app.state::<Etat>();
+            if !etat.installation_proposee {
+                journal::consigner(&etat.dossier, "arrêt", "appli fermée");
+            }
+            #[cfg(feature = "echanges")]
+            echanges::arreter(app);
+            desinstallation::a_la_sortie(&etat);
+        }
+    });
     Ok(())
 }
 
