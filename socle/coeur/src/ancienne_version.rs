@@ -308,19 +308,81 @@ fn dossier_de_rangement(dossier: &Dossier) -> PathBuf {
     chemin
 }
 
-/// Déplace `de` vers `vers` : un renommage, ou une copie puis une suppression d'un disque à l'autre.
+/// « Le système ne peut pas déplacer le fichier vers un lecteur de disque différent » (`ERROR_NOT_SAME_DEVICE`).
+const AUTRE_DISQUE: i32 = 17;
+
+/// Le renommage a-t-il échoué parce que `vers` est sur un autre disque ?
+fn est_un_autre_disque(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::CrossesDevices || e.raw_os_error() == Some(AUTRE_DISQUE)
+}
+
+/// Déplace `de` vers `vers` : un renommage, ou, seulement d'un disque à l'autre, une copie puis une suppression. Un
+/// renommage refusé pour une autre raison (fichier ouvert, destination prise) ne supprime rien : le reste est dit
+/// « non rangé » et reste entier.
 fn deplacer(de: &Path, vers: &Path) -> io::Result<()> {
     if let Some(parent) = vers.parent() {
         fs::create_dir_all(parent)?;
     }
-    if fs::rename(de, vers).is_ok() {
-        return Ok(());
+    match fs::rename(de, vers) {
+        Err(e) if est_un_autre_disque(&e) => deplacer_en_copiant(de, vers),
+        resultat => resultat,
     }
-    if fs::symlink_metadata(de)?.is_dir() {
-        reprise::copier_dossier(de, vers, &[])?;
-        fs::remove_dir_all(de)
+}
+
+/// Le premier lien, jonction ou autre entrée qui n'est ni un fichier ni un dossier ordinaire sous `dossier`.
+fn premier_special(dossier: &Path) -> io::Result<Option<PathBuf>> {
+    for entree in fs::read_dir(dossier)? {
+        let entree = entree?;
+        let genre = entree.file_type()?;
+        if genre.is_symlink() || !(genre.is_file() || genre.is_dir()) {
+            return Ok(Some(entree.path()));
+        }
+        if genre.is_dir()
+            && let Some(special) = premier_special(&entree.path())?
+        {
+            return Ok(Some(special));
+        }
+    }
+    Ok(None)
+}
+
+/// Copie `de` dans `vers`, puis supprime `de`, pour un autre disque. La copie ne suit pas les liens : un reste qui en
+/// contient un n'est pas déplacé du tout, plutôt que de supprimer ce qui n'a pas été copié. Rien n'est supprimé avant
+/// que la copie soit complète, et une copie qui échoue ne laisse pas sa moitié.
+fn deplacer_en_copiant(de: &Path, vers: &Path) -> io::Result<()> {
+    let genre = fs::symlink_metadata(de)?;
+    if genre.is_symlink() {
+        return Err(io::Error::other(
+            "c'est un lien : il ne se copie pas d'un disque à l'autre",
+        ));
+    }
+    let existait = vers.exists();
+    if genre.is_dir() {
+        if let Some(special) = premier_special(de)? {
+            return Err(io::Error::other(format!(
+                "contient un lien ou une entrée spéciale ({}) : rien n'est déplacé",
+                special.display()
+            )));
+        }
+        if let Err(e) = reprise::copier_dossier(de, vers, &[]) {
+            if !existait {
+                let _ = fs::remove_dir_all(vers);
+            }
+            return Err(e);
+        }
+        fs::remove_dir_all(de).map_err(|e| {
+            io::Error::other(format!(
+                "copié dans {}, mais l'original n'a pas pu être retiré en entier : {e}",
+                vers.display()
+            ))
+        })
     } else {
-        fs::copy(de, vers)?;
+        if let Err(e) = fs::copy(de, vers) {
+            if !existait {
+                let _ = fs::remove_file(vers);
+            }
+            return Err(e);
+        }
         fs::remove_file(de)
     }
 }
@@ -557,6 +619,123 @@ mod systeme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La copie de repli (autre disque) ne supprime jamais ce qu'elle n'a pas copié : un lien dans le reste fait tout
+    /// refuser.
+    #[test]
+    fn la_copie_de_repli_refuse_un_reste_qui_contient_un_lien() {
+        let temp = tempfile::tempdir().unwrap();
+        let de = temp.path().join("reste");
+        let cible = temp.path().join("cible");
+        fs::create_dir_all(&de).unwrap();
+        fs::create_dir_all(&cible).unwrap();
+        fs::write(de.join("a.txt"), "a").unwrap();
+        fs::write(cible.join("b.txt"), "b").unwrap();
+        let lien = de.join("lien");
+        let sortie = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&lien)
+            .arg(&cible)
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "{sortie:?}");
+        let vers = temp.path().join("rangement");
+        assert!(deplacer_en_copiant(&de, &vers).is_err());
+        assert!(de.join("a.txt").is_file(), "le reste est encore entier");
+        assert!(
+            cible.join("b.txt").is_file(),
+            "la cible du lien n'est pas touchée"
+        );
+        assert!(!vers.exists(), "rien n'est copié");
+        // Retire la jonction seule, jamais sa cible.
+        fs::remove_dir(&lien).unwrap();
+    }
+
+    #[test]
+    fn la_copie_de_repli_deplace_un_dossier_ordinaire() {
+        let temp = tempfile::tempdir().unwrap();
+        let de = temp.path().join("reste");
+        fs::create_dir_all(de.join("dedans")).unwrap();
+        fs::write(de.join("a.txt"), "a").unwrap();
+        fs::write(de.join("dedans").join("b.txt"), "b").unwrap();
+        let vers = temp.path().join("rangement");
+        deplacer_en_copiant(&de, &vers).unwrap();
+        assert!(!de.exists());
+        assert_eq!(fs::read_to_string(vers.join("a.txt")).unwrap(), "a");
+        assert_eq!(
+            fs::read_to_string(vers.join("dedans").join("b.txt")).unwrap(),
+            "b"
+        );
+    }
+
+    #[test]
+    fn une_copie_qui_echoue_laisse_le_reste_entier() {
+        let temp = tempfile::tempdir().unwrap();
+        let de = temp.path().join("reste");
+        fs::create_dir_all(&de).unwrap();
+        fs::write(de.join("a.txt"), "a").unwrap();
+        // Un fichier à la place du dossier de destination : la copie ne peut pas commencer.
+        let vers = temp.path().join("rangement");
+        fs::write(&vers, "un fichier").unwrap();
+        assert!(deplacer_en_copiant(&de, &vers).is_err());
+        assert!(de.join("a.txt").is_file());
+        assert_eq!(
+            fs::read_to_string(&vers).unwrap(),
+            "un fichier",
+            "la destination n'est pas touchée"
+        );
+    }
+
+    /// Le vrai cas : un reste sur un autre disque que le dossier de rangement. Il faut un second lecteur : à lancer à la
+    /// main (`cargo test --all-features rangement_d_un_disque_a_l_autre -- --ignored`).
+    #[test]
+    #[ignore = "demande un second disque (D:\\) sur le poste"]
+    fn rangement_d_un_disque_a_l_autre() {
+        assert!(Path::new("D:\\").exists(), "pas de second disque D:\\");
+        let ici = tempfile::tempdir().unwrap();
+        let la = tempfile::tempdir_in("D:\\").unwrap();
+        let de = la.path().join("reste");
+        fs::create_dir_all(de.join("dedans")).unwrap();
+        fs::write(de.join("dedans").join("a.txt"), "a").unwrap();
+        fs::create_dir_all(ici.path().join("rangement")).unwrap();
+        let vers = ici.path().join("rangement").join("reste");
+        // Le renommage seul échoue bien pour cette raison.
+        let refus = fs::rename(&de, vers.with_file_name("essai")).unwrap_err();
+        assert!(est_un_autre_disque(&refus), "{refus:?}");
+        deplacer(&de, &vers).unwrap();
+        assert!(!de.exists());
+        assert_eq!(
+            fs::read_to_string(vers.join("dedans").join("a.txt")).unwrap(),
+            "a"
+        );
+    }
+
+    #[test]
+    fn seul_un_changement_de_disque_est_reconnu() {
+        assert!(est_un_autre_disque(&io::Error::from_raw_os_error(AUTRE_DISQUE)));
+        // « Accès refusé » et « fichier utilisé par un autre processus » ne le sont pas.
+        assert!(!est_un_autre_disque(&io::Error::from_raw_os_error(5)));
+        assert!(!est_un_autre_disque(&io::Error::from_raw_os_error(32)));
+    }
+
+    /// Un renommage refusé pour une autre raison qu'un changement de disque (fichier ouvert, destination prise) ne
+    /// doit rien supprimer : le reste est dit « non rangé », et il est encore là, entier.
+    #[test]
+    fn un_renommage_refuse_ne_supprime_rien() {
+        let temp = tempfile::tempdir().unwrap();
+        let de = temp.path().join("reste");
+        fs::create_dir_all(de.join("dedans")).unwrap();
+        fs::write(de.join("dedans").join("a.txt"), "a").unwrap();
+        let vers = temp.path().join("rangement");
+        fs::create_dir_all(&vers).unwrap();
+        fs::write(vers.join("deja.txt"), "d").unwrap();
+        assert!(deplacer(&de, &vers).is_err());
+        assert!(
+            de.join("dedans").join("a.txt").is_file(),
+            "le reste est encore entier"
+        );
+        assert!(vers.join("deja.txt").is_file());
+    }
 
     fn dossier_repris() -> (tempfile::TempDir, Dossier) {
         let temp = tempfile::tempdir().unwrap();
