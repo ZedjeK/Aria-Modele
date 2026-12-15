@@ -6,6 +6,36 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.13.1
+
+Une désinstallation ne peut plus effacer des données qu'on avait renoncé à supprimer, et une appli élevée s'installe
+enfin sur un Windows qui donne « Modification » aux comptes connectés sur `C:\`. La PR « Monter le socle » suffit pour
+le code ; le contrôle du zip de `publier.ps1` se reporte à part.
+
+- **Données** : cocher « Supprimer aussi mes données », répondre « Plus tard », puis désinstaller sans la case : les
+  données restent, comme la fenêtre le dit. Avant, elles étaient effacées à la fermeture.
+- **Installation d'une appli élevée** : le droit de supprimer la racine du disque ne compte plus, elle ne se supprime
+  ni ne se renomme ; les autres droits y restent refusés.
+- **Textes d'une appli élevée** : l'installation, les Paramètres et la désinstallation disent le vrai dossier.
+- **Publication** : le contrôle du zip accepte les chemins que l'appli déclare dans `tools/zip-en-plus.txt`.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #291 | Installation : le droit de supprimer la racine du disque n'empêche plus d'installer. Pour Aria Cockpit |
+| #293 | Appli élevée : l'installation et les Paramètres disent le vrai dossier. Pour Aria Cockpit |
+| #295 | Désinstallation : un effacement des données abandonné n'a plus lieu |
+| #298 | Publication : le contrôle du zip accepte les chemins que l'appli déclare. Pour Aria Studio |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard (`tools/publier.ps1`,
+`CONTRIBUTING.md`, `docs/CONTRAT.md`).
+
+**Gestes à la main** : une appli dont le zip livre exprès un fichier hors de `fichiers.txt`, ou dans un sous-dossier,
+crée `tools/zip-en-plus.txt` : un chemin par ligne, écrit depuis le dossier du zip.
+
 ## v2.13.0
 
 Une version se prépare désormais en une commande, et son brouillon est contrôlé avant publication. Une version d'essai
