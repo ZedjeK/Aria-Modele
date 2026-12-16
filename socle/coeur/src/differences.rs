@@ -83,6 +83,38 @@ pub fn entre(avant: &Value, apres: &Value) -> Vec<Difference> {
     sortie
 }
 
+/// Comme [`entre`], mais sous `section` ne sortent que les noms du premier niveau qui diffèrent, leurs valeurs
+/// masquées : ni les valeurs, ni les clés qu'elles contiennent.
+pub fn entre_sans_les_valeurs_de(avant: &Value, apres: &Value, section: &str) -> Vec<Difference> {
+    let vide = serde_json::Map::new();
+    let objet = |v: &Value| {
+        v.get(section)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_else(|| vide.clone())
+    };
+    let (a, b) = (objet(avant), objet(apres));
+    let mut cles: Vec<&String> = a.keys().chain(b.keys()).collect();
+    cles.sort();
+    cles.dedup();
+    let mut sortie: Vec<Difference> = cles
+        .into_iter()
+        .filter(|cle| a.get(*cle) != b.get(*cle))
+        .map(|cle| Difference {
+            champ: format!("{section}.{cle}"),
+            avant: a.get(cle).map(|_| MASQUE.to_owned()),
+            apres: b.get(cle).map(|_| MASQUE.to_owned()),
+        })
+        .collect();
+    let dedans = format!("{section}.");
+    sortie.extend(
+        entre(avant, apres)
+            .into_iter()
+            .filter(|d| d.champ != section && !d.champ.starts_with(&dedans)),
+    );
+    sortie
+}
+
 /// Une ligne pour le journal : au plus `max` champs, puis leur nombre restant.
 pub fn resumer(differences: &[Difference], max: usize) -> String {
     let montrer = |v: &Option<String>| v.clone().unwrap_or_else(|| "(absent)".to_owned());

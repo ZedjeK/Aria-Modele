@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -213,6 +214,16 @@ impl ReglagesFond {
     }
 }
 
+/// Posé au lancement : les valeurs des réglages de l'appli ne vont pas au journal.
+static PRIVES: AtomicBool = AtomicBool::new(false);
+
+/// Les réglages de l'appli (clé `appli`) sont privés : le journal n'en note que les noms. Fait par `fenetre::lancer`
+/// pour `Appli::diagnostic_sans_reglages_propres` ; un outil en ligne de commande de l'appli qui enregistre des
+/// réglages l'appelle lui-même.
+pub fn declarer_prives() {
+    PRIVES.store(true, Ordering::Relaxed);
+}
+
 impl Reglages {
     /// Valeurs ramenées dans leurs bornes.
     #[must_use]
@@ -359,7 +370,11 @@ impl Reglages {
         donnees::ecrire_entier(&chemin, texte.as_bytes())?;
         // Le journal dit quels réglages ont changé, avec l'avant et l'après.
         if let (Some(avant), Ok(apres)) = (avant, serde_json::from_str::<Value>(&texte)) {
-            let differences = differences::entre(&avant, &apres);
+            let differences = if PRIVES.load(Ordering::Relaxed) {
+                differences::entre_sans_les_valeurs_de(&avant, &apres, "appli")
+            } else {
+                differences::entre(&avant, &apres)
+            };
             if !differences.is_empty() {
                 journal::consigner(dossier, "réglages", &differences::resumer(&differences, 8));
             }

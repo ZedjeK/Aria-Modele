@@ -115,9 +115,10 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
 - **Diagnostic** : la page « Journal » a un bouton « Exporter le diagnostic » qui copie dans le presse-papiers la
   version, le build, les versions de Windows et de WebView2, les réglages et les 50 dernières lignes du journal. Aucun
   secret, aucun envoi réseau ; le chemin du profil y devient `%USERPROFILE%`. Le formulaire de bug du dépôt demande ce
-  texte. Les lignes du journal y sont recopiées telles qu'écrites, même quand l'appli déclare ses réglages privés
-  (`Appli::diagnostic_sans_reglages_propres` ne masque que les réglages) : une appli n'écrit dans son journal rien
-  qui dise quelque chose de l'utilisateur (titre, phrase, nom de fichier choisi, favori).
+  texte. Les lignes du journal y sont recopiées telles qu'écrites : une appli n'écrit dans son journal rien qui dise
+  quelque chose de l'utilisateur (titre, phrase, nom de fichier choisi, favori). Quand elle déclare ses réglages
+  privés (`Appli::diagnostic_sans_reglages_propres`), le diagnostic n'en donne que les noms, le journal aussi, et
+  les lignes plus anciennes qui citent un réglage de l'appli sont masquées dans le diagnostic.
 - **Plantage** : une erreur interne (une panique) est notée au journal, avec son message et l'endroit du code, puis
   une boîte de Windows la dit avant que l'appli s'arrête : jamais une fermeture sans un mot. Un message de panique ne
   contient pas de secret, comme toute ligne du journal. De même, une fenêtre restée vide (une interface qui ne se

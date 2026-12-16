@@ -320,8 +320,9 @@ impl Appli {
         self
     }
 
-    /// Les réglages propres de l'appli (clé `appli`) sont privés : le diagnostic n'en donne que les noms, et masque les
-    /// lignes du journal qui en citent les valeurs. Sans cet appel, il les recopie.
+    /// Les réglages propres de l'appli (clé `appli`) sont privés : le diagnostic et le journal n'en donnent que les
+    /// noms, et le diagnostic masque aussi les lignes plus anciennes du journal qui en citent les valeurs. Sans cet
+    /// appel, les valeurs sont recopiées.
     #[must_use]
     pub fn diagnostic_sans_reglages_propres(mut self) -> Self {
         self.reglages_prives = true;
@@ -388,6 +389,10 @@ impl Appli {
 /// Lance l'appli et ne rend la main qu'à sa fermeture. Une erreur de démarrage est montrée dans une boîte de
 /// dialogue de Windows, et l'exe s'arrête avec le code 1.
 pub fn lancer(identite: Identite, appli: Appli) {
+    // Avant tout enregistrement, reprise et préparation de l'appli comprises.
+    if appli.reglages_prives {
+        crate::reglages::declarer_prives();
+    }
     let resultat = identite::definir(identite).and_then(|()| demarrer(appli));
     if let Err(message) = resultat {
         erreur_fatale::afficher(&message);
