@@ -6,6 +6,30 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.13.2
+
+Deux protections pour les données de l'utilisateur, trouvées à la relecture du socle : la reprise des données d'une
+ancienne version ne se joue plus deux fois, et le rangement de l'ancienne version ne vide plus un dossier à moitié. La
+PR « Monter le socle » suffit, sans rien à reporter dans l'appli.
+
+- **Reprise des données** : elle passe après le verrou d'instance unique, donc un second double-clic pendant la copie ne
+  la rejoue plus ; une copie qui échoue est retirée, la reprise est retentée au lancement suivant, et l'échec est dit
+  dans une boîte de dialogue (pas pour un lancement silencieux à l'ouverture de session).
+- **Rangement de l'ancienne version** : un renommage refusé (fichier ouvert, destination prise) ne supprime plus rien,
+  le reste est dit « non rangé » et reste entier ; d'un disque à l'autre, un reste qui contient un lien n'est pas
+  déplacé, et rien n'est supprimé avant que la copie soit complète.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #313 | Reprise des données : après l'instance unique, sans copie partielle, et dite en cas d'échec |
+| #312 | Ancienne version : un rangement refusé ne supprime plus rien |
+
+### À reporter dans les applis
+
+Rien : la PR « Monter le socle » suffit.
+
 ## v2.13.1
 
 Une désinstallation ne peut plus effacer des données qu'on avait renoncé à supprimer, et une appli élevée s'installe
