@@ -95,7 +95,8 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
 
 - **Réglages** : `reglages.json` porte le numéro de son format, et chaque changement de format a sa migration. La
   lecture est tolérante, champ par champ : un champ illisible reprend sa valeur par défaut, sans effacer les autres.
-  Avant de réécrire un fichier qui ne se relisait pas tel quel, l'appli le sauvegarde et le note au journal.
+  Avant de réécrire un fichier qui ne se relisait pas tel quel, ou sans numéro de format, l'appli le sauvegarde et le
+  note au journal.
 - **Restauration** : chaque sauvegarde se restaure depuis l'interface. Une restauration commence par sauvegarder
   l'état actuel, puis remet l'ancien ; elle ne supprime rien.
 - **Secrets** (jetons, mots de passe, clés) : jamais en clair dans `reglages.json`, le journal ni les sauvegardes. Au
