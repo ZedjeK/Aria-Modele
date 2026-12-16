@@ -198,6 +198,20 @@ l'accord de Windows. Les bibliothèques chargées viennent de `System32`, jamais
 opérations, une tâche planifiée qui lance le processus élevé. La première ligne de `main` est
 `fenetre::proteger_lancement();` : sans elle, l'appli refuse de démarrer. Dans `appli/build.rs`,
 `ELEVEE_EN_PERMANENCE` passe à `true`. L'exe ne demande pas les droits par son manifeste.
+
+**Livrer une bibliothèque** (celle d'un pilote, par exemple ; décision 0020), pour une appli élevée en permanence
+seulement :
+
+1. `build.ps1` la pose à plat dans `.work\sortie\`, depuis une source épinglée et vérifiée ; elle entre ainsi dans
+   `fichiers.txt`.
+2. L'appli la déclare : `Appli::new(…).elevee_en_permanence().dll_livrees(&[DllLivree { nom: "pilote.dll", sha256: "…" }])`
+   (`aria_coeur::droits::DllLivree`). Vérifie dans les tests que l'empreinte est celle du fichier livré : une version
+   dont elle diffère ne peut plus s'élever.
+3. Elle la charge par `aria_coeur::droits::charger_dll_livree("pilote.dll")`, qui rend le module à passer à
+   `GetProcAddress` ; jamais par son nom seul ni par un autre `LoadLibrary`.
+
+La fiche projet la nomme (composants tiers, écritures hors du dossier de données) et dit ce que le pilote pose dans
+Windows.
 ### Échanges entre applis
 
 ```toml

@@ -14,20 +14,19 @@
 //! ```
 //!
 //! Garde-fous : seul un nom déclaré se lance ; l'exe élevé est celui en cours, et son empreinte prise au lancement
-//! est vérifiée juste avant ; aucune élévation si un `.dll` est posé à côté de l'exe (Windows le chargerait dans la
-//! copie élevée) ; la copie élevée ne lit que sa demande, à un emplacement vérifié, et n'ouvre ni fenêtre ni Tauri.
+//! est vérifiée juste avant ; aucune élévation si un `.dll` posé à côté de l'exe n'est pas une bibliothèque déclarée et
+//! intacte (Windows le chargerait dans la copie élevée ; décision 0020) ; la copie élevée ne lit que sa demande, à un emplacement vérifié, et n'ouvre ni fenêtre ni Tauri.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
 use super::Etat;
 use crate::canal::OperationPermanente;
-use crate::droits::{DOSSIER_ELEVE, Lancement, nom_valide, parametres};
+use crate::droits::{DOSSIER_ELEVE, Lancement, empreinte, nom_valide, parametres};
 use crate::{Dossier, donnees, journal};
 
 /// Une opération élevée : la demande en JSON, la réponse en JSON ou un message d'erreur.
@@ -44,21 +43,6 @@ const TAILLE_MAX: u64 = 1024 * 1024;
 
 /// Le temps laissé à l'opération, une fois l'accord donné.
 const ATTENTE: Duration = Duration::from_secs(300);
-
-fn empreinte(chemin: &Path) -> Option<[u8; 32]> {
-    use std::io::Read;
-    let mut fichier = std::fs::File::open(chemin).ok()?;
-    let mut calcul = Sha256::new();
-    let mut tampon = vec![0_u8; 64 * 1024];
-    loop {
-        let lus = fichier.read(&mut tampon).ok()?;
-        if lus == 0 {
-            break;
-        }
-        calcul.update(tampon.get(..lus)?);
-    }
-    Some(calcul.finalize().into())
-}
 
 /// Au lancement, avant tout : retient les opérations déclarées (la copie élevée en a besoin aussi).
 pub fn retenir(operations: &'static [(&'static str, Operation)]) {
@@ -371,22 +355,7 @@ fn refus_avant_elevation(exe: &Path) -> Option<String> {
     if au_lancement.is_none() || au_lancement != empreinte(exe) {
         return Some("l'exe de l'appli a changé depuis son lancement : relance l'appli".to_owned());
     }
-    dll_voisine(exe)
-}
-
-/// Un `.dll` dans le dossier de l'exe : Windows le chargerait dans la copie élevée.
-fn dll_voisine(exe: &Path) -> Option<String> {
-    let dll = std::fs::read_dir(exe.parent()?).ok()?.flatten().find(|e| {
-        e.path()
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("dll"))
-    });
-    dll.map(|e| {
-        format!(
-            "un fichier {} est posé à côté de l'exe : aucune élévation tant qu'il est là",
-            e.file_name().to_string_lossy()
-        )
-    })
+    crate::droits::dll_refusee(exe.parent()?, crate::droits::dll_livrees())
 }
 
 /// Lance l'opération déclarée `nom` avec les droits administrateur, après l'accord de l'utilisateur dans la fenêtre
@@ -606,16 +575,6 @@ mod tests {
         // Après une réussite, le même échec est de nouveau une nouvelle.
         assert_eq!(echec_a_noter(&Ok(Value::Null), "etat", &mut dernier), None);
         assert!(echec_a_noter(&echec, "etat", &mut dernier).is_some());
-    }
-
-    #[test]
-    fn une_dll_a_cote_de_l_exe_bloque() {
-        let temp = tempfile::tempdir().unwrap();
-        let exe = temp.path().join("Aria-Essai.exe");
-        std::fs::write(&exe, "exe").unwrap();
-        assert_eq!(dll_voisine(&exe), None);
-        std::fs::write(temp.path().join("version.DLL"), "x").unwrap();
-        assert!(dll_voisine(&exe).is_some_and(|r| r.contains("version.DLL")));
     }
 
     #[test]

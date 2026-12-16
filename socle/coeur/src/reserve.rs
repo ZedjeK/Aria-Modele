@@ -121,7 +121,9 @@ pub mod windows {
         OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
     use ::windows::Win32::System::Com::CoTaskMemFree;
-    use ::windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+    use ::windows::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW, SetDefaultDllDirectories,
+    };
     use ::windows::Win32::System::SystemServices::PROCESS_MITIGATION_REDIRECTION_TRUST_POLICY;
     use ::windows::Win32::System::Threading::{ProcessRedirectionTrustPolicy, SetProcessMitigationPolicy};
     use ::windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
@@ -167,6 +169,19 @@ pub mod windows {
     pub fn charger_depuis_windows() -> io::Result<()> {
         // SAFETY : l'appel ne reçoit qu'une constante, et ne règle que le chargement des bibliothèques à venir.
         unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.map_err(io::Error::other)
+    }
+
+    /// Charge la bibliothèque de ce chemin complet ; ses dépendances viennent de System32, jamais du dossier.
+    ///
+    /// # Errors
+    /// Windows refuse de la charger.
+    #[allow(unsafe_code)]
+    pub fn charger_bibliotheque(chemin: &Path) -> io::Result<*mut std::ffi::c_void> {
+        let chemin = HSTRING::from(chemin.as_os_str());
+        // SAFETY : le chemin vit pendant l'appel ; le module rendu n'est jamais libéré, ses pointeurs restent valides.
+        let module = unsafe { LoadLibraryExW(&chemin, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+            .map_err(io::Error::other)?;
+        Ok(module.0)
     }
 
     /// `Program Files`, demandé à Windows : une variable d'environnement peut être changée sans droits.
