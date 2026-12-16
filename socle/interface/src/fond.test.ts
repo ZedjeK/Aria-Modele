@@ -9,8 +9,10 @@ import {
   placer,
   tirage,
   tirerElement,
+  type DecorFond,
   type ElementFond,
   type ElementTire,
+  type MotifFond,
 } from './fond';
 
 const fond = (r: Partial<ReglagesFond> = {}): ReglagesFond => ({
@@ -170,6 +172,23 @@ describe('dessinerPassage', () => {
     expect(recu?.largeur).toBe(1000);
     expect(recu?.hauteur).toBe(600);
     expect(recu?.hasard).toBe(parti.hasard);
+  });
+
+  it('dessine le décor du motif une fois par image, avant les éléments, même quand aucun n’est parti', () => {
+    const { contexte, appels } = contexteFactice();
+    const recus: DecorFond[] = [];
+    const motif: MotifFond = () => appels.push('motif');
+    motif.decor = (decor) => {
+      appels.push('decor');
+      recus.push(decor);
+    };
+    dessinerPassage(contexte, [element({ retard: 0.2 }), element({ retard: 0.3 })], 0, zone, couleurs, motif);
+    expect(appels).toEqual(['save', 'decor', 'restore']);
+    expect(recus).toEqual([{ contexte, largeur: 1000, hauteur: 600, ratio: 2, couleurs }]);
+
+    appels.length = 0;
+    dessinerPassage(contexte, [element({ retard: 0 }), element({ retard: 0 })], 0.5, zone, couleurs, motif);
+    expect(appels).toEqual(['save', 'decor', 'restore', 'save', 'motif', 'restore', 'save', 'motif', 'restore']);
   });
 
   it('restaure le contexte et laisse remonter l’erreur d’un motif', () => {

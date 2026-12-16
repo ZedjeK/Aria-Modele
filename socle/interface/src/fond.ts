@@ -145,11 +145,30 @@ export interface ElementFond {
   hasard: HasardElement;
 }
 
+/** Ce que reçoit le décor fixe d'un motif : la zone et les couleurs, les mêmes à chaque image. */
+export interface DecorFond {
+  /** Le contexte du canvas, sauvé avant l'appel et restauré après. */
+  contexte: CanvasRenderingContext2D;
+  /** Taille de la zone, en pixels du canvas. */
+  largeur: number;
+  hauteur: number;
+  /** Pixels du canvas par pixel CSS. */
+  ratio: number;
+  /** La palette du fond. */
+  couleurs: { readonly cyan: string; readonly bleu: string };
+}
+
 /**
  * Le motif d'une appli : dessine un élément à un instant donné, sans rien garder d'un appel à l'autre. Les règles du
  * fond (coupé, en pause, vitesse, nombre d'éléments, moins d'animations) restent celles du socle.
  */
-export type MotifFond = (element: ElementFond) => void;
+export type MotifFond = ((element: ElementFond) => void) & {
+  /**
+   * Facultatif : ce qui reste en place pendant que les éléments passent (des repères, des portes). Dessiné à chaque
+   * image, une fois, avant les éléments ; il suit les règles du fond, comme eux.
+   */
+  decor?: (decor: DecorFond) => void;
+};
 
 /** Le motif par défaut : un point qui traverse la zone, avec sa traîne. */
 export const motifParDefaut: MotifFond = ({ contexte, x, y, taille, couleur, ratio }) => {
@@ -172,8 +191,8 @@ export const motifParDefaut: MotifFond = ({ contexte, x, y, taille, couleur, rat
 };
 
 /**
- * Dessine les éléments d'un passage à l'instant `t` (de 0 à 1) avec le motif donné, chacun entre `save` et
- * `restore`. Le canvas n'est pas effacé ici. Une erreur du motif remonte à l'appelant.
+ * Dessine le décor du motif, s'il en a un, puis les éléments d'un passage à l'instant `t` (de 0 à 1), chacun entre
+ * `save` et `restore`. Le canvas n'est pas effacé ici. Une erreur du motif remonte à l'appelant.
  */
 export function dessinerPassage(
   contexte: CanvasRenderingContext2D,
@@ -183,6 +202,14 @@ export function dessinerPassage(
   couleurs: { cyan: string; bleu: string },
   motif: MotifFond,
 ): void {
+  if (motif.decor) {
+    contexte.save();
+    try {
+      motif.decor({ contexte, largeur: zone.largeur, hauteur: zone.hauteur, ratio: zone.ratio, couleurs });
+    } finally {
+      contexte.restore();
+    }
+  }
   for (const element of elements) {
     const place = placer(element, t, zone);
     if (!place) continue;
