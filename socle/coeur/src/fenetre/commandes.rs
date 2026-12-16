@@ -110,14 +110,23 @@ pub fn enregistrer_reglages(
     reglages
         .enregistrer(&etat.dossier)
         .map_err(|e| format!("réglages non enregistrés : {e}"))?;
-    // Moins de fichiers récents gardés : la liste se coupe tout de suite. Un échec la laisse plus longue, sans gêne.
-    #[cfg(feature = "fichiers")]
-    let _ = crate::recents::couper(&etat.dossier, reglages.fichiers_recents);
-    // Les raccourcis suivent les réglages, même changés autrement que par leur panneau.
-    #[cfg(feature = "raccourcis")]
-    super::raccourcis::appliquer(&app);
+    suivre_les_reglages(&app, &etat.dossier, &reglages);
     // Le journal dit déjà quels réglages ont changé (Reglages::enregistrer).
     Ok(reglages)
+}
+
+/// Ce qui suit les réglages, qu'ils soient enregistrés ou restaurés d'une sauvegarde.
+fn suivre_les_reglages(
+    #[allow(unused_variables)] app: &AppHandle,
+    #[allow(unused_variables)] dossier: &crate::Dossier,
+    #[allow(unused_variables)] reglages: &Reglages,
+) {
+    // Moins de fichiers récents gardés : la liste se coupe tout de suite. Un échec la laisse plus longue, sans gêne.
+    #[cfg(feature = "fichiers")]
+    let _ = crate::recents::couper(dossier, reglages.fichiers_recents);
+    // Les raccourcis suivent les réglages, même changés autrement que par leur panneau.
+    #[cfg(feature = "raccourcis")]
+    super::raccourcis::appliquer(app);
 }
 
 /// Les dernières opérations du journal, la plus récente d'abord.
@@ -167,6 +176,8 @@ pub fn lister_sauvegardes(etat: State<'_, Etat>) -> Vec<Sauvegarde> {
 pub fn restaurer_sauvegarde(app: AppHandle, etat: State<'_, Etat>, nom: String) -> Result<String, String> {
     let fichier = sauvegardes::restaurer(&etat.dossier, &nom)?;
     let fichier = donnees::chemin_lisible(&fichier);
+    // Les réglages ont pu revenir en arrière : ce qui les suit les relit, comme après un enregistrement.
+    suivre_les_reglages(&app, &etat.dossier, &Reglages::charger(&etat.dossier));
     let _ = app.emit("restauree", &fichier);
     Ok(fichier)
 }
