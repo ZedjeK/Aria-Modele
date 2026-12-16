@@ -6,6 +6,34 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.14.0
+
+Deux protections pour les données de l'utilisateur et une option pour le fond animé. La PR « Monter le socle » suffit ;
+rien ne change pour une appli qui n'utilise pas la nouvelle option.
+
+- **Réglages d'une ancienne version** : un `reglages.json` sans numéro de format est sauvegardé avant sa première
+  réécriture. Après une reprise reportée, les clés de l'ancienne version disparaissaient sans copie.
+- **Réglages privés** : avec `Appli::diagnostic_sans_reglages_propres`, le journal ne note plus que le nom d'un réglage
+  de l'appli qui change, ni sa valeur ni les clés qu'il contient. Les lignes déjà écrites restent dans `journal.json`.
+- **Décor du fond** : un motif peut porter `motif.decor`, dessiné une fois par image sous les éléments (voir
+  `socle/LISEZ-MOI.md`, « Motif du fond animé »).
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #326 | Réglages : un fichier sans numéro de format est sauvegardé avant d'être réécrit. Pour Aria Shield |
+| #327 | Réglages privés : le journal n'en note que les noms. Pour Aria Shield |
+| #329 | Fond animé : un motif peut avoir un décor fixe, dessiné sous les éléments. Pour Aria Shield |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard (`docs/CONTRAT.md`).
+
+**Code de l'appli**, facultatif : une appli aux réglages privés qui écrivait `reglages.json` sans passer par
+`enregistrer`, pour garder ses valeurs hors du journal, peut y revenir. Un outil en ligne de commande de l'appli qui
+enregistre des réglages appelle d'abord `reglages::declarer_prives()`.
+
 ## v2.13.3
 
 Trois correctifs : le diagnostic ne laisse plus sortir le nom du compte Windows, la saisie d'un raccourci suit la
