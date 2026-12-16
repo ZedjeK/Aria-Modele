@@ -325,30 +325,37 @@ impl Reglages {
     }
 
     /// Enregistre les réglages, assainis, sans jamais laisser un fichier à moitié écrit. Si le fichier en place ne
-    /// se relisait pas tel quel (champ illisible, format plus récent), il est d'abord sauvegardé, et le journal le
-    /// dit : rien ne se perd sans copie.
+    /// se relisait pas tel quel (champ illisible, format plus récent) ou n'a pas de numéro de format (une ancienne
+    /// version dont la reprise n'a pas eu lieu), il est d'abord sauvegardé, et le journal le dit : rien ne se perd
+    /// sans copie.
     ///
     /// # Errors
     /// [`Erreur::Fichier`] si la sauvegarde ou l'écriture échoue ; l'ancien fichier reste alors intact.
     pub fn enregistrer(&self, dossier: &Dossier) -> Result<(), Erreur> {
         let chemin = dossier.reglages();
-        if chemin.is_file() && !Self::lire(dossier).intacte {
+        let avant: Option<Value> = fs::read_to_string(&chemin)
+            .ok()
+            .and_then(|lu| serde_json::from_str(&lu).ok());
+        let raison = if !chemin.is_file() {
+            None
+        } else if !Self::lire(dossier).intacte {
+            Some("ne se relisait pas tel quel")
+        } else if avant.as_ref().is_some_and(|v| v.get("format").is_none()) {
+            Some("n'avait pas de numéro de format")
+        } else {
+            None
+        };
+        if let Some(raison) = raison {
             let copie = sauvegardes::sauvegarder(dossier, &chemin)?;
             journal::consigner(
                 dossier,
                 "réglages",
-                &format!(
-                    "reglages.json ne se relisait pas tel quel : copie gardée dans {}",
-                    copie.display()
-                ),
+                &format!("reglages.json {raison} : copie gardée dans {}", copie.display()),
             );
         }
         let texte = self
             .vers_json()
             .map_err(|e| Erreur::fichier("préparation de", &chemin, e.into()))?;
-        let avant: Option<Value> = fs::read_to_string(&chemin)
-            .ok()
-            .and_then(|lu| serde_json::from_str(&lu).ok());
         donnees::ecrire_entier(&chemin, texte.as_bytes())?;
         // Le journal dit quels réglages ont changé, avec l'avant et l'après.
         if let (Some(avant), Ok(apres)) = (avant, serde_json::from_str::<Value>(&texte)) {
@@ -560,6 +567,29 @@ mod tests {
         assert!(garde.contains("\"oui\""));
         assert!(Reglages::lire(&dossier).intacte);
         // Un fichier intact n'est pas recopié à chaque enregistrement.
+        Reglages::default().enregistrer(&dossier).unwrap();
+        assert_eq!(sauvegardes::lister(&dossier).len(), 1);
+    }
+
+    /// Un fichier sans numéro de format peut être celui d'une ancienne version dont la reprise a été reportée : ses
+    /// clés, inconnues du socle, disparaîtraient à la réécriture.
+    #[test]
+    fn un_fichier_sans_numero_de_format_est_sauvegarde_avant_d_etre_reecrit() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        fs::write(dossier.reglages(), r#"{ "ancienneCle": "à garder" }"#).unwrap();
+        Reglages::default().enregistrer(&dossier).unwrap();
+        let copies = sauvegardes::lister(&dossier);
+        assert_eq!(copies.len(), 1);
+        let garde = fs::read_dir(dossier.sauvegardes())
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.file_name().to_string_lossy().ends_with("reglages.json"))
+            .map(|e| fs::read_to_string(e.path()).unwrap())
+            .unwrap();
+        assert!(garde.contains("ancienneCle"), "{garde}");
+        // Réécrit, le fichier porte son format : il n'est plus recopié.
         Reglages::default().enregistrer(&dossier).unwrap();
         assert_eq!(sauvegardes::lister(&dossier).len(), 1);
     }
