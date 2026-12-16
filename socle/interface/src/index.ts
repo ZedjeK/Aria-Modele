@@ -10,7 +10,7 @@ export { dateLisible } from './journal';
 export { combinaisonDe, nomDeTouche } from './raccourcis';
 export { couleurTon, type Pastille } from './menu';
 export { choixVoisin, type ChoixMenu } from './deroulant';
-export type { ElementFond, HasardElement, MotifFond } from './fond';
+export type { DecorFond, ElementFond, HasardElement, MotifFond } from './fond';
 
 export { default as Fenetre } from './Fenetre.svelte';
 export { default as ASavoir } from './composants/ASavoir.svelte';

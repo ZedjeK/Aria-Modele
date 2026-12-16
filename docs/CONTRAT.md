@@ -307,8 +307,9 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Il dit ce que fait l'appli.** Zone principale seulement, jamais sous le menu latéral ; panneaux opaques ; couleurs
   de la palette ; éléments tirés au hasard à chaque passage. Le fond de chaque appli est décrit dans sa fiche projet.
 - **Motif** : l'appli le donne à la fenêtre du socle (prop `motif` de `Fenetre`, type `MotifFond`) : une fonction qui
-  dessine un élément à un instant donné. Sans lui, des points traversent la zone. Les règles du fond (coupé, en pause,
-  vitesse, nombre d'éléments, tirage au hasard) restent celles du socle, les mêmes pour tous les motifs.
+  dessine un élément à un instant donné. Sans lui, des points traversent la zone. Il peut avoir un décor fixe
+  (`motif.decor`), dessiné sous les éléments. Les règles du fond (coupé, en pause, vitesse, nombre d'éléments, tirage au
+  hasard) restent celles du socle, les mêmes pour tous les motifs.
 - **Réglages obligatoires**, enregistrés dans `reglages.json` : `fond.actif`, `fond.vitesse` (lente, normale,
   rapide), `fond.minimum` et `fond.maximum`. Au premier lancement, de 2 à 5 éléments, ou ce que la fiche dit
   (`Appli::fond_par_defaut`).

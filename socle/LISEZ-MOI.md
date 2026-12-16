@@ -582,7 +582,20 @@ Ce que reçoit le motif (`ElementFond`) :
 | `largeur`, `hauteur` | la taille de la zone, en pixels du canvas, pour un motif qui trace son propre chemin |
 | `hasard` | ce qui est tiré pour l'élément à chaque passage (`HasardElement`) : `ligne`, `retard`, `angle` (angle de départ, de 0 à 2π), `sens` (1 ou -1), et trois `valeurs` libres de 0 à 1 |
 
-Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs : coupé si `fond.actif` est faux ou si
+Un motif n'est appelé que pour les éléments qui passent. Ce qui doit rester en place (des repères, des portes) se
+dessine par sa propriété facultative `decor`, appelée une fois par image avant les éléments, avec `contexte`,
+`largeur`, `hauteur`, `ratio` et `couleurs` (`DecorFond`) :
+
+```ts
+motif.decor = ({ contexte, largeur, hauteur, ratio, couleurs }) => {
+  contexte.globalAlpha = 0.3;
+  contexte.strokeStyle = couleurs.bleu;
+  contexte.lineWidth = ratio;
+  contexte.strokeRect(largeur / 4, hauteur / 4, largeur / 2, hauteur / 2);
+};
+```
+
+Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs et leur décor : coupé si `fond.actif` est faux ou si
 Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
 `visibilite` et la commande `socle_fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
 au plus (`IMAGES_PAR_SECONDE`), durée d'un passage selon `fond.vitesse`, nombre
