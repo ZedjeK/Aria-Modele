@@ -18,7 +18,10 @@ const TOUCHES: Record<string, string> = {
 
 /** Ce qu'il faut d'une touche appuyée (un `KeyboardEvent` convient). */
 export interface Appui {
+  /** La place de la touche, comme sur un clavier QWERTY. */
   code: string;
+  /** La touche virtuelle de Windows, qui suit la disposition du clavier ; 0 quand elle n'est pas donnée. */
+  keyCode: number;
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
@@ -26,9 +29,13 @@ export interface Appui {
 }
 
 /** Le nom de la touche, ou null pour une touche seule de modificateur ou non prise en charge. */
-export function nomDeTouche(code: string): string | null {
+export function nomDeTouche(code: string, keyCode = 0): string | null {
+  // La lettre est celle de la disposition du clavier, comme la touche que Windows enregistre : en AZERTY, la place du Q
+  // donne A. `keyCode` la dit (65 à 90), même avec AltGr, là où `code` ne dit que la place.
+  if (keyCode >= 65 && keyCode <= 90) return String.fromCharCode(keyCode);
   const lettre = /^Key([A-Z])$/.exec(code);
-  if (lettre) return lettre[1] ?? null;
+  // À la place d'une lettre, une touche qui n'en est pas une (la virgule d'un AZERTY) n'est pas prise.
+  if (lettre) return keyCode === 0 ? (lettre[1] ?? null) : null;
   const chiffre = /^(?:Digit|Numpad)([0-9])$/.exec(code);
   if (chiffre) return chiffre[1] ?? null;
   const fonction = /^F([1-9]|1[0-9]|2[0-4])$/.exec(code);
@@ -41,7 +48,7 @@ export function nomDeTouche(code: string): string | null {
  * prise en charge, et Ctrl, Alt ou Win.
  */
 export function combinaisonDe(appui: Appui): string | null {
-  const touche = nomDeTouche(appui.code);
+  const touche = nomDeTouche(appui.code, appui.keyCode);
   if (touche === null || !(appui.ctrlKey || appui.altKey || appui.metaKey)) return null;
   const morceaux: string[] = [];
   if (appui.ctrlKey) morceaux.push('Ctrl');
