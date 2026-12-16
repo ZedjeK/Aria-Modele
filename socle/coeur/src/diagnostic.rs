@@ -106,6 +106,8 @@ fn composer(dossier: &Dossier, contexte: &Contexte, masquer: bool) -> String {
 }
 
 /// Remplace le chemin du profil de l'utilisateur par `%USERPROFILE%`, sans tenir compte de la casse (comme Windows).
+/// Il est cherché sous ses trois écritures : tel quel, avec les barres inverses doublées (le JSON des réglages et des
+/// lignes du journal) et avec des barres obliques.
 pub fn masquer_profil(texte: &str, profil: Option<&str>) -> String {
     let Some(profil) = profil
         .map(|p| p.trim_end_matches(['\\', '/']))
@@ -113,10 +115,20 @@ pub fn masquer_profil(texte: &str, profil: Option<&str>) -> String {
     else {
         return texte.to_owned();
     };
+    [
+        profil.to_owned(),
+        profil.replace('\\', r"\\"),
+        profil.replace('\\', "/"),
+    ]
+    .iter()
+    .fold(texte.to_owned(), |texte, ecriture| remplacer(&texte, ecriture))
+}
+
+fn remplacer(texte: &str, motif: &str) -> String {
     let mut resultat = String::with_capacity(texte.len());
     let mut reste = texte;
-    while let Some(debut) = trouver(reste, profil) {
-        let (Some(avant), Some(apres)) = (reste.get(..debut), reste.get(debut + profil.len()..)) else {
+    while let Some(debut) = trouver(reste, motif) {
+        let (Some(avant), Some(apres)) = (reste.get(..debut), reste.get(debut + motif.len()..)) else {
             break;
         };
         resultat.push_str(avant);
@@ -274,6 +286,24 @@ mod tests {
         assert!(texte.contains("ligne-054"), "{texte}");
     }
 
+    /// Les réglages sont recopiés en JSON, barres inverses doublées : le nom du compte ne doit pas y passer non plus.
+    #[test]
+    fn le_profil_est_masque_dans_un_chemin_des_reglages() {
+        let temp = tempfile::tempdir().unwrap();
+        let profil = temp.path().join("jdupont");
+        let dossier = Dossier::a(profil.join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let mut reglages = Reglages::default();
+        reglages.appli.insert(
+            "exports".to_owned(),
+            serde_json::Value::from(profil.join("Documents").display().to_string()),
+        );
+        reglages.enregistrer(&dossier).unwrap();
+        let texte = texte(&dossier, &Contexte::default());
+        assert!(!texte.contains("jdupont"), "{texte}");
+        assert!(texte.contains("%USERPROFILE%"), "{texte}");
+    }
+
     #[test]
     fn le_profil_est_masque() {
         let profil = r"C:\Users\jdupont";
@@ -301,6 +331,12 @@ mod tests {
             "installé dans %USERPROFILE%\\.Aria-Essai\\programme ; %USERPROFILE%"
         );
         assert_eq!(masquer_profil("rien", Some("C:")), "rien");
+        // Les écritures du JSON et des adresses.
+        let texte = r#""C:\\Users\\jdupont\\a.txt" ; file:///C:/Users/JDupont/b.txt"#;
+        assert_eq!(
+            masquer_profil(texte, Some(r"C:\Users\jdupont")),
+            r#""%USERPROFILE%\\a.txt" ; file:///%USERPROFILE%/b.txt"#
+        );
     }
 
     #[test]
