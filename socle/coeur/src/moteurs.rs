@@ -80,6 +80,7 @@ pub fn choisir(commun: &Commun, moteur: &str, plage: Plage) -> Option<(Version, 
 
 /// Le dossier d'où lancer le moteur. Une appli élevée ne lance rien depuis le dossier commun, que n'importe quel
 /// programme de l'utilisateur peut modifier : elle garde ses moteurs dans son propre dossier protégé.
+/// `eleve` se lit par `fenetre::installation::est_eleve()`.
 ///
 /// # Errors
 /// L'appli tourne élevée, ou aucune version installée n'est dans la plage.

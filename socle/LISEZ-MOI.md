@@ -41,6 +41,9 @@ que l'appli n'a pas défini son identité (`identite::est_definie()`) : sinon le
 de commande de l'appli (diagnostic, essai) appelle `identite::definir` avant de toucher aux secrets, et ses tests
 aussi s'ils chiffrent avec la vraie DPAPI.
 
+**Moteur d'une appli lancée en administrateur** : `moteurs::a_lancer` refuse le dossier commun à une appli élevée.
+Donne-lui `fenetre::installation::est_eleve()`, sans fonction en option, jamais `false` en dur.
+
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
 L'entrée de `Run` porte le nom de l'exe, et Windows ne distingue pas les majuscules : l'ancienne version d'une
