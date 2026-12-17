@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Treize scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Quatorze scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -27,7 +27,8 @@ Treize scénarios, les six premiers, le neuvième et le onzième chacun dans sa 
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
-  13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas.
+  13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas ;
+  14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -753,6 +754,34 @@ try {
         if ($c.Corps) { Verifier (@($lignes | Where-Object { $_.GetAttribute('font-size') -ne $c.Corps }).Count -eq 0) "promesse $($c.Nom) : au corps $($c.Corps), comme avant" }
         $basses = @($lignes | Where-Object { [int]$_.GetAttribute('y') -gt 600 })
         Verifier ($lignes.Count -gt 0 -and $basses.Count -eq 0) "promesse $($c.Nom) : $($lignes.Count) ligne(s), toutes dans l'image"
+    }
+
+    Write-Host "`n14. icone.ps1 trouve un navigateur de rendu sans Edge"
+    $arbreIcone = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'stacks\rust-tauri\tools\icone.ps1'), [ref]$null, [ref]$null)
+    $recherche = $arbreIcone.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-Navigateur' }, $true)
+    Verifier ($null -ne $recherche) 'icone.ps1 cherche son navigateur'
+    if ($null -ne $recherche) {
+        . ([scriptblock]::Create($recherche.Extent.Text))
+        $programmes = @((Join-Path $dessin 'x86'), (Join-Path $dessin 'x64'), (Join-Path $dessin 'profil'))
+        $poser = {
+            param([string]$chemin)
+            New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+            [IO.File]::WriteAllText($chemin, 'faux')
+        }
+        Verifier ($null -eq (Find-Navigateur $programmes)) 'aucun navigateur connu : rien'
+        # Un dossier d'Edge sans son exe, comme sur un PC où Edge a été retiré.
+        New-Item -ItemType Directory -Path (Join-Path $programmes[0] 'Microsoft\Edge\Application') -Force | Out-Null
+        $brave = Join-Path $programmes[2] 'BraveSoftware\Brave-Browser\Application\brave.exe'
+        & $poser $brave
+        Verifier ((Find-Navigateur $programmes) -eq $brave) 'sans Edge ni Chrome : Brave'
+        $chrome = Join-Path $programmes[1] 'Google\Chrome\Application\chrome.exe'
+        & $poser $chrome
+        Verifier ((Find-Navigateur $programmes) -eq $chrome) 'sans Edge : Google Chrome, avant Brave'
+        $edge = Join-Path $programmes[1] 'Microsoft\Edge\Application\msedge.exe'
+        & $poser $edge
+        Verifier ((Find-Navigateur $programmes) -eq $edge) 'Edge présent : Edge, avant les autres'
+        # Une variable de dossier absente (ProgramFiles(x86) en 32 bits) ne doit rien casser.
+        Verifier ((Find-Navigateur (@('') + $programmes)) -eq $edge) 'un dossier de programmes vide est ignoré'
     }
 }
 finally {

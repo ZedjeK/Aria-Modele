@@ -38,7 +38,7 @@ Trois scripts, toujours au même endroit, pour que la CI soit la même quelle qu
 | `build.ps1` | compile l'exe et pose tout ce qui doit être livré dans `.work\sortie\` |
 | `tools\tester.ps1` | lance les tests de la stack ; code de retour non nul en cas d'échec |
 | `tools\version.ps1` | affiche la version sur sa dernière ligne, sans le « v » (`1.2.3`) |
-| `tools\icone.ps1` | facultatif : assemble la cartouche (`docs\logo.svg`, le A de la famille, et `docs\symbole.svg`) et en tire l'icône Windows, `docs\logo.png` et l'aperçu GitHub (décision 0016) ; `tester-squelettes.ps1` le lance avant `build.ps1` |
+| `tools\icone.ps1` | facultatif : assemble la cartouche (`docs\logo.svg`, le A de la famille, et `docs\symbole.svg`) et en tire l'icône Windows, `docs\logo.png` et l'aperçu GitHub (décision 0016), avec Edge, à défaut Google Chrome ou Brave ; `tester-squelettes.ps1` le lance avant `build.ps1` |
 
 Et un dossier `_socle\`, que `init.ps1` lit puis supprime. Chaque fichier remplace la ligne `<<STACK:nom>>` du même
 nom dans le socle ; un fichier absent supprime simplement la ligne.

@@ -14,7 +14,8 @@
       - docs\icone.svg : la mini-cartouche, lisible en petit (le A, puis le symbole sur une bande orange) ;
       - docs\apercu-github.svg : l'image d'aperçu du dépôt, 1280 x 640, avec toute la promesse : plus elle est longue,
         plus le texte est petit.
-    Puis il les rend avec Microsoft Edge sans fenêtre (le halo du A demande un navigateur) et écrit :
+    Puis il les rend avec un navigateur sans fenêtre (le halo du A en demande un), Microsoft Edge, à défaut Google Chrome
+    ou Brave, et écrit :
       - appli\icons\icon.ico, depuis la mini-cartouche : 16, 24, 32, 48, 64, 128 et 256 pixels, en PNG (exe, barre
         des tâches, raccourci, icône de notification) ;
       - interface\src\logo.svg, copie de la mini-cartouche : le logo du menu latéral ;
@@ -23,7 +24,8 @@
     Les rendus passent par .work\icone\, vidé à chaque lancement. Rien d'autre n'est modifié.
 
 .PARAMETER Navigateur
-    Chemin d'un navigateur Chromium à utiliser à la place d'Edge.
+    Chemin d'un navigateur Chromium à utiliser à la place de celui que le script trouve. msedgewebview2.exe et Opera GX
+    ne rendent rien sans fenêtre.
 
 .PARAMETER SansRendu
     Assemble les trois SVG et la copie du menu sans rien rendre : pas besoin de navigateur, mais l'icône Windows et
@@ -215,15 +217,27 @@ if ($SansRendu) {
 
 # --- Rendu ----------------------------------------------------------------------------------------------------------
 
+# Le premier navigateur installé sous l'un des dossiers de programmes : Edge d'abord, où qu'il soit, puis Google Chrome,
+# puis Brave. Rien si aucun n'y est.
+function Find-Navigateur([string[]]$dossiers) {
+    $connus = 'Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe',
+        'BraveSoftware\Brave-Browser\Application\brave.exe'
+    foreach ($relatif in $connus) {
+        foreach ($dossier in $dossiers) {
+            if (-not $dossier) { continue }
+            $chemin = Join-Path $dossier $relatif
+            if (Test-Path -LiteralPath $chemin -PathType Leaf) { return $chemin }
+        }
+    }
+}
+
 if (-not $Navigateur) {
-    $candidats = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
-        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe')
-    )
-    $Navigateur = $candidats | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-    if (-not $Navigateur) { throw "Microsoft Edge est introuvable : indique un navigateur Chromium avec -Navigateur, ou lance avec -SansRendu." }
+    $Navigateur = Find-Navigateur @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)
+    if (-not $Navigateur) { throw "Ni Microsoft Edge, ni Google Chrome, ni Brave : indique un navigateur Chromium avec -Navigateur, ou lance avec -SansRendu." }
 }
 if (-not (Test-Path -LiteralPath $Navigateur)) { throw "Navigateur introuvable : $Navigateur" }
+$exeNavigateur = Split-Path -Leaf $Navigateur
+Write-Host "Rendu avec $Navigateur"
 
 if (Test-Path -LiteralPath $travail) { Remove-Item -LiteralPath $travail -Recurse -Force }
 New-Item -ItemType Directory -Path $travail -Force | Out-Null
@@ -240,15 +254,16 @@ function Get-TaillePng([byte[]]$octets) {
     return @((& $lire 16), (& $lire 20))
 }
 
-# Arrête le processus lancé et, sous Windows, les processus d'Edge restés sur ce profil.
-function Stop-Edge {
+# Arrête le processus lancé et, sous Windows, les processus du navigateur restés sur ce profil : ceux de l'utilisateur,
+# sur le sien, ne sont pas touchés.
+function Stop-Navigateur {
     [CmdletBinding(SupportsShouldProcess)]
     param($processus, [string]$profil)
-    if (-not $PSCmdlet.ShouldProcess("Edge lancé sur le profil $profil", 'Arrêter')) { return }
+    if (-not $PSCmdlet.ShouldProcess("$exeNavigateur lancé sur le profil $profil", 'Arrêter')) { return }
     if (-not $processus.HasExited) { Stop-Process -Id $processus.Id -Force -ErrorAction SilentlyContinue }
     if ($env:OS -eq 'Windows_NT') {
         $motif = '*' + $profil + '*'
-        Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" -ErrorAction SilentlyContinue |
+        Get-CimInstance Win32_Process -Filter "Name = '$($exeNavigateur.Replace("'", "\'"))'" -ErrorAction SilentlyContinue |
             Where-Object { $_.CommandLine -like $motif } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
@@ -266,11 +281,11 @@ function Get-Rendu([string]$fichier, [int]$largeur, [int]$hauteur = 0) {
         "img{display:block;width:${largeur}px;height:${hauteur}px}</style></head><body><img src=`"$fichier`" alt=`"`"></body></html>"
     [IO.File]::WriteAllText($page, $html, (New-Object Text.UTF8Encoding $false))
     $adresse = [Uri]::new($page, [UriKind]::Absolute).AbsoluteUri
-    # On attend l'image, pas la fin d'Edge : sous Windows, le processus lancé ne rend pas toujours la main une fois
-    # la capture écrite, et il lui arrive de caler sans rien écrire. Dès que le PNG est complet (taille stable), Edge
-    # et ses processus annexes sont arrêtés ; sinon, après 20 s, il est arrêté et relancé, 3 essais au plus. Un
-    # profil par essai : un Edge resté ouvert sur le même profil recevrait la commande à la place du nouveau. Un
-    # argument qui contient une espace est mis entre guillemets ; les messages d'Edge vont dans un journal par essai.
+    # On attend l'image, pas la fin du navigateur : sous Windows, le processus lancé ne rend pas toujours la main une fois
+    # la capture écrite, et il lui arrive de caler sans rien écrire. Dès que le PNG est complet (taille stable), le
+    # navigateur et ses processus annexes sont arrêtés ; sinon, après 20 s, il est arrêté et relancé, 3 essais au plus. Un
+    # profil par essai : un navigateur resté ouvert sur le même profil recevrait la commande à la place du nouveau. Un
+    # argument qui contient une espace est mis entre guillemets ; ses messages vont dans un journal par essai.
     $essais = 3
     $journaux = @()
     $prete = $false
@@ -299,9 +314,9 @@ function Get-Rendu([string]$fichier, [int]$largeur, [int]$hauteur = 0) {
             }
             elseif ($processus.HasExited) { break }
         }
-        Stop-Edge $processus $profil
+        Stop-Navigateur $processus $profil
         if (-not $prete -and $essai -lt $essais) {
-            Write-Host "  Edge n'a rien rendu en $taille px (essai $essai sur $essais) : nouvel essai."
+            Write-Host "  $exeNavigateur n'a rien rendu en $taille px (essai $essai sur $essais) : nouvel essai."
         }
     }
     if (-not $prete) {
@@ -309,7 +324,7 @@ function Get-Rendu([string]$fichier, [int]$largeur, [int]$hauteur = 0) {
             Write-Host "--- $j"
             if (Test-Path -LiteralPath $j) { Get-Content -LiteralPath $j -Tail 30 | ForEach-Object { Write-Host "    $_" } }
         }
-        throw "Le rendu en $taille px n'a rien donné après $essais essais de 20 s ; les journaux d'Edge sont ci-dessus."
+        throw "Le rendu en $taille px n'a rien donné après $essais essais de 20 s ; les journaux de $exeNavigateur sont ci-dessus."
     }
     $octets = [IO.File]::ReadAllBytes($image)
     $lu = Get-TaillePng $octets
