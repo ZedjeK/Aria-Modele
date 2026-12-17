@@ -344,9 +344,15 @@ impl Reglages {
     /// [`Erreur::Fichier`] si la sauvegarde ou l'écriture échoue ; l'ancien fichier reste alors intact.
     pub fn enregistrer(&self, dossier: &Dossier) -> Result<(), Erreur> {
         let chemin = dossier.reglages();
-        let avant: Option<Value> = fs::read_to_string(&chemin)
-            .ok()
-            .and_then(|lu| serde_json::from_str(&lu).ok());
+        let avant: Option<Value> = match fs::read_to_string(&chemin) {
+            Ok(lu) => serde_json::from_str(&lu).ok(),
+            // Pas encore de fichier : l'appli tournait sur ses réglages par défaut, le premier changement compte.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default()
+                .vers_json()
+                .ok()
+                .and_then(|texte| serde_json::from_str(&texte).ok()),
+            Err(_) => None,
+        };
         let raison = if !chemin.is_file() {
             None
         } else if !Self::lire(dossier).intacte {
@@ -648,6 +654,25 @@ mod tests {
             .map(|o| o.bilan)
             .collect();
         assert_eq!(lignes, ["fond.vitesse : normale → rapide"]);
+    }
+
+    /// Sur une installation neuve, `reglages.json` n'existe pas encore : le premier changement compte quand même.
+    #[test]
+    fn le_premier_reglage_change_va_au_journal() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let reglages = Reglages {
+            notifications: false,
+            ..Reglages::default()
+        };
+        reglages.enregistrer(&dossier).unwrap();
+        let lignes: Vec<String> = journal::lire(&dossier)
+            .into_iter()
+            .filter(|o| o.genre == "réglages")
+            .map(|o| o.bilan)
+            .collect();
+        assert_eq!(lignes, ["notifications : true → false"]);
     }
 
     #[test]
