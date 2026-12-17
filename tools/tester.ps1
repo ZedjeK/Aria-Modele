@@ -238,6 +238,18 @@ try {
     Verifier (Test-Path (Join-Path $c 'stacks')) "rien n'a été modifié : stacks\ est toujours là"
     Verifier (Test-Path (Join-Path $c 'init.ps1')) "rien n'a été modifié : init.ps1 est toujours là"
 
+    # Le port réservé dans le registre avant la création de l'appli : sa ligne la nomme, il est le sien.
+    foreach ($cas in @(
+            @{ Lignes = @('| 8123 | Aria Essai | interface web |'); Ok = $true; Nom = "un port inscrit pour l'appli créée est accepté" },
+            @{ Lignes = @('| 8123 | Aria Essai | interface web |', '| 8123 | Aria Autre | service |'); Ok = $false; Nom = "un port aussi inscrit pour une autre appli est refusé" }
+        )) {
+        $c = Nouvelle-Copie
+        Add-Content -LiteralPath (Join-Path $c 'docs\PORTS.md') -Value $cas.Lignes -Encoding UTF8
+        git -C $c -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -am ports
+        $code = Lancer-Init $c 8123
+        Verifier (($code -eq 0) -eq $cas.Ok) $cas.Nom
+    }
+
     Write-Host "3. Un arbre de travail modifié est refusé"
     $c = Nouvelle-Copie
     Add-Content -LiteralPath (Join-Path $c 'CHANGELOG.md') -Value 'modification non validée'
