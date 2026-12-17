@@ -194,7 +194,8 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   releases immuables et l'attestation jointe, et le README le dit dans « Limites à connaître ».
 - **Désinstallation** : un bouton « Désinstaller » dans les Paramètres retire tout ce que l'appli a écrit hors de
   son dossier de données (démarrage automatique, raccourci du Bureau s'il pointe vers elle, association de fichiers
-  qu'elle a posée), puis supprime `programme\` une fois l'appli fermée ; une appli élevée en permanence retire son
+  qu'elle a posée, et ce que l'appli a posé d'autre, qu'elle déclare par `Appli::a_la_desinstallation`), puis
+  supprime `programme\` une fois l'appli fermée ; une appli élevée en permanence retire son
   dossier de `%ProgramFiles%` en entier, sans passer par une copie de l'exe dans le profil. Les données restent, et l'appli dit où elles
   sont. Une case « Supprimer aussi mes données », décochée d'office, dit ce qui part (réglages, journal, sauvegardes,
   secrets) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois

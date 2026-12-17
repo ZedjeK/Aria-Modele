@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { desinstaller, fermerApresDesinstallation, gardes, messageErreur } from '../api';
+  import { desinstaller, fermerApresDesinstallation, gardes, messageErreur, retraits } from '../api';
   import type { AGarder, BilanDesinstallation } from '../api';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
@@ -33,11 +33,15 @@
   let effacerDonnees = $state(false);
   /** Ce que l'effacement garderait, lu à l'ouverture ; tant qu'il n'est pas connu, la case reste fermée. */
   let aGarder = $state<AGarder | null>(null);
+  let ajoutes = $state<string[]>([]);
 
   onMount(() => {
     gardes()
       .then((lu) => (aGarder = lu))
       .catch((e: unknown) => (aGarder = { garder: [], refus: messageErreur(e) }));
+    retraits()
+      .then((lus) => (ajoutes = lus))
+      .catch((e: unknown) => signaler(messageErreur(e), true));
   });
 
   function signaler(texte: string, estErreur = false) {
@@ -87,6 +91,9 @@
         {#if associations}<li>Les types de fichiers associés à l'appli.</li>{/if}
         {#if notifications}<li>Son inscription aux notifications de Windows.</li>{/if}
         <li>Le raccourci du Bureau, s'il pointe vers cette appli.</li>
+        {#each ajoutes as etape (etape)}
+          <li>{etape}.</li>
+        {/each}
         <li>Le programme installé : une fois l'appli fermée si elle tourne depuis son dossier.</li>
         {#if effacerDonnees}
           {#if aGarder === null || aGarder.garder.length === 0}

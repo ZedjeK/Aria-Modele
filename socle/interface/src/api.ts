@@ -210,6 +210,9 @@ export const desinstaller = (effacerDonnees = false): Promise<BilanDesinstallati
 /** Ferme l'appli ; si elle tourne depuis programme\, une copie de l'exe le supprime ensuite. */
 export const fermerApresDesinstallation = (): Promise<void> => invoke<void>('socle_fermer_apres_desinstallation');
 
+/** Les étapes que l'appli ajoute à la désinstallation (`Appli::a_la_desinstallation`). */
+export const retraits = (): Promise<string[]> => invoke<string[]>('socle_retraits');
+
 /** Une copie du dossier de sauvegardes. */
 export interface Sauvegarde {
   nom: string;

@@ -18,6 +18,7 @@
     "allow-socle-installer-mise-a-jour",
     "allow-socle-desinstaller",
     "allow-socle-fermer-apres-desinstallation",
+    "allow-socle-retraits",
     "allow-socle-lister-sauvegardes",
     "allow-socle-restaurer-sauvegarde",
     "allow-socle-comparer-sauvegarde",
