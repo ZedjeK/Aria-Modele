@@ -6,6 +6,47 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.16.0
+
+Quatre manques signalés par Aria Plume. La PR « Monter le socle » suffit à une appli qui ne s'en sert pas ; publier
+d'autres fichiers à côté de son zip demande de reporter trois fichiers à la main.
+
+- **Désinstallation** : une appli déclare ce qu'elle a posé hors de son dossier (`Appli::a_la_desinstallation`) ;
+  « Désinstaller » l'annonce, le retire et le note, étape par étape.
+- **Fichiers en plus dans la release** : une appli les nomme dans `tools\release-en-plus.txt` ; ils sont joints au
+  brouillon avec leur `.sha256` et leur attestation.
+- **Moteur** : `fenetre::installation::est_eleve()` dit si l'appli tourne en administrateur, sans la fonction `droits`.
+- **Création d'une appli** : un port déjà inscrit pour elle dans le registre est accepté.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #340 | Tests du modèle : la copie d'essai ne prend que les fichiers du dépôt |
+| #341 | Désinstallation : l'appli retire aussi ce qu'elle a posé hors de son dossier. Pour Aria Plume, Aria Portail et Aria Cockpit |
+| #343 | Release : une appli peut joindre des fichiers en plus de son zip. Pour Aria Plume |
+| #344 | Création : le port déjà inscrit pour l'appli créée est accepté. Pour Aria Plume |
+| #345 | Moteur : une appli sans la fonction droits sait si elle tourne en administrateur. Pour Aria Plume |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard (`docs/CONTRAT.md`,
+`docs/RECETTE.md`, `tools/nettoyer.ps1`, `tools/publier.ps1`, `tools/release-en-plus.ps1`, qui est nouveau, et
+`tools/socle.txt`). `publier.ps1` exige désormais que le zip porte le nom du dépôt et refuse un brouillon qui porte un
+fichier non déclaré.
+
+**Fichiers à marqueurs, à reporter à la main**, seulement pour publier des fichiers en plus : `tools/empaqueter.ps1`,
+`.github/workflows/release.yml` et `build.ps1`, qui vide aussi `.work\en-plus`. Reprends le socle commun d'abord :
+`empaqueter.ps1` appelle `tools\release-en-plus.ps1`.
+
+**Code de l'appli**, facultatif : déclare chaque retrait à la désinstallation (« Retirer à la désinstallation ce que
+l'appli a posé », dans `socle/LISEZ-MOI.md` du modèle) et retire le bouton ou la phrase du README qui en tenait lieu.
+Une appli qui lance un moteur sans la fonction `droits` passe `fenetre::installation::est_eleve()` à
+`moteurs::a_lancer`, à la place de son propre appel à Windows.
+
+**Recette** : une appli qui déclare des retraits joue la case qui les concerne. Ni les retraits ni les fichiers en plus
+n'ont encore été essayés dans une appli.
+
 ## v2.15.0
 
 Une option pour les applis élevées qui doivent livrer une bibliothèque, et un correctif du journal. La PR « Monter le
