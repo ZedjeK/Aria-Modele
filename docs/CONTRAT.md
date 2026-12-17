@@ -450,6 +450,7 @@ voici ce que toute appli y ajoute.
 | `release.yml` | refait le contrôle des notes, refuse un tag dont le commit n'est pas dans la branche par défaut, construit, joint l'empreinte et l'attestation de provenance, s'arrête au brouillon |
 | Essai à blanc | `gh workflow run Release --ref main` : build, zip et contrôle des notes, sans publication |
 | Zip | contient `fichiers.txt`, la liste exacte que copient l'installation et les mises à jour ; ce qu'une appli y livre en plus par choix se déclare dans `tools\zip-en-plus.txt`, sinon `publier.ps1` le refuse |
+| Fichiers en plus | ce qu'une appli publie à côté de son zip se déclare dans `tools\release-en-plus.txt` et se pose dans `.work\en-plus\` : chacun part avec son `.sha256` et son attestation ; `publier.ps1` refuse un brouillon dont les fichiers joints ne sont pas ceux de la liste |
 | Tags `v*` | verrouillés par un ruleset ; un tag poussé par erreur suit le retour arrière décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Version d'essai | `X.Y.Z-essai.N`, tag `vX.Y.Z-essai.N` (décision 0014) : mêmes notes (`docs/releases/vX.Y.Z-essai.N.md`) et mêmes contrôles ; `release.yml` la crée en brouillon **et en préversion**, jamais « latest ». Elle se télécharge à la main : aucune version publiée ne la reçoit en mise à jour |
 | Publication | annonce la version à tous les utilisateurs (l'appli lit `releases/latest`) : une prerelease d'abord pour tester sans prévenir |

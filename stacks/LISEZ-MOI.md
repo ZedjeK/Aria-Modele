@@ -63,3 +63,17 @@ Un fichier ou un dossier dont le nom contient `Aria-Modele` est renommé en `Ari
 l'exe et les mises à jour d'un squelette copient exactement cette liste. Tout ce que `build.ps1` pose dans
 `.work\sortie\` doit donc être à la racine de ce dossier, sans sous-dossier.
 
+Une appli publie d'autres fichiers à côté de son zip (le paquet d'un moteur que le module téléchargement ira chercher,
+le zip d'une extension) en les nommant dans `tools\release-en-plus.txt`, un par ligne, `{VERSION}` remplacé par la
+version :
+
+```text
+# Le moteur, pris par le module téléchargement.
+moteur-{VERSION}.zip
+```
+
+`build.ps1` pose chacun dans `.work\en-plus\`, qu'il vide au début. `tools\empaqueter.ps1` échoue s'il en manque un,
+`release.yml` les joint au brouillon avec leur `.sha256` et leur attestation, et `tools\publier.ps1` refuse un brouillon
+dont les fichiers joints ne sont pas ceux de la liste. Un nom ne porte que des lettres sans accent, des chiffres,
+« . », « _ » et « - ».
+

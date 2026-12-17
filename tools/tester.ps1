@@ -6,7 +6,8 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
 Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
-  1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ;
+  1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
+     release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
   3. un arbre de travail modifié est refusé, sans rien modifier ;
   4. une promesse qui casserait un tableau ou un script est refusée ; la plus longue permise passe, et le Rust des
@@ -24,7 +25,8 @@ Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa p
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
-      déclare en plus (tools\zip-en-plus.txt) près.
+      déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
+      déclare tools\release-en-plus.txt.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -151,6 +153,7 @@ try {
     Verifier ($iSignature -gt 0 -and $iSignature -lt $iZip) "release.yml signe l'exe avant le zip, l'empreinte et l'attestation"
     Verifier ([regex]::Matches($release, "if: github\.event_name == 'push' && vars\.SIGNPATH_ACTIF == 'true'").Count -eq 3) "les trois étapes de signature : seulement sur un tag, et coupées sans SIGNPATH_ACTIF"
     Verifier ($release.Contains('.work/sortie/Aria-Essai.exe')) "release.yml signe l'exe de l'appli"
+    Verifier ($release.Contains('.work/release/en-plus/*') -and $release -match '(?m)^\s+release/en-plus/\*\r?$' -and $release.Contains('@fichiers')) "release.yml garde, atteste et joint les fichiers en plus"
     Verifier ((Texte $c 'docs\POLITIQUE-SIGNATURE.md').Contains("L'exe d'Aria Essai est signé")) "la politique de signature porte le nom de l'appli"
     Verifier ((Texte $c '.github\workflows\codeql.yml').Contains('language: essai')) "le langage de la stack est dans codeql.yml"
     Verifier ((Texte $c 'LICENCES-TIERS.txt').Contains("Composant d'essai")) "les composants de la stack sont dans LICENCES-TIERS.txt"
@@ -188,6 +191,44 @@ try {
     $refuse = $false
     try { & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null } catch { $refuse = $true }
     Verifier $refuse "empaqueter.ps1 refuse la version 1.2.3-beta.1"
+
+    # Les fichiers en plus (tools\release-en-plus.txt) : chacun pris dans .work\en-plus\, avec son .sha256.
+    [IO.File]::WriteAllText($versionAppli, "'1.2.3'`n")
+    $listeEnPlus = Join-Path $c 'tools\release-en-plus.txt'
+    $sourceEnPlus = Join-Path $c '.work\en-plus'
+    New-Item -ItemType Directory -Path $sourceEnPlus -Force | Out-Null
+    [IO.File]::WriteAllLines($listeEnPlus, [string[]]@('# le moteur', '', 'moteur-{VERSION}.zip', 'extension.crx'))
+    [IO.File]::WriteAllText((Join-Path $sourceEnPlus 'moteur-1.2.3.zip'), 'moteur')
+    $refus = ''
+    try { & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null } catch { $refus = $_.Exception.Message }
+    Verifier ($refus -like '*extension.crx*') "empaqueter.ps1 refuse une release à laquelle il manque un fichier déclaré"
+    [IO.File]::WriteAllText((Join-Path $sourceEnPlus 'extension.crx'), 'extension')
+    [IO.File]::WriteAllText((Join-Path $sourceEnPlus 'brouillon.txt'), 'pas déclaré')
+    & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null
+    $joints = Join-Path $c '.work\release\en-plus'
+    $noms = @(Get-ChildItem -LiteralPath $joints -Name -ErrorAction SilentlyContinue | Sort-Object)
+    Verifier (($noms -join ',') -eq 'extension.crx,extension.crx.sha256,moteur-1.2.3.zip,moteur-1.2.3.zip.sha256') "les fichiers déclarés sont joints avec leur .sha256, et eux seuls ($($noms -join ','))"
+    if ($noms -contains 'moteur-1.2.3.zip.sha256') {
+        $attendu = (Get-FileHash -LiteralPath (Join-Path $joints 'moteur-1.2.3.zip') -Algorithm SHA256).Hash.ToLowerInvariant() + '  moteur-1.2.3.zip'
+        Verifier ((Texte $c '.work\release\en-plus\moteur-1.2.3.zip.sha256').Trim() -eq $attendu) "le .sha256 d'un fichier en plus porte son empreinte"
+    }
+    foreach ($mauvais in '..\hors.txt', 'dossier/x.zip', 'deux mots.zip', '.cache', '-o', 'x.zip.sha256', 'a#b.zip', '*.zip') {
+        [IO.File]::WriteAllLines($listeEnPlus, [string[]]@($mauvais))
+        $refuse = $false
+        try { $null = & (Join-Path $c 'tools\release-en-plus.ps1') -Version 1.2.3 } catch { $refuse = $true }
+        Verifier $refuse "release-en-plus.txt : « $mauvais » est refusé"
+    }
+    [IO.File]::WriteAllLines($listeEnPlus, [string[]]@('moteur.zip', 'Moteur.ZIP'))
+    $refuse = $false
+    try { $null = & (Join-Path $c 'tools\release-en-plus.ps1') -Version 1.2.3 } catch { $refuse = $true }
+    Verifier $refuse "release-en-plus.txt : le même nom deux fois est refusé"
+    [IO.File]::WriteAllLines($listeEnPlus, [string[]]@('Aria-Essai-{VERSION}.zip'))
+    $refuse = $false
+    try { & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null } catch { $refuse = $true }
+    Verifier $refuse "release-en-plus.txt : le zip de l'appli ne se déclare pas"
+    Remove-Item -LiteralPath $listeEnPlus -Force
+    & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null
+    Verifier (-not (Test-Path -LiteralPath $joints)) "sans release-en-plus.txt, rien n'est joint"
 
     # La vitrine voulue se lit dans la fiche, sans GitHub : description = promesse, site = dernière version, sujets du
     # socle puis ceux de la fiche. Un sujet invalide arrête le script.
@@ -638,6 +679,25 @@ try {
         Verifier ($accepte -eq $c.Ok) "zip $($c.Nom) : $(if ($c.Ok) { 'accepté' } else { 'refusé' })"
         if ($c.Nom -eq 'declare') {
             Verifier (-not (Test-Path -LiteralPath (Join-Path $a 'contenu-declare\__init__.py'))) 'zip declare : le fichier déclaré en plus n''est pas extrait'
+        }
+    }
+
+    # Ce qui est joint au brouillon d'une appli : son zip, ce qu'elle déclare dans release-en-plus.txt, rien d'autre.
+    $fonctionJoints = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-ListeJointe' }, $true)
+    Verifier ($null -ne $fonctionJoints) 'publier.ps1 contrôle la liste des fichiers joints'
+    if ($null -ne $fonctionJoints) {
+        . ([scriptblock]::Create(($fonctionJoints.Extent.Text -replace '(?m)^(\s*)Verifier ', '$1Verifier-Publier ')))
+        $casJoints = @(
+            @{ Nom = 'le zip seul'; Livres = @('Aria-Essai-1.0.0.zip'); Declare = @(); Ok = $true },
+            @{ Nom = 'un fichier déclaré'; Livres = @('Aria-Essai-1.0.0.zip', 'moteur.zip'); Declare = @('moteur.zip'); Ok = $true },
+            @{ Nom = 'un fichier non déclaré'; Livres = @('Aria-Essai-1.0.0.zip', 'moteur.zip'); Declare = @(); Ok = $false },
+            @{ Nom = 'un fichier déclaré absent'; Livres = @('Aria-Essai-1.0.0.zip'); Declare = @('moteur.zip'); Ok = $false },
+            @{ Nom = "sans le zip de l'appli"; Livres = @('moteur.zip'); Declare = @('moteur.zip'); Ok = $false }
+        )
+        foreach ($c in $casJoints) {
+            $accepte = $true
+            try { Verifier-ListeJointe ([string[]]$c.Livres) 'Aria-Essai-1.0.0.zip' ([string[]]$c.Declare) } catch { $accepte = $false }
+            Verifier ($accepte -eq $c.Ok) "brouillon, $($c.Nom) : $(if ($c.Ok) { 'accepté' } else { 'refusé' })"
         }
     }
 
