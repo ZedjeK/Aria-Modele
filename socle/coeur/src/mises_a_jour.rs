@@ -319,9 +319,14 @@ pub fn installer_zip(
             installation::garder(dossier_exe, &version, versions)
                 .map_err(|e| Echec(format!("La version en cours n'a pas pu être mise de côté : {e}")))?;
         }
+        let avant = installation::lire_liste(dossier_exe)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let mut tous = noms;
         tous.push(LISTE.to_owned());
         installation::echanger(&racine, dossier_exe, &tous)?;
+        mettre_de_cote_les_dll_retirees(dossier_exe, &avant, &tous);
         Ok(dossier_exe.join(installation::nom_exe()))
     })();
     if extrait.exists() {
@@ -331,6 +336,26 @@ pub fn installer_zip(
         let _ = fs::remove_file(zip);
     }
     resultat
+}
+
+/// Les `.dll` que la version en place livrait et que la nouvelle ne livre plus : restées là, elles feraient refuser
+/// toute élévation à la nouvelle version, qui ne les déclare plus (décision 0020). Supprimées, ou renommées en
+/// « .ancien » quand elles sont chargées (le ménage du lancement suivant les retire) ; la version gardée en a la copie.
+fn mettre_de_cote_les_dll_retirees(dossier_exe: &Path, avant: &[String], apres: &[String]) {
+    let retirees = avant.iter().filter(|nom| {
+        Path::new(nom)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+            && !apres.iter().any(|n| n.eq_ignore_ascii_case(nom))
+    });
+    for nom in retirees {
+        let place = dossier_exe.join(nom);
+        if fs::remove_file(&place).is_err() {
+            let de_cote = dossier_exe.join(format!("{nom}{}", installation::SUFFIXE_ANCIEN));
+            // Un échec laisse la DLL : la garde la nommera à la prochaine élévation.
+            let _ = fs::rename(&place, de_cote);
+        }
+    }
 }
 
 fn un_seul_dossier(dossier: &Path) -> Option<PathBuf> {
@@ -550,6 +575,31 @@ mod tests {
         );
         assert!(!zip.exists(), "le zip du dossier de travail est retiré");
         assert!(!travail.join("extrait").exists());
+    }
+
+    /// Une DLL restée après la mise à jour ferait refuser toute élévation à la nouvelle version, qui ne la déclare
+    /// plus : elle part. Une DLL posée à la main, que la version en place ne listait pas, reste.
+    #[test]
+    fn la_mise_a_jour_retire_la_dll_que_la_nouvelle_version_ne_livre_plus() {
+        let temp = tempfile::tempdir().unwrap();
+        let (programme, versions, travail) = (
+            temp.path().join("programme"),
+            temp.path().join("versions"),
+            temp.path().join("travail"),
+        );
+        fs::create_dir_all(&programme).unwrap();
+        fs::create_dir_all(&travail).unwrap();
+        let exe = installation::nom_exe();
+        fs::write(programme.join(&exe), "exe 1").unwrap();
+        fs::write(programme.join("vieille.dll"), "dll").unwrap();
+        fs::write(programme.join("a-la-main.dll"), "dll").unwrap();
+        fs::write(programme.join(LISTE), format!("{exe}\nvieille.dll")).unwrap();
+
+        let zip = travail.join("maj.zip");
+        ecrire_zip(&zip, &[(&exe, "exe 2"), (LISTE, &exe)]);
+        installer_zip(&zip, &programme, &versions, &travail).unwrap();
+        assert!(!programme.join("vieille.dll").exists());
+        assert!(programme.join("a-la-main.dll").exists());
     }
 
     #[test]

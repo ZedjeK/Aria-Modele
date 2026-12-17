@@ -125,6 +125,8 @@ pub struct Appli {
     a_l_arret_eleve: Option<fn()>,
     #[cfg(feature = "droits")]
     elevee: bool,
+    #[cfg(feature = "droits")]
+    dll_livrees: &'static [crate::droits::DllLivree],
     #[cfg(feature = "echanges")]
     echanges: (u16, &'static [crate::echanges::Echange]),
 }
@@ -169,6 +171,8 @@ impl Appli {
             a_l_arret_eleve: None,
             #[cfg(feature = "droits")]
             elevee: false,
+            #[cfg(feature = "droits")]
+            dll_livrees: &[],
             #[cfg(feature = "echanges")]
             echanges: (0, &[]),
         }
@@ -350,6 +354,17 @@ impl Appli {
         self
     }
 
+    /// Les bibliothèques que l'appli livre à côté de son exe et charge elle-même par
+    /// [`charger_dll_livree`](crate::droits::charger_dll_livree) (décision 0020) : nom et SHA-256 exacts. La garde
+    /// d'élévation les accepte, elles seules. Réservé à une appli [`Appli::elevee_en_permanence`] : le lancement
+    /// échoue sinon.
+    #[cfg(feature = "droits")]
+    #[must_use]
+    pub fn dll_livrees(mut self, dll: &'static [crate::droits::DllLivree]) -> Self {
+        self.dll_livrees = dll;
+        self
+    }
+
     /// Les dossiers du dossier de données que « Supprimer aussi mes données » garde à la désinstallation, avec ce
     /// qu'ils contiennent, pour le dialogue (`("models", "les modèles de la version 0.27, 26 Go")`) : une ancienne
     /// version reprise sur place, des fichiers lourds partagés. Des noms seuls, à la racine ; ni `cache` ni
@@ -460,6 +475,21 @@ fn lancement_protege(fait: Option<&Result<(), String>>) -> Result<(), String> {
     })
 }
 
+/// Les bibliothèques livrées : pour une appli élevée en permanence seulement. Ailleurs, l'exe est dans un dossier du
+/// profil, où une bibliothèque se remplacerait entre son contrôle et son chargement (décision 0020).
+#[cfg(feature = "droits")]
+fn retenir_les_dll(declarees: &'static [crate::droits::DllLivree], elevee: bool) -> Result<(), String> {
+    if !declarees.is_empty() && !elevee {
+        return Err(
+            "des bibliothèques livrées (Appli::dll_livrees) demandent une appli élevée en permanence (décision 0020)"
+                .to_owned(),
+        );
+    }
+    crate::droits::verifier_declarations(declarees)?;
+    crate::droits::retenir_dll(declarees);
+    Ok(())
+}
+
 #[cfg(feature = "droits")]
 fn nom_de_webview2(nom: &str) -> bool {
     nom.to_ascii_uppercase().starts_with("WEBVIEW2_")
@@ -558,6 +588,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
     #[cfg(feature = "droits")]
     {
+        retenir_les_dll(appli.dll_livrees, appli.elevee)?;
         droits::retenir_permanentes(!appli.operations_permanentes.is_empty());
         // Le processus élevé qui vit avec l'interface : ni fenêtre, ni Tauri, ni journal.
         if let Some(demande) = crate::canal::processus_demande(&arguments) {
@@ -565,11 +596,17 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             // Et c'est cet exe-ci qui doit y être : lancé du zip ou du profil, il ne travaille pas.
             let reserve = appli.elevee && non_reservee(&dossier).is_none() && installe_ici(&dossier);
             let code = match demande {
-                Ok(sid) if reserve || cfg!(debug_assertions) => droits::executer_processus_eleve(
-                    &sid,
-                    appli.operations_permanentes,
-                    appli.a_l_arret_eleve,
-                ),
+                Ok(sid) if reserve || cfg!(debug_assertions) => {
+                    // Les fichiers « .ancien » de `Program Files` ne se retirent qu'avec les droits.
+                    if reserve {
+                        crate::installation::nettoyer(&dossier.programme());
+                    }
+                    droits::executer_processus_eleve(
+                        &sid,
+                        appli.operations_permanentes,
+                        appli.a_l_arret_eleve,
+                    )
+                }
                 _ => 2,
             };
             std::process::exit(code);
@@ -663,6 +700,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         empechement,
         demarrage_attendu,
         reglages_prives,
+        #[cfg(feature = "droits")]
+            dll_livrees: _,
         #[cfg(feature = "fichiers")]
         types_fichiers,
         #[cfg(feature = "fichiers")]
