@@ -6,6 +6,34 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.15.0
+
+Une option pour les applis élevées qui doivent livrer une bibliothèque, et un correctif du journal. La PR « Monter le
+socle » suffit ; rien ne change pour une appli qui ne déclare aucune bibliothèque.
+
+- **Bibliothèques livrées** : une appli élevée en permanence peut livrer à côté de son exe la bibliothèque d'un pilote,
+  déclarée par son nom et son SHA-256 (`Appli::dll_livrees`) et chargée par `droits::charger_dll_livree` (décision
+  0020). La garde d'élévation n'accepte qu'elle, et une mise à jour retire celle que la nouvelle version ne livre plus.
+- **Journal** : sur une installation neuve, le premier réglage changé y laisse aussi sa ligne.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #334 | Droits : une appli élevée peut livrer des bibliothèques déclarées (décision 0020). Pour Aria Shield |
+| #338 | Journal : le premier réglage changé y va aussi. Pour Aria Studio |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard (`docs/CONTRAT.md`,
+`docs/RECETTE.md`, `docs/decisions/0020-bibliotheques-livrees.md`, `docs/decisions/LISEZ-MOI.md`, `tools/socle.txt`).
+
+**Code de l'appli**, facultatif : pour livrer une bibliothèque, suis « Livrer une bibliothèque » dans
+`socle/LISEZ-MOI.md` du modèle.
+
+**Recette** : une appli qui livre une bibliothèque joue la case « Bibliothèques livrées » sur un compte dont
+l'interface n'a pas les droits ; ce parcours n'a pas encore été essayé dans le modèle.
+
 ## v2.14.0
 
 Deux protections pour les données de l'utilisateur et une option pour le fond animé. La PR « Monter le socle » suffit ;
