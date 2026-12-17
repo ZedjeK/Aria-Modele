@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Treize scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -26,7 +26,8 @@ Douze scénarios, les six premiers, le neuvième et le onzième chacun dans sa p
       n'est écrit avec -Montrer ni sur un dépôt modifié ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
-      déclare tools\release-en-plus.txt.
+      déclare tools\release-en-plus.txt ;
+  13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -714,6 +715,44 @@ try {
         $refuse = $false
         try { $null = Lire-ZipEnPlus $fichierEnPlus } catch { $refuse = $true }
         Verifier $refuse "zip-en-plus.txt : « $mauvais » est refusé"
+    }
+
+    Write-Host "`n13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub"
+    # Sans rendu, donc sans navigateur : le SVG dit ce que l'image montrera.
+    $dessin = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-icone-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($dessin)
+    foreach ($d in 'tools', 'docs', 'appli') { New-Item -ItemType Directory -Path (Join-Path $dessin $d) -Force | Out-Null }
+    $outil = Join-Path $dessin 'tools\icone.ps1'
+    Copy-Item -LiteralPath (Join-Path $racine 'stacks\rust-tauri\tools\icone.ps1') -Destination $outil
+    $trait = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><path d="M0 0h160v160z"/></svg>'
+    [IO.File]::WriteAllText((Join-Path $dessin 'docs\logo.svg'), $trait)
+    [IO.File]::WriteAllText((Join-Path $dessin 'docs\symbole.svg'), $trait)
+    [IO.File]::WriteAllText((Join-Path $dessin 'appli\tauri.conf.json'), '{ "productName": "Aria Essai" }')
+    $phrase = "L'appli d'essai range tes notes, tes images et tes fichiers sur ton PC, sans rien envoyer ailleurs. "
+    $casPromesse = @(
+        @{ Nom = 'courte'; Longueur = 60; Corps = '30'; Coupee = $false },
+        @{ Nom = 'de 118 caractères'; Longueur = 118; Corps = ''; Coupee = $false },
+        @{ Nom = 'la plus longue permise'; Longueur = 200; Corps = ''; Coupee = $false },
+        @{ Nom = 'démesurée'; Longueur = 600; Corps = ''; Coupee = $true }
+    )
+    foreach ($c in $casPromesse) {
+        $promesse = ($phrase * 7).Substring(0, $c.Longueur).Trim()
+        [IO.File]::WriteAllText((Join-Path $dessin 'docs\FICHE.md'), "| Promesse | $promesse |`n", (New-Object Text.UTF8Encoding $false))
+        $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $outil -SansRendu | Out-String
+        Verifier ($LASTEXITCODE -eq 0) "promesse $($c.Nom) : icone.ps1 se termine sans erreur"
+        $svg = [xml][IO.File]::ReadAllText((Join-Path $dessin 'docs\apercu-github.svg'), [Text.Encoding]::UTF8)
+        $lignes = @($svg.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'text' -and $_.GetAttribute('fill') -eq '#93a8c8' })
+        $ecrit = @($lignes | ForEach-Object { $_.InnerText }) -join ' '
+        if ($c.Coupee) {
+            Verifier ($ecrit.EndsWith('…') -and $promesse.StartsWith($ecrit.TrimEnd('…'))) "promesse $($c.Nom) : coupée avec des points de suspension"
+            Verifier ($sortie -match 'ne tient pas') "promesse $($c.Nom) : la coupure est dite"
+        }
+        else {
+            Verifier ($ecrit -ceq $promesse) "promesse $($c.Nom) : écrite en entier"
+        }
+        if ($c.Corps) { Verifier (@($lignes | Where-Object { $_.GetAttribute('font-size') -ne $c.Corps }).Count -eq 0) "promesse $($c.Nom) : au corps $($c.Corps), comme avant" }
+        $basses = @($lignes | Where-Object { [int]$_.GetAttribute('y') -gt 600 })
+        Verifier ($lignes.Count -gt 0 -and $basses.Count -eq 0) "promesse $($c.Nom) : $($lignes.Count) ligne(s), toutes dans l'image"
     }
 }
 finally {
