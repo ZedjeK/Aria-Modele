@@ -237,6 +237,13 @@ try {
             $cartoucheEssai = [IO.File]::ReadAllText((Join-Path $c 'docs\cartouche.svg'))
             Verifier ($cartoucheEssai -match '>ESSAI</text>' -and $cartoucheEssai -match 'points="30,130 70,30') "$($s.Name) : la cartouche porte le nom de l'appli et le A de la famille"
             Verifier ([IO.File]::ReadAllText((Join-Path $c 'interface\src\logo.svg')) -ceq [IO.File]::ReadAllText((Join-Path $c 'docs\icone.svg'))) "$($s.Name) : le menu latéral montre la mini-cartouche"
+
+            # Sans Edge, l'outil se rabat sur Google Chrome : on vérifie ici qu'il rend bien avec lui.
+            $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+            if (Test-Path -LiteralPath $chrome) {
+                & $hote -NoProfile -ExecutionPolicy Bypass -File $outilIcone -Navigateur $chrome | Out-Host
+                Verifier ($LASTEXITCODE -eq 0) "$($s.Name) : tools\icone.ps1 rend aussi avec Google Chrome"
+            }
         }
 
         & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'build.ps1') | Out-Host
