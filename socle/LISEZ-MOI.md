@@ -539,6 +539,24 @@ servirait à rien : elle donne à `Fenetre` le texte du bouton qui y ramène.
 La page reste celle qui s'ouvre au lancement, et le chemin du haut garde sa famille. Le Journal et les Paramètres ont
 en haut le bouton de retour. Avec plusieurs pages de travail, `retour` est sans effet.
 
+### Retirer à la désinstallation ce que l'appli a posé
+
+Le socle retire ce qu'il a posé lui-même : démarrage avec Windows, raccourci du Bureau, associations de fichiers,
+inscription aux notifications, `programme\`. Ce que l'appli pose d'autre (règle du pare-feu, tâche planifiée, clé du
+registre, certificat), elle le déclare, une étape par chose :
+
+```rust
+Appli::new(contexte, commandes)
+    .a_la_desinstallation("La règle du pare-feu", |app| retirer_la_regle(app))
+```
+
+La fonction est `Fn(&AppHandle) -> Result<String, String>` : ce qu'elle a fait (« retirée », « aucune règle ») ou
+pourquoi ce n'est pas fait, repris dans le bilan du dialogue et au journal. Le dialogue annonce chaque étape avant de
+désinstaller. Une étape qui échoue n'arrête pas les autres ; deux étapes ne portent pas le même nom, sans quoi l'appli refuse de
+démarrer. La fonction ne défait que ce que l'appli a posé elle-même,
+et supporte d'être rejouée : l'utilisateur peut désinstaller deux fois, ou refuser l'accord de Windows. Elle peut
+demander une opération élevée (`droits::demander_eleve` ou `droits::executer_eleve`).
+
 ### Garder des dossiers à l'effacement des données
 
 « Désinstaller » avec « Supprimer aussi mes données » efface tout le dossier de données. Une appli qui y garde ce

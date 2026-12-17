@@ -15,7 +15,7 @@ use crate::desinstallation::{self, Programme};
 use crate::installation::nom_exe;
 use crate::{Dossier, journal};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::Etat;
 use super::icone::MENU;
@@ -59,6 +59,40 @@ pub struct BilanDesinstallation {
     donnees_effacees: bool,
 }
 
+/// Ce que l'appli retire de ce qu'elle a posé hors de son dossier : le nom de l'étape et ce qui retire
+/// (`Appli::a_la_desinstallation`).
+pub(super) type Retrait<C> = (
+    &'static str,
+    Box<dyn Fn(&C) -> Result<String, String> + Send + Sync>,
+);
+
+/// Les retraits déclarés par l'appli, dans l'ordre de déclaration.
+pub struct Retraits(pub(super) Vec<Retrait<AppHandle>>);
+
+/// Les étapes du socle : un retrait de l'appli ne peut pas prendre leur nom, le dialogue les distingue par lui.
+const ETAPES_DU_SOCLE: [&str; 6] = [
+    "Démarrage avec Windows",
+    "Raccourci du Bureau",
+    "Associations de fichiers",
+    "Notifications",
+    "Programme",
+    "Données",
+];
+
+/// Au lancement : chaque retrait déclaré a un nom à lui.
+pub(super) fn verifier_retraits<C>(retraits: &[Retrait<C>]) -> Result<(), String> {
+    for (rang, (etape, _)) in retraits.iter().enumerate() {
+        let deja_pris =
+            ETAPES_DU_SOCLE.contains(etape) || retraits.iter().take(rang).any(|(autre, _)| autre == etape);
+        if etape.trim().is_empty() || deja_pris {
+            return Err(format!(
+                "a_la_desinstallation : « {etape} » ne peut pas nommer une étape (vide ou déjà prise)."
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Les étapes faites, notées au journal au fur et à mesure.
 struct Suivi<'a> {
     dossier: &'a Dossier,
@@ -80,8 +114,22 @@ impl Suivi<'_> {
     }
 }
 
-/// Désinstalle : démarrage automatique, raccourci du Bureau, puis `programme\` (tout de suite, ou une fois l'appli
-/// fermée). Chaque étape est tentée même si une autre échoue ; le bilan dit laquelle. Les données restent, sauf avec
+/// Joue chaque retrait de l'appli, une étape par retrait : un échec n'arrête pas les suivants.
+fn jouer_retraits<C>(suivi: &mut Suivi<'_>, retraits: &[Retrait<C>], contexte: &C) {
+    for (etape, retirer) in retraits {
+        let issue = retirer(contexte).map_err(|e| format!("pas retiré : {e}"));
+        suivi.noter(etape, issue);
+    }
+}
+
+/// Le nom des étapes que l'appli ajoute, pour que le dialogue les annonce avant de désinstaller.
+#[tauri::command(rename = "socle_retraits")]
+pub fn retraits(retraits: State<'_, Retraits>) -> Vec<&'static str> {
+    retraits.0.iter().map(|(etape, _)| *etape).collect()
+}
+
+/// Désinstalle : démarrage automatique, raccourci du Bureau, ce que l'appli a déclaré retirer, puis `programme\` (tout
+/// de suite, ou une fois l'appli fermée). Chaque étape est tentée même si une autre échoue ; le bilan dit laquelle. Les données restent, sauf avec
 /// `effacer_donnees` (case cochée par l'utilisateur) : elles sont alors effacées une fois l'appli fermée.
 // Sur un fil à part : la copie ne fige pas la fenêtre.
 #[tauri::command(async, rename = "socle_desinstaller")]
@@ -115,6 +163,9 @@ pub fn desinstaller(
     );
     #[cfg(feature = "notifications")]
     suivi.noter("Notifications", super::notifications::retirer_inscription());
+
+    // Tant que le programme est là : un retrait peut s'en servir.
+    jouer_retraits(&mut suivi, &app.state::<Retraits>().0, &app);
 
     let sort = sort_du_programme(&etat.dossier, &exe);
     let issue = match sort {
@@ -521,6 +572,52 @@ mod systeme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chaque_retrait_declare_est_joue_et_note_meme_apres_un_echec() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        let retraits: Vec<Retrait<()>> = vec![
+            (
+                "Règle du pare-feu",
+                Box::new(|()| Err("accord refusé".to_owned())),
+            ),
+            ("Certificat", Box::new(|()| Ok("retiré".to_owned()))),
+        ];
+        let mut suivi = Suivi {
+            dossier: &dossier,
+            etapes: Vec::new(),
+        };
+        jouer_retraits(&mut suivi, &retraits, &());
+        let etapes: Vec<(&str, bool, &str)> = suivi
+            .etapes
+            .iter()
+            .map(|e| (e.etape, e.reussie, e.bilan.as_str()))
+            .collect();
+        assert_eq!(
+            etapes,
+            [
+                ("Règle du pare-feu", false, "pas retiré : accord refusé"),
+                ("Certificat", true, "retiré"),
+            ]
+        );
+        let lignes = fs::read_to_string(dossier.journal()).unwrap();
+        assert!(lignes.contains("Règle du pare-feu : pas retiré : accord refusé"));
+        assert!(lignes.contains("Certificat : retiré"));
+    }
+
+    #[test]
+    fn un_retrait_au_nom_vide_ou_deja_pris_est_refuse() {
+        let retrait = |etape: &'static str| -> Retrait<()> { (etape, Box::new(|()| Ok(String::new()))) };
+        assert!(verifier_retraits(&[retrait("Certificat"), retrait("Tâche")]).is_ok());
+        for refuses in [
+            vec![retrait("")],
+            vec![retrait("Programme")],
+            vec![retrait("Certificat"), retrait("Certificat")],
+        ] {
+            assert!(verifier_retraits(&refuses).is_err());
+        }
+    }
 
     /// La case cochée, « Plus tard », puis une désinstallation sans la case : les données doivent rester.
     #[test]

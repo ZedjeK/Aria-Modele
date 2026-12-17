@@ -105,6 +105,7 @@ pub struct Appli {
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
     empechement: Option<mise_a_jour::Empechement>,
+    retraits: Vec<desinstallation::Retrait<AppHandle>>,
     demarrage_attendu: bool,
     reglages_prives: bool,
     #[cfg(feature = "fichiers")]
@@ -151,6 +152,7 @@ impl Appli {
             garder_a_l_effacement: &[],
             garder_selon: None,
             empechement: None,
+            retraits: Vec::new(),
             demarrage_attendu: false,
             reglages_prives: false,
             #[cfg(feature = "fichiers")]
@@ -383,6 +385,22 @@ impl Appli {
     #[must_use]
     pub fn garder_selon(mut self, selon: crate::desinstallation::GardeSelon) -> Self {
         self.garder_selon = Some(selon);
+        self
+    }
+
+    /// Retire, à la désinstallation, ce que l'appli a posé hors de son dossier et que le socle ne connaît pas (règle
+    /// du pare-feu, tâche planifiée, clé du registre, certificat). `etape` est annoncée dans le dialogue, puis
+    /// `retirer` donne ce qu'il a fait (« retiré », « rien à retirer ») ou pourquoi il ne l'a pas fait : une ligne du
+    /// bilan et du journal. Un appel par étape, jouées dans l'ordre, l'une après l'autre même si une échoue. `retirer`
+    /// ne défait que ce que l'appli a posé elle-même, supporte d'être rejoué, et tourne sur un fil à part : il peut
+    /// demander une opération élevée (fonction `droits`).
+    #[must_use]
+    pub fn a_la_desinstallation(
+        mut self,
+        etape: &'static str,
+        retirer: impl Fn(&AppHandle) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.retraits.push((etape, Box::new(retirer)));
         self
     }
 
@@ -698,6 +716,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         garder_a_l_effacement,
         garder_selon: _,
         empechement,
+        retraits,
         demarrage_attendu,
         reglages_prives,
         #[cfg(feature = "droits")]
@@ -725,6 +744,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     } = appli;
     // Une ligne du menu de l'icône mal déclarée se voit dès le premier lancement, pas au premier clic.
     icone::verifier_entrees(menu_icone)?;
+    desinstallation::verifier_retraits(&retraits)?;
     #[cfg(feature = "liens")]
     crate::liens::verifier_hotes(hotes_liens)?;
     let mut constructeur = Builder::default()
@@ -763,7 +783,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
-        .manage(mise_a_jour::Occupation::new(empechement));
+        .manage(mise_a_jour::Occupation::new(empechement))
+        .manage(desinstallation::Retraits(retraits));
     #[cfg(feature = "droits")]
     {
         constructeur = constructeur.manage(droits::ProcessusEleve::default());
@@ -899,6 +920,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         mise_a_jour::installer_mise_a_jour,
         desinstallation::desinstaller,
         desinstallation::fermer_apres_desinstallation,
+        desinstallation::retraits,
         commandes::gardes,
         commandes::lister_sauvegardes,
         commandes::restaurer_sauvegarde,

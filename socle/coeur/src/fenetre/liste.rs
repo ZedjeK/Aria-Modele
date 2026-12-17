@@ -27,6 +27,7 @@ pub const COMMANDES: &[&str] = &[
     "socle_installer_mise_a_jour",
     "socle_desinstaller",
     "socle_fermer_apres_desinstallation",
+    "socle_retraits",
     "socle_lister_sauvegardes",
     "socle_restaurer_sauvegarde",
     "socle_comparer_sauvegarde",
