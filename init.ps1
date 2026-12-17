@@ -137,15 +137,19 @@ if (-not $PSBoundParameters.ContainsKey('Port')) {
         $Port = [int]$reponse
     }
 }
+$portInscrit = $false
 if ($Port -ne 0) {
     if ($Port -lt 1024 -or $Port -gt 65535) { Arreter "le port $Port est hors de la plage 1024 à 65535." }
     $registre = Join-Path $racine 'docs\PORTS.md'
     if (Test-Path -LiteralPath $registre) {
-        $pris = @(Get-Content -LiteralPath $registre -Encoding UTF8 |
-            ForEach-Object { if ($_ -match '^\|\s*(\d+)\s*\|') { [int]$Matches[1] } })
-        if ($pris -contains $Port) {
-            Arreter "le port $Port est déjà pris par une autre appli Aria (voir docs\PORTS.md)."
+        # Un port peut être réservé avant la création : sa ligne, dont la deuxième colonne nomme l'appli, est la sienne.
+        $lignesDuPort = @(Get-Content -LiteralPath $registre -Encoding UTF8 |
+            ForEach-Object { if ($_ -match '^\|\s*(\d+)\s*\|\s*([^|]*?)\s*\|' -and [int]$Matches[1] -eq $Port) { $Matches[2] } })
+        $autres = @($lignesDuPort | Where-Object { $_ -ne "Aria $Nom" })
+        if ($autres.Count -gt 0) {
+            Arreter "le port $Port est déjà pris par une autre appli Aria : $($autres[0]) (voir docs\PORTS.md)."
         }
+        $portInscrit = $lignesDuPort.Count -gt 0
     }
 }
 
@@ -354,6 +358,6 @@ Write-Host "  2. Dessine le symbole dans docs\symbole.svg, puis lance .\tools\ic
 Write-Host "  3. Complète les lignes « à renseigner » de la fiche projet, dans docs\FICHE.md."
 Write-Host "  4. Fais le premier commit sur une branche feat/creation et amène-le par une PR (CONTRIBUTING.md)."
 Write-Host "  5. Après le premier passage vert de la CI sur main : .\tools\proteger-depot.ps1"
-if ($Port -ne 0) {
+if ($Port -ne 0 -and -not $portInscrit) {
     Write-Host "  6. Ajoute le port $Port au registre docs\PORTS.md du dépôt modèle."
 }
