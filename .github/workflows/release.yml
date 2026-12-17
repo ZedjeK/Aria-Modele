@@ -153,6 +153,7 @@ jobs:
           path: |
             .work/release/*.zip
             .work/release/*.zip.sha256
+            .work/release/en-plus/*
           include-hidden-files: true # .work commence par un point : sans cette ligne, l'action ignorerait le zip
           if-no-files-found: error
           retention-days: 7
@@ -161,7 +162,8 @@ jobs:
     needs: build
     if: github.event_name == 'push' # jamais sur un essai à blanc
     runs-on: windows-latest
-    timeout-minutes: 10
+    # Les fichiers en plus (un moteur, des modèles) peuvent peser des centaines de mégaoctets.
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
@@ -180,7 +182,9 @@ jobs:
       - name: Attestation de provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: release/*.zip
+          subject-path: |
+            release/*.zip
+            release/en-plus/*
 
       - name: Release en brouillon
         env:
@@ -194,4 +198,10 @@ jobs:
           # Une version d'essai (vX.Y.Z-essai.N, décision 0014) est une préversion : jamais « latest », jamais proposée
           # en mise à jour à une version publiée.
           if ($env:GITHUB_REF_NAME -match '-essai\.[1-9]\d*$') { $options += '--prerelease' }
-          gh release create $env:GITHUB_REF_NAME $zip "$zip.sha256" @options --title "Aria {{NOM}} $version" --notes-file $notes
+          # Le zip, puis ce que l'appli déclare joindre en plus (tools/release-en-plus.txt) : le job « build » a rangé
+          # ces fichiers et leur .sha256 dans en-plus/.
+          $fichiers = @($zip, "$zip.sha256")
+          if (Test-Path -LiteralPath release/en-plus) {
+            $fichiers += @(Get-ChildItem -LiteralPath release/en-plus -File | ForEach-Object FullName)
+          }
+          gh release create $env:GITHUB_REF_NAME @fichiers @options --title "Aria {{NOM}} $version" --notes-file $notes
