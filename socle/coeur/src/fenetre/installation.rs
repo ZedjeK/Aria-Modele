@@ -83,9 +83,10 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
     }
 }
 
-/// L'appli tourne-t-elle avec les droits administrateur ?
-#[cfg(feature = "droits")]
-pub(super) fn est_eleve() -> bool {
+/// L'appli tourne-t-elle avec les droits administrateur ? Sans fonction en option : une appli qui lance un moteur le
+/// passe à `moteurs::a_lancer`. Faux hors de Windows.
+#[must_use]
+pub fn est_eleve() -> bool {
     systeme::est_eleve()
 }
 
