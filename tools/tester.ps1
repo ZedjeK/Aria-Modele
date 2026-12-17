@@ -48,13 +48,31 @@ function Verifier([bool]$condition, [string]$message) {
     else { Write-Host "  ÉCHEC $message" -ForegroundColor Red; $script:echecs.Add($message) }
 }
 
-# Copie le dépôt (sans .git ni .work) dans un dossier jetable, y pose la stack d'essai et en fait un dépôt git propre.
+# Les fichiers du dépôt : ceux que git suit, ou suivrait. Ni compilations (target, node_modules) ni arbres de travail
+# des sessions : des gigaoctets, verrouillés pendant une compilation, qui n'ont rien à faire dans une copie d'essai.
+function Lire-FichiersDuDepot {
+    # Sous Windows PowerShell 5.1, un avertissement de git sur sa sortie d'erreur arrêterait le script.
+    $ErrorActionPreference = 'Continue'
+    $avant = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    try { $lus = @(git -C $racine -c core.quotepath=false ls-files --cached --others --exclude-standard) }
+    finally { [Console]::OutputEncoding = $avant }
+    if ($LASTEXITCODE -ne 0) { throw 'git ls-files a échoué : les tests du modèle se lancent dans son dépôt git.' }
+    # Un arbre de travail rangé dans le dépôt sort avec une barre finale ; un fichier supprimé sans commit n'existe plus.
+    return @($lus | Where-Object { -not $_.EndsWith('/') -and (Test-Path -LiteralPath (Join-Path $racine $_) -PathType Leaf) })
+}
+
+$fichiersDuDepot = Lire-FichiersDuDepot
+
+# Copie les fichiers du dépôt dans un dossier jetable, y pose la stack d'essai et en fait un dépôt git propre.
 function Nouvelle-Copie {
     $copie = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $copie | Out-Null
     $script:copies.Add($copie)
-    Get-ChildItem -LiteralPath $racine -Force | Where-Object { $_.Name -notin '.git', '.work' } | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $copie -Recurse -Force
+    foreach ($relatif in $fichiersDuDepot) {
+        $cible = Join-Path $copie $relatif
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cible) -Force
+        Copy-Item -LiteralPath (Join-Path $racine $relatif) -Destination $cible -Force
     }
     Copy-Item -LiteralPath (Join-Path $racine 'tools\essais\stack-essai') -Destination (Join-Path $copie 'stacks\essai') -Recurse -Force
     Push-Location -LiteralPath $copie
