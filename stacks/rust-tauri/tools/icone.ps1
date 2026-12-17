@@ -12,7 +12,8 @@
     Le script assemble trois SVG, qui ne se modifient pas à la main :
       - docs\cartouche.svg : la cartouche (en-tête ARIA, vitrine avec le A, pied avec le symbole et le nom) ;
       - docs\icone.svg : la mini-cartouche, lisible en petit (le A, puis le symbole sur une bande orange) ;
-      - docs\apercu-github.svg : l'image d'aperçu du dépôt, 1280 x 640.
+      - docs\apercu-github.svg : l'image d'aperçu du dépôt, 1280 x 640, avec toute la promesse : plus elle est longue,
+        plus le texte est petit.
     Puis il les rend avec Microsoft Edge sans fenêtre (le halo du A demande un navigateur) et écrit :
       - appli\icons\icon.ico, depuis la mini-cartouche : 16, 24, 32, 48, 64, 128 et 256 pixels, en PNG (exe, barre
         des tâches, raccourci, icône de notification) ;
@@ -157,12 +158,28 @@ $symbole
 </svg>
 "@
 
-# Le texte reste dans les 520 px à droite de la cartouche : 28 caractères par ligne au plus, trois lignes.
-$lignesPromesse = @(Split-Ligne $promesse 28 | Select-Object -First 3)
+# La promesse reste dans les 560 px à droite de la cartouche. Courte, elle garde le grand corps ; plus longue, elle passe
+# à un corps plus petit et à plus de lignes. Au-delà, elle est coupée par des points de suspension, et c'est dit.
+$mises = @(
+    @{ Corps = 30; Largeur = 28; Lignes = 3; Pas = 44 },
+    @{ Corps = 26; Largeur = 34; Lignes = 5; Pas = 38 },
+    @{ Corps = 22; Largeur = 40; Lignes = 7; Pas = 32 }
+)
+foreach ($mise in $mises) {
+    $lignesPromesse = @(Split-Ligne $promesse $mise.Largeur)
+    if ($lignesPromesse.Count -le $mise.Lignes) { break }
+}
+if ($lignesPromesse.Count -gt $mise.Lignes) {
+    $lignesPromesse = @($lignesPromesse | Select-Object -First $mise.Lignes)
+    $lignesPromesse[-1] = $lignesPromesse[-1].TrimEnd(',', ';', ':', '.') + '…'
+    Write-Warning "La promesse ne tient pas sur l'aperçu GitHub : elle y est coupée. Raccourcis-la dans docs\FICHE.md."
+}
 $textePromesse = ''
 for ($i = 0; $i -lt $lignesPromesse.Count; $i++) {
-    $y = 388 + 44 * $i
-    $textePromesse += "<text x=`"700`" y=`"$y`" font-family=`"'Space Grotesk','Segoe UI',sans-serif`" font-size=`"30`" fill=`"#93a8c8`">$(ConvertTo-TexteSvg $lignesPromesse[$i])</text>`n"
+    $y = 388 + $mise.Pas * $i
+    # Un mot plus large que la place est resserré plutôt que de sortir de l'image.
+    $serre = if ($lignesPromesse[$i].Length * $mise.Corps * 0.55 -gt 560) { ' textLength="560" lengthAdjust="spacingAndGlyphs"' } else { '' }
+    $textePromesse += "<text x=`"700`" y=`"$y`" font-family=`"'Space Grotesk','Segoe UI',sans-serif`" font-size=`"$($mise.Corps)`" fill=`"#93a8c8`"$serre>$(ConvertTo-TexteSvg $lignesPromesse[$i])</text>`n"
 }
 $texteApercu = @"
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="$titre">
