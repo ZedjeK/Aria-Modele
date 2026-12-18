@@ -29,6 +29,7 @@ Quatorze scénarios, les six premiers, le neuvième et le onzième chacun dans s
       déclare tools\release-en-plus.txt ;
   13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas ;
   14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave.
+  15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -782,6 +783,25 @@ try {
         Verifier ((Find-Navigateur $programmes) -eq $edge) 'Edge présent : Edge, avant les autres'
         # Une variable de dossier absente (ProgramFiles(x86) en 32 bits) ne doit rien casser.
         Verifier ((Find-Navigateur (@('') + $programmes)) -eq $edge) 'un dossier de programmes vide est ignoré'
+    }
+
+    Write-Host "`n15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR"
+    $arbreProtection = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\proteger-depot.ps1'), [ref]$null, [ref]$null)
+    $fonctionPr = $arbreProtection.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Corps-PrOuvertesParActions' }, $true)
+    Verifier ($null -ne $fonctionPr) 'proteger-depot.ps1 prévoit le corps du réglage'
+    if ($null -ne $fonctionPr) {
+        . ([scriptblock]::Create($fonctionPr.Extent.Text))
+        $lu = { param([string]$defaut, [bool]$peut) [pscustomobject]@{ default_workflow_permissions = $defaut; can_approve_pull_request_reviews = $peut } }
+        # Coupé : le corps rend le droit, et garde l'autre réglage tel qu'il était lu.
+        $corps = Corps-PrOuvertesParActions (& $lu 'read' $false)
+        Verifier ($null -ne $corps -and $corps.can_approve_pull_request_reviews -eq $true -and $corps.default_workflow_permissions -eq 'read') 'coupé : le droit est rendu, les droits par défaut restent en lecture'
+        $corps = Corps-PrOuvertesParActions (& $lu 'write' $false)
+        Verifier ($null -ne $corps -and $corps.default_workflow_permissions -eq 'write') 'coupé : des droits par défaut en écriture ne sont pas changés'
+        # Déjà autorisé, ou réglage illisible : rien n'est envoyé.
+        Verifier ($null -eq (Corps-PrOuvertesParActions (& $lu 'read' $true))) 'déjà autorisé : rien à envoyer'
+        Verifier ($null -eq (Corps-PrOuvertesParActions $null)) 'réglage absent (404) : rien à envoyer'
+        Verifier ($null -eq (Corps-PrOuvertesParActions $true)) 'réponse vide : rien à envoyer'
+        Verifier ($null -eq (Corps-PrOuvertesParActions ([pscustomobject]@{ autre = 1 }))) 'réglage sans le champ : rien à envoyer'
     }
 }
 finally {
