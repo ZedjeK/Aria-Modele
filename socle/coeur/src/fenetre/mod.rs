@@ -637,6 +637,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         droits::retenir(appli.operations_elevees);
         if let Some(lancement) = crate::droits::lancement(&arguments, identite::dossier_donnees()) {
+            // La copie lit et écrit dans le profil : Windows n'y suit plus les jonctions posées sans droits. Si ce
+            // Windows ne sait pas le faire, le contrôle de `executer_dans_la_copie` reste.
+            let _ = refuser_les_redirections();
             std::process::exit(droits::executer_dans_la_copie(lancement));
         }
         droits::prendre_empreinte();
