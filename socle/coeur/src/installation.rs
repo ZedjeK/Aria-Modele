@@ -422,6 +422,41 @@ pub fn nettoyer(programme: &Path) {
     }
 }
 
+/// Combien de fois, et à quel rythme, le retrait du profil de la proposition réessaie : WebView2 ferme son processus
+/// un instant après la fenêtre, et garde ses fichiers jusque-là.
+const ESSAIS_RETRAIT: u32 = 20;
+const PAUSE_RETRAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Après « Annuler » à la proposition d'installation : « Annuler ferme l'appli sans rien installer » ne doit rien
+/// laisser dans les données. Le seul reste est le profil que WebView2 a posé pour la fenêtre de la proposition
+/// (`cache\webview`) : il part avec le dossier de données, mais seulement si c'est tout ce que celui-ci contient.
+/// Un dossier où l'appli a déjà tourné (réglages, journal, sauvegardes, secrets, programme installé) n'est jamais
+/// touché, pas plus qu'une appli installée dont le programme est ailleurs. Au mieux : un fichier encore tenu par
+/// WebView2 après les essais reste, et le prochain lancement n'en souffre pas.
+pub fn retirer_le_profil_de_la_proposition(dossier: &Dossier) {
+    let seul_dedans = |dans: &Path, nom: Option<&std::ffi::OsStr>| {
+        let noms: Vec<_> = fs::read_dir(dans)
+            .map(|entrees| entrees.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        noms.len() == 1 && nom.is_some_and(|n| noms.first().is_some_and(|premier| premier == n))
+    };
+    let cache = dossier.cache();
+    let rien_d_autre = !dossier.programme().join(nom_exe()).exists()
+        && seul_dedans(dossier.racine(), cache.file_name())
+        && seul_dedans(&cache, dossier.cache_webview().file_name());
+    if !rien_d_autre {
+        return;
+    }
+    for essai in 0..ESSAIS_RETRAIT {
+        if fs::remove_dir_all(dossier.racine()).is_ok() {
+            return;
+        }
+        if essai + 1 < ESSAIS_RETRAIT {
+            std::thread::sleep(PAUSE_RETRAIT);
+        }
+    }
+}
+
 fn suffixe(chemin: &Path, ajout: &str) -> PathBuf {
     let mut nom = chemin.as_os_str().to_owned();
     nom.push(ajout);
@@ -676,6 +711,56 @@ mod tests {
             lancement(&ailleurs.join(nom_exe()), &dossier, Some(&temporaire)),
             Lancement::ADecompresser
         );
+    }
+
+    /// Ce que WebView2 pose à lui seul pour la fenêtre de la proposition : `cache\webview\EBWebView\…`.
+    fn profil_de_la_proposition(dossier: &Dossier) {
+        let profil = dossier.cache_webview().join("EBWebView").join("Default");
+        fs::create_dir_all(&profil).unwrap();
+        fs::write(profil.join("Preferences"), "{}").unwrap();
+    }
+
+    #[test]
+    fn une_proposition_annulee_ne_laisse_rien_dans_les_donnees() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        profil_de_la_proposition(&dossier);
+        retirer_le_profil_de_la_proposition(&dossier);
+        assert!(!dossier.racine().exists());
+    }
+
+    #[test]
+    fn un_dossier_de_donnees_qui_sert_deja_n_est_pas_touche() {
+        let temp = tempfile::tempdir().unwrap();
+        // Des réglages, ou un journal : l'appli a déjà tourné ici.
+        let avec_reglages = Dossier::a(temp.path().join("a"));
+        profil_de_la_proposition(&avec_reglages);
+        fs::write(avec_reglages.reglages(), "{}").unwrap();
+        // Une sauvegarde ou un secret dans le cache voisin.
+        let avec_secrets = Dossier::a(temp.path().join("b"));
+        profil_de_la_proposition(&avec_secrets);
+        fs::create_dir_all(avec_secrets.secrets()).unwrap();
+        // Autre chose que le profil dans le cache.
+        let avec_cache = Dossier::a(temp.path().join("c"));
+        profil_de_la_proposition(&avec_cache);
+        fs::create_dir_all(avec_cache.travail_installation()).unwrap();
+        for dossier in [&avec_reglages, &avec_secrets, &avec_cache] {
+            retirer_le_profil_de_la_proposition(dossier);
+            assert!(dossier.cache_webview().is_dir(), "{}", dossier.racine().display());
+        }
+    }
+
+    #[test]
+    fn une_appli_installee_n_est_pas_touchee() {
+        let temp = tempfile::tempdir().unwrap();
+        // Appli élevée : son programme est hors du dossier de données, qui ne garde que le profil de la fenêtre.
+        let reserve = temp.path().join("Program Files").join("Aria-Essai");
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai")).avec_programme_reserve(&reserve);
+        profil_de_la_proposition(&dossier);
+        fs::create_dir_all(&reserve).unwrap();
+        fs::write(reserve.join(nom_exe()), "exe").unwrap();
+        retirer_le_profil_de_la_proposition(&dossier);
+        assert!(dossier.cache_webview().is_dir());
     }
 
     #[test]

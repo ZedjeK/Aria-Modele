@@ -635,7 +635,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         droits::prendre_empreinte();
     }
-    dossier.preparer().map_err(|e| e.to_string())?;
     // Une panique est notée au journal ; dans l'exe (`panic = "abort"`), une boîte de Windows la dit avant l'arrêt,
     // au lieu d'une fermeture sans un mot.
     crate::plantage::noter(dossier.clone(), |ligne| {
@@ -680,6 +679,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         Lancement::Developpement => false,
     };
+    // Pendant la proposition d'installation, le dossier de données n'est pas créé : « Annuler » ne doit rien y laisser.
+    // L'installation et le lancement qui suit le préparent.
+    if !proposer {
+        dossier.preparer().map_err(|e| e.to_string())?;
+    }
     // Pendant la proposition d'installation, rien ne s'écrit au journal : « Annuler » ne doit rien changer, et celui
     // d'une ancienne version peut être d'un autre format.
     if !proposer && !quitter {
@@ -891,6 +895,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             #[cfg(feature = "echanges")]
             echanges::arreter(app);
             desinstallation::a_la_sortie(&etat);
+            // Proposition refusée : le profil de sa fenêtre, seul reste dans les données, part avec elle.
+            if etat.installation_proposee {
+                crate::installation::retirer_le_profil_de_la_proposition(&etat.dossier);
+            }
         }
     });
     Ok(())
