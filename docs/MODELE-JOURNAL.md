@@ -6,6 +6,34 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.16.3
+
+Deux changements : le retrait du profil WebView2 après un « Annuler » à la proposition d'installation, que l'essai
+d'Aria Cockpit sur la 2.16.2 a montré incomplet, et le droit d'Actions à ouvrir des PR, posé par `proteger-depot.ps1`.
+La PR « Monter le socle » suffit au premier ; le second demande de reprendre un fichier du socle commun.
+
+- **« Annuler » à la proposition d'installation** : la 2.16.2 ne créait plus `sauvegardes\` ni `secrets\`, mais le
+  profil de WebView2 restait dans `cache\webview\` : ses processus finissent après l'appli, donc après le retrait.
+  L'appli relance maintenant son exe en second processus, détaché et sans fenêtre (`--retirer-profil-proposition`), qui
+  attend sa fin puis retire le profil, une quinzaine de secondes au plus. Mêmes garde-fous : seulement si le dossier de
+  données ne contient que `cache\webview` et qu'aucun programme n'est installé.
+- **Protection du dépôt** : `tools\proteger-depot.ps1` pose le droit d'Actions à ouvrir des PR (sans lui, « Monter le
+  socle » laisse une issue au lieu de sa PR) sur un dépôt qui a ce workflow, avec l'accord habituel ; le plan dit que
+  le même réglage permet aussi à Actions d'approuver une PR.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #367 | Protection du dépôt : le script pose le droit d'Actions à ouvrir des PR. Décidé dans #349, posé à la main sur six dépôts avant |
+| #368 | Installation : « Annuler » retire le profil de WebView2 une fois l'appli fermée. Pour Aria Cockpit |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends `tools\proteger-depot.ps1`, que `.\tools\verifier-socle.ps1` signale en retard. Une appli qui l'a déjà reçu peut le relancer en `-Montrer` : il dit si le droit d'Actions à ouvrir des PR manque.
+
+**Recette** : le second lancement qui retire le profil de WebView2 n'a pas été rejoué avec un vrai WebView2 : à rejouer dans Windows Sandbox, avec les mesures d'Aria Cockpit (contenu de `.Aria-<Nom>` à +3 s, +10 s et +20 s après « Annuler »). Tant qu'il tourne, jusqu'à une quinzaine de secondes, l'exe du dossier décompressé ne se supprime pas. L'écriture de `proteger-depot.ps1` n'a pas été rejouée non plus : le réglage a été posé à la main sur six dépôts.
+
 ## v2.16.2
 
 Sept défauts du socle, dont deux signalés par Aria Cockpit et cinq trouvés à la relecture du socle. Aucun fichier du
