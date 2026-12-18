@@ -104,6 +104,14 @@ fn est_accorde(accordes: &HashSet<PathBuf>, chemin: &Path) -> bool {
     if !propre {
         return false;
     }
+    // Pas de périphérique de Windows (`CON`, `NUL`, `COM1`…) : ce n'est pas un fichier que l'utilisateur a désigné.
+    let peripherique = chemin.components().any(|c| match c {
+        std::path::Component::Normal(nom) => nom.to_str().is_some_and(crate::donnees::nom_de_peripherique),
+        _ => false,
+    });
+    if peripherique {
+        return false;
+    }
     let couvrants: Vec<&Path> = chemin.ancestors().filter(|a| accordes.contains(*a)).collect();
     if couvrants.is_empty() {
         return false;
@@ -582,6 +590,30 @@ mod tests {
 
     fn accordes(chemins: &[&Path]) -> HashSet<PathBuf> {
         chemins.iter().map(|c| c.to_path_buf()).collect()
+    }
+
+    /// Sous Windows, `CON`, `NUL`, `COM1`… (avec ou sans extension) sont des périphériques, pas des fichiers : lire
+    /// l'un bloque, y écrire jette les données. Aucun n'est accordé, même sous un dossier choisi.
+    #[test]
+    fn un_nom_de_peripherique_n_est_jamais_accorde() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = temp.path().join("Documents");
+        std::fs::create_dir(&dossier).unwrap();
+        let choisis = accordes(&[&dossier]);
+        for nom in ["CON", "nul.txt", "COM1", "lpt3.dat", "aux "] {
+            assert!(!est_accorde(&choisis, &dossier.join(nom)), "{nom}");
+            assert!(
+                !est_accorde(&choisis, &dossier.join(nom).join("fichier.md")),
+                "{nom}\\fichier.md"
+            );
+            assert!(
+                !est_accorde(&choisis, &dossier.join("sous").join(nom)),
+                "sous\\{nom}"
+            );
+        }
+        for nom in ["console.md", "note.md", "communiqué.txt", "com10"] {
+            assert!(est_accorde(&choisis, &dossier.join(nom)), "{nom}");
+        }
     }
 
     #[test]

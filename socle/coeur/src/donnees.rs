@@ -163,6 +163,32 @@ pub fn chemin_lisible(chemin: &Path) -> String {
     }
 }
 
+/// Ce nom de fichier ou de dossier désigne-t-il un périphérique de Windows (`CON`, `NUL`, `COM1`…) ? Windows le lit
+/// ainsi quelle que soit l'extension (`nul.txt`) et malgré les espaces et les points qui le terminent : un fichier de
+/// ce nom ne se lit ni ne s'écrit, il s'adresse au périphérique.
+pub fn nom_de_peripherique(nom: &str) -> bool {
+    // Windows retire les espaces et les points de la fin, puis lit ce qui précède le premier point.
+    let nom = nom.trim_end_matches([' ', '.']);
+    let base = nom.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    let base = base.to_ascii_uppercase();
+    if matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    // COM0 à COM9 et LPT0 à LPT9, et leurs formes en exposant (COM¹, LPT²…).
+    ["COM", "LPT"].iter().any(|prefixe| {
+        base.strip_prefix(prefixe).is_some_and(|numero| {
+            let mut caracteres = numero.chars();
+            matches!(
+                (caracteres.next(), caracteres.next()),
+                (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+            )
+        })
+    })
+}
+
 /// Combien de noms sont essayés avant de renoncer : chacun n'est pris que par un reste d'une écriture coupée.
 const ESSAIS_PROVISOIRE: usize = 1000;
 
@@ -298,6 +324,50 @@ mod tests {
         ecrire_entier(&chemin, b"deux").unwrap();
         assert_eq!(fs::read_to_string(&chemin).unwrap(), "deux");
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn les_noms_de_peripherique_de_windows_se_reconnaissent() {
+        for nom in [
+            "con",
+            "CON",
+            "Prn",
+            "aux",
+            "nul",
+            "NUL.txt",
+            "nul.tar.gz",
+            "nul ",
+            "nul.",
+            "con .txt",
+            "COM1",
+            "com9",
+            "COM0",
+            "lpt1.dat",
+            "LPT9",
+            "COM\u{b9}",
+            "lpt\u{b2}.md",
+            "CONIN$",
+            "conout$",
+        ] {
+            assert!(nom_de_peripherique(nom), "{nom:?}");
+        }
+        for nom in [
+            "",
+            "console",
+            "nulle.txt",
+            "com10",
+            "com",
+            "lpt",
+            "communiqué.md",
+            "aux1",
+            "a.nul",
+            "document.md",
+            "con-1",
+            "annuaire",
+            "COMPTE.txt",
+        ] {
+            assert!(!nom_de_peripherique(nom), "{nom:?}");
+        }
     }
 
     #[test]
