@@ -153,9 +153,15 @@ pub fn lancement(exe: &Path, dossier: &Dossier, temporaire: Option<&Path>) -> La
         return Lancement::Developpement;
     };
     let liste = lire_liste(dossier_exe).ok().flatten();
-    let complet = liste
-        .as_ref()
-        .is_some_and(|noms| manquants(dossier_exe, noms).is_empty());
+    // L'exe en cours peut porter un autre nom (« Aria-X (1).exe ») : `installer` le copie sous le bon, il ne manque pas.
+    let exe_livre = nom_exe();
+    let complet = liste.as_ref().is_some_and(|noms| {
+        manquants(
+            dossier_exe,
+            noms.iter().filter(|n| !n.eq_ignore_ascii_case(&exe_livre)),
+        )
+        .is_empty()
+    });
     let dans_le_temporaire = temporaire.is_some_and(|t| dossier_exe.starts_with(t));
     if dossier_d_apercu(dossier_exe) || (dans_le_temporaire && !complet) {
         return Lancement::ADecompresser;
@@ -316,13 +322,39 @@ fn preparer_et_echanger(
 fn poser(chemins: &Chemins, noms: &[String]) -> Result<(), Echec> {
     fs::create_dir_all(&chemins.programme)
         .map_err(|e| Echec(format!("Les fichiers n'ont pas pu être copiés : {e}")))?;
-    if let Some(version) = version_installee(&chemins.programme) {
+    let installee = version_installee(&chemins.programme);
+    // Réinstaller la même version (pour réparer) ne remplace pas la version gardée par une copie de celle-ci.
+    let meme_version = installee.is_some() && installee == version_installee(&chemins.travail);
+    if let Some(version) = installee.filter(|_| !meme_version) {
         garder(&chemins.programme, &version, &chemins.versions)
             .map_err(|e| Echec(format!("La version installée n'a pas pu être mise de côté : {e}")))?;
     }
+    // Ce que la version installée livrait, avant que ses fichiers soient remplacés.
+    let livres_avant = lire_liste(&chemins.programme).ok().flatten().unwrap_or_default();
     let mut tous = noms.to_vec();
     tous.push(LISTE.to_owned());
-    echanger(&chemins.travail, &chemins.programme, &tous)
+    echanger(&chemins.travail, &chemins.programme, &tous)?;
+    retirer_les_fichiers_en_trop(&chemins.programme, &livres_avant, &tous);
+    Ok(())
+}
+
+/// Écarte de `programme\` ce que l'ancienne version livrait et que la nouvelle ne livre plus : un fichier renommé par
+/// la nouvelle version, une bibliothèque abandonnée. Il passe en « .ancien » (comme un fichier remplacé, car il peut
+/// être encore ouvert) et part au prochain [`nettoyer`] ; l'ancienne version gardée le possède toujours. Un fichier
+/// qui n'était pas dans l'ancienne liste, ajouté par l'utilisateur, n'est jamais touché.
+fn retirer_les_fichiers_en_trop(programme: &Path, avant: &[String], apres: &[String]) {
+    for nom in avant {
+        if apres.iter().any(|n| n.eq_ignore_ascii_case(nom)) {
+            continue;
+        }
+        let place = programme.join(nom);
+        if place.is_file() {
+            let ancien = suffixe(&place, SUFFIXE_ANCIEN);
+            let _ = fs::remove_file(&ancien);
+            // Pas écartable (ouvert, verrouillé) : il reste, et la désinstallation le dira.
+            let _ = fs::rename(&place, &ancien);
+        }
+    }
 }
 
 /// Copie la version installée dans `versions`, sous son numéro, et retire les versions gardées avant elle. La copie
@@ -733,6 +765,73 @@ mod tests {
         fs::create_dir_all(&essai).unwrap();
         fs::write(essai.join(nom_exe()), "exe").unwrap();
         assert!(!propose(&essai.join(nom_exe())), "sans liste");
+    }
+
+    #[test]
+    fn un_exe_renomme_propose_quand_meme_l_installation() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join("donnees"));
+        let source = temp.path().join("zip");
+        zip(&source, "1.0.0", "exe");
+        // Téléchargé deux fois : « Aria-Essai (1).exe ». L'installation le prévoit, le lancement doit aussi.
+        let renomme = source.join("Aria-Essai (1).exe");
+        fs::rename(source.join(nom_exe()), &renomme).unwrap();
+        assert_eq!(
+            lancement(&renomme, &dossier, Some(&temp.path().join("temp"))),
+            Lancement::AInstaller
+        );
+        // Un autre fichier de la liste qui manque reste un zip décompressé à moitié.
+        fs::remove_file(source.join("LICENCES-TIERS.txt")).unwrap();
+        assert_eq!(lancement(&renomme, &dossier, None), Lancement::ADecompresser);
+    }
+
+    #[test]
+    fn reinstaller_la_meme_version_garde_la_version_precedente() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemins = chemins(&temp.path().join("donnees"));
+        for (version, contenu) in [("1.0.0", "exe 1"), ("1.1.0", "exe 2"), ("1.1.0", "exe 2 réparé")] {
+            let source = temp.path().join(format!("zip-{contenu}"));
+            zip(&source, version, contenu);
+            installer(&source.join(nom_exe()), &chemins).unwrap();
+        }
+        // La réparation de la 1.1.0 ne remplace pas la 1.0.0 gardée par une copie de la 1.1.0.
+        let gardee = chemins.versions.join("1.0.0");
+        assert_eq!(fs::read_to_string(gardee.join(nom_exe())).unwrap(), "exe 1");
+        assert!(!chemins.versions.join("1.1.0").exists());
+        assert_eq!(
+            fs::read_to_string(chemins.programme.join(nom_exe())).unwrap(),
+            "exe 2 réparé"
+        );
+    }
+
+    #[test]
+    fn une_mise_a_jour_retire_ce_que_la_nouvelle_version_ne_livre_plus() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemins = chemins(&temp.path().join("donnees"));
+        let premier = temp.path().join("v1");
+        zip(&premier, "1.0.0", "exe 1");
+        // La version 1 livre aussi une bibliothèque, que la version 2 ne livre plus.
+        fs::write(premier.join("ancienne.dll"), "dll").unwrap();
+        let liste = fs::read_to_string(premier.join(LISTE)).unwrap();
+        fs::write(premier.join(LISTE), format!("{liste}\nancienne.dll")).unwrap();
+        installer(&premier.join(nom_exe()), &chemins).unwrap();
+        assert!(chemins.programme.join("ancienne.dll").is_file());
+
+        let second = temp.path().join("v2");
+        zip(&second, "2.0.0", "exe 2");
+        installer(&second.join(nom_exe()), &chemins).unwrap();
+        // Elle ne reste pas sous son nom (elle bloquerait une élévation), mais l'ancienne version la garde.
+        assert!(!chemins.programme.join("ancienne.dll").exists());
+        assert!(chemins.programme.join("ancienne.dll.ancien").is_file());
+        assert!(chemins.versions.join("1.0.0").join("ancienne.dll").is_file());
+        nettoyer(&chemins.programme);
+        assert!(!chemins.programme.join("ancienne.dll.ancien").exists());
+        // Ce que la nouvelle version livre est resté.
+        assert_eq!(
+            fs::read_to_string(chemins.programme.join(nom_exe())).unwrap(),
+            "exe 2"
+        );
+        assert!(chemins.programme.join("LICENCES-TIERS.txt").is_file());
     }
 
     #[test]
