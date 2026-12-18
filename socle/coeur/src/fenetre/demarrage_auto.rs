@@ -153,7 +153,8 @@ pub fn lire_demarrage_auto(etat: State<'_, Etat>) -> bool {
 }
 
 /// Coche ou décoche « Démarrer avec Windows », et renvoie l'état relu ensuite.
-#[tauri::command(rename = "socle_regler_demarrage_auto")]
+// Sur un fil à part : une appli élevée attend la réponse à la demande de Windows, puis la fin de la copie élevée.
+#[tauri::command(async, rename = "socle_regler_demarrage_auto")]
 pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool) -> Result<bool, String> {
     inscrire(&etat.dossier, actif)
         .map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))?;
@@ -167,4 +168,25 @@ pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool)
     super::icone::relire_demarrage(&app);
     let _ = app.emit_to(MENU, "etat-icone", ());
     Ok(est_actif(&etat.dossier))
+}
+
+#[cfg(test)]
+mod tests {
+    /// `inscrire` peut attendre la réponse à la demande de Windows, puis la fin de la copie élevée (jusqu'à 300 s) : sur
+    /// le fil de la fenêtre, cocher « Démarrer avec Windows » la figerait, avec son menu et son icône. Comme
+    /// `installer` et `desinstaller`, la commande tourne sur un fil à part.
+    #[test]
+    fn regler_le_demarrage_ne_fige_pas_la_fenetre() {
+        let source = include_str!("demarrage_auto.rs");
+        let lignes: Vec<&str> = source.lines().map(str::trim).collect();
+        let fonction = lignes
+            .iter()
+            .position(|l| l.starts_with("pub fn regler_demarrage_auto"))
+            .unwrap();
+        let attribut = lignes[fonction - 1];
+        assert!(
+            attribut.starts_with("#[tauri::command(async"),
+            "attribut de regler_demarrage_auto : {attribut}"
+        );
+    }
 }
