@@ -200,7 +200,7 @@ pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
     if !maj.page.starts_with(&format!("{}/", mises_a_jour::depot())) {
         return Err("adresse de la page refusée".to_owned());
     }
-    Command::new("explorer")
+    Command::new(super::explorateur())
         .arg(&maj.page)
         .spawn()
         .map(|_| ())

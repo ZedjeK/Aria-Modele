@@ -149,7 +149,7 @@ pub fn webview2_absent() {
     let reponse = unsafe { MessageBoxW(None, &texte, &titre, MB_YESNO | MB_ICONERROR) };
     if reponse == IDYES {
         // Le navigateur par défaut ; s'il ne s'ouvre pas, l'adresse est écrite dans le message.
-        let _ = Command::new("explorer").arg(PAGE_WEBVIEW2).spawn();
+        let _ = Command::new(super::explorateur()).arg(PAGE_WEBVIEW2).spawn();
     }
 }
 
