@@ -603,6 +603,12 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         desinstallation::finir(&dossier, processus, effacer, appli.garder_a_l_effacement);
         return Ok(());
     }
+    // Second lancement d'une proposition d'installation refusée : ni fenêtre ni Tauri ; il retire le profil de WebView2
+    // une fois l'appli fermée, et s'arrête.
+    if let Some(processus) = crate::installation::retrait_demande(&arguments) {
+        installation::retirer_apres_la_fin_de_l_appli(&dossier, processus);
+        return Ok(());
+    }
     // Copie élevée pour une seule opération : ni fenêtre, ni Tauri, ni journal ; elle répond et s'arrête.
     #[cfg(feature = "droits")]
     {
@@ -918,7 +924,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             desinstallation::a_la_sortie(&etat);
             // Proposition refusée : le profil de sa fenêtre, seul reste dans les données, part avec elle.
             if etat.installation_proposee {
-                crate::installation::retirer_le_profil_de_la_proposition(&etat.dossier);
+                installation::retirer_apres_sortie(&etat.dossier);
             }
         }
     });

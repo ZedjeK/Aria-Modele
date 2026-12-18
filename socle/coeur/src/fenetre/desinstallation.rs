@@ -416,6 +416,11 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, 
     }
 }
 
+/// Attend la fin d'un processus, au plus `delai` (voir `systeme::attendre_fin`).
+pub(super) fn attendre_fin(processus: u32, delai: Duration) -> bool {
+    systeme::attendre_fin(processus, delai)
+}
+
 /// L'appli tourne-t-elle avec les droits administrateur ?
 fn droits_admin() -> bool {
     #[cfg(feature = "droits")]

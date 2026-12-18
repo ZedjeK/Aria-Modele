@@ -454,18 +454,59 @@ pub fn nettoyer(programme: &Path) {
     }
 }
 
-/// Combien de fois, et à quel rythme, le retrait du profil de la proposition réessaie : WebView2 ferme son processus
-/// un instant après la fenêtre, et garde ses fichiers jusque-là.
+/// Argument du second lancement de l'exe qui retire le profil d'une proposition refusée, suivi du numéro du processus
+/// de l'appli à attendre.
+pub const ARGUMENT_RETIRER_PROFIL: &str = "--retirer-profil-proposition";
+
+/// Le numéro du processus à attendre, si l'exe a été lancé pour retirer le profil d'une proposition refusée.
+pub fn retrait_demande<I, S>(arguments: I) -> Option<u32>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut suite = arguments.into_iter();
+    while let Some(argument) = suite.next() {
+        if argument.as_ref().eq_ignore_ascii_case(ARGUMENT_RETIRER_PROFIL) {
+            return suite.next().and_then(|n| n.as_ref().parse().ok());
+        }
+    }
+    None
+}
+
+/// La commande du second lancement : le même exe, sans fenêtre ni console, détaché de celui qui le lance. Son dossier
+/// courant est `dossier_neutre` : un processus dont le dossier courant serait dans le dossier de données l'empêcherait
+/// de partir.
+pub fn commande_de_retrait(exe: &Path, processus: u32, dossier_neutre: &Path) -> std::process::Command {
+    use std::process::{Command, Stdio};
+
+    let mut commande = Command::new(exe);
+    commande
+        .arg(ARGUMENT_RETIRER_PROFIL)
+        .arg(processus.to_string())
+        .current_dir(dossier_neutre)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// Pas de console pour ce lancement.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        commande.creation_flags(CREATE_NO_WINDOW);
+    }
+    commande
+}
+
+/// Combien de fois, et à quel rythme, l'appli qui se ferme réessaie de retirer le profil de la proposition : un
+/// repli, si le second lancement ne part pas.
 const ESSAIS_RETRAIT: u32 = 20;
 const PAUSE_RETRAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// Après « Annuler » à la proposition d'installation : « Annuler ferme l'appli sans rien installer » ne doit rien
-/// laisser dans les données. Le seul reste est le profil que WebView2 a posé pour la fenêtre de la proposition
-/// (`cache\webview`) : il part avec le dossier de données, mais seulement si c'est tout ce que celui-ci contient.
-/// Un dossier où l'appli a déjà tourné (réglages, journal, sauvegardes, secrets, programme installé) n'est jamais
-/// touché, pas plus qu'une appli installée dont le programme est ailleurs. Au mieux : un fichier encore tenu par
-/// WebView2 après les essais reste, et le prochain lancement n'en souffre pas.
-pub fn retirer_le_profil_de_la_proposition(dossier: &Dossier) {
+/// Le dossier de données ne contient-il que le profil que WebView2 a posé pour la fenêtre d'une proposition
+/// d'installation (`cache\webview`), sans programme installé ? Un dossier où l'appli a déjà tourné (réglages,
+/// journal, sauvegardes, secrets, programme installé) n'est jamais dans ce cas, pas plus qu'une appli installée dont
+/// le programme est ailleurs.
+pub fn profil_seul_dans_les_donnees(dossier: &Dossier) -> bool {
     let seul_dedans = |dans: &Path, nom: Option<&std::ffi::OsStr>| {
         let noms: Vec<_> = fs::read_dir(dans)
             .map(|entrees| entrees.flatten().map(|e| e.file_name()).collect())
@@ -473,20 +514,34 @@ pub fn retirer_le_profil_de_la_proposition(dossier: &Dossier) {
         noms.len() == 1 && nom.is_some_and(|n| noms.first().is_some_and(|premier| premier == n))
     };
     let cache = dossier.cache();
-    let rien_d_autre = !dossier.programme().join(nom_exe()).exists()
+    !dossier.programme().join(nom_exe()).exists()
         && seul_dedans(dossier.racine(), cache.file_name())
-        && seul_dedans(&cache, dossier.cache_webview().file_name());
-    if !rien_d_autre {
-        return;
+        && seul_dedans(&cache, dossier.cache_webview().file_name())
+}
+
+/// Après « Annuler » à la proposition d'installation : « Annuler ferme l'appli sans rien installer » ne doit rien
+/// laisser dans les données. Le seul reste est le profil de WebView2 ([`profil_seul_dans_les_donnees`]) : il part avec
+/// le dossier de données, en `essais` essais espacés de `pause`, car WebView2 ferme ses processus un instant après la
+/// fenêtre et garde ses fichiers jusque-là. Vrai si le dossier est parti ; faux s'il n'y avait rien à retirer, ou si un
+/// fichier est resté tenu : le prochain lancement n'en souffre pas.
+pub fn retirer_le_profil_apres(dossier: &Dossier, essais: u32, pause: std::time::Duration) -> bool {
+    if !profil_seul_dans_les_donnees(dossier) {
+        return false;
     }
-    for essai in 0..ESSAIS_RETRAIT {
+    for essai in 0..essais {
         if fs::remove_dir_all(dossier.racine()).is_ok() {
-            return;
+            return true;
         }
-        if essai + 1 < ESSAIS_RETRAIT {
-            std::thread::sleep(PAUSE_RETRAIT);
+        if essai + 1 < essais {
+            std::thread::sleep(pause);
         }
     }
+    false
+}
+
+/// [`retirer_le_profil_apres`], avec le court délai de l'appli qui se ferme.
+pub fn retirer_le_profil_de_la_proposition(dossier: &Dossier) -> bool {
+    retirer_le_profil_apres(dossier, ESSAIS_RETRAIT, PAUSE_RETRAIT)
 }
 
 /// L'exe d'un lancement venu se joindre à l'appli ouverte (instance unique) : le premier de ses arguments, rendu complet
@@ -800,6 +855,79 @@ mod tests {
             retirer_le_profil_de_la_proposition(dossier);
             assert!(dossier.cache_webview().is_dir(), "{}", dossier.racine().display());
         }
+    }
+
+    #[test]
+    fn le_retrait_du_profil_se_demande_par_un_argument_et_un_numero_de_processus() {
+        let args = |parties: &[&str]| parties.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            retrait_demande(args(&[ARGUMENT_RETIRER_PROFIL, "4242"])),
+            Some(4242)
+        );
+        assert_eq!(
+            retrait_demande(args(&["--autre", "--RETIRER-PROFIL-PROPOSITION", "7"])),
+            Some(7),
+            "la casse ne compte pas"
+        );
+        assert_eq!(retrait_demande(args(&["--silencieux"])), None);
+        assert_eq!(
+            retrait_demande(args(&[ARGUMENT_RETIRER_PROFIL])),
+            None,
+            "sans numéro"
+        );
+        assert_eq!(
+            retrait_demande(args(&[ARGUMENT_RETIRER_PROFIL, "abc"])),
+            None,
+            "numéro illisible"
+        );
+        assert_eq!(retrait_demande(Vec::<String>::new()), None);
+    }
+
+    #[test]
+    fn le_second_lancement_part_d_un_dossier_qui_ne_sera_pas_efface() {
+        let neutre = std::env::temp_dir();
+        let exe = neutre.join(nom_exe());
+        let commande = commande_de_retrait(&exe, 4242, &neutre);
+        assert_eq!(commande.get_program(), exe.as_os_str());
+        let arguments: Vec<_> = commande.get_args().collect();
+        assert_eq!(arguments, [ARGUMENT_RETIRER_PROFIL, "4242"]);
+        // Un processus dont le dossier courant est dans le dossier de données l'empêcherait de partir.
+        assert_eq!(commande.get_current_dir(), Some(neutre.as_path()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn le_retrait_attend_que_webview2_libere_ses_fichiers() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        profil_de_la_proposition(&dossier);
+        let tenu = dossier
+            .cache_webview()
+            .join("EBWebView")
+            .join("Default")
+            .join("Preferences");
+        // Un fichier que WebView2 tient ouvert, sans partage : il ne se supprime pas tant qu'il l'est.
+        let fichier = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&tenu)
+            .unwrap();
+        assert!(
+            !retirer_le_profil_apres(&dossier, 3, Duration::from_millis(10)),
+            "tenu pendant tous les essais : rien n'est parti"
+        );
+        assert!(dossier.cache_webview().is_dir());
+        // WebView2 finit un instant plus tard : le retrait, qui réessayait, aboutit.
+        let liberer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(fichier);
+        });
+        assert!(retirer_le_profil_apres(&dossier, 60, Duration::from_millis(50)));
+        liberer.join().unwrap();
+        assert!(!dossier.racine().exists());
     }
 
     #[test]
