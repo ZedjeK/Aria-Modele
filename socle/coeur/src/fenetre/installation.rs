@@ -83,6 +83,35 @@ pub fn infos_installation(app: AppHandle, etat: State<'_, Etat>) -> InfosInstall
     }
 }
 
+/// Combien de temps le second lancement attend la fin de l'appli, puis réessaie de retirer le profil de WebView2.
+const ATTENTE_DE_L_APPLI: std::time::Duration = std::time::Duration::from_secs(30);
+const ESSAIS_DU_SECOND_LANCEMENT: u32 = 75;
+const PAUSE_DU_SECOND_LANCEMENT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// À la fermeture d'une proposition refusée : le profil de WebView2, seul reste dans les données, part avec elles.
+/// WebView2 ne libère ses fichiers que quelques secondes après la fin de l'appli : un second lancement de l'exe,
+/// détaché et sans fenêtre, attend cette fin puis le retire ([`retirer_apres_la_fin_de_l_appli`]). Si ce lancement
+/// ne part pas, l'appli essaie elle-même un instant avant de s'arrêter.
+pub fn retirer_apres_sortie(dossier: &Dossier) {
+    if !installation::profil_seul_dans_les_donnees(dossier) {
+        return;
+    }
+    let lance = std::env::current_exe().and_then(|exe| {
+        installation::commande_de_retrait(&exe, std::process::id(), &std::env::temp_dir()).spawn()
+    });
+    if lance.is_err() {
+        installation::retirer_le_profil_de_la_proposition(dossier);
+    }
+}
+
+/// Le second lancement (`--retirer-profil-proposition <numéro>`) : attend la fin de l'appli qui l'a lancé, puis retire
+/// le profil de WebView2 si c'est tout ce que contient le dossier de données, avec les mêmes garde-fous.
+pub fn retirer_apres_la_fin_de_l_appli(dossier: &Dossier, processus: u32) {
+    if super::desinstallation::attendre_fin(processus, ATTENTE_DE_L_APPLI) {
+        installation::retirer_le_profil_apres(dossier, ESSAIS_DU_SECOND_LANCEMENT, PAUSE_DU_SECOND_LANCEMENT);
+    }
+}
+
 /// L'appli tourne-t-elle avec les droits administrateur ? Sans fonction en option : une appli qui lance un moteur le
 /// passe à `moteurs::a_lancer`. Faux hors de Windows.
 #[must_use]
