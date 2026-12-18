@@ -511,6 +511,11 @@ La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`socle_enregist
 appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée
 à la fois par la fenêtre et par l'appli prend celle de la fenêtre. La fenêtre, elle, ne les relit qu'à son ouverture.
 
+Pour changer un réglage depuis Rust, l'appli passe par `Reglages::modifier(&dossier, |reglages| …)` : il lit, change et
+écrit d'un seul tenant, et une écriture en même temps (une commande `async` et une case cochée dans les Paramètres)
+attend son tour au lieu d'effacer le changement de l'autre. `Reglages::charger` suivi de `enregistrer` laisse, lui, passer
+une écriture entre les deux.
+
 ### Page d'ouverture et assistant de l'appli
 
 La fenêtre s'ouvre sur la première page des familles de l'appli ; `accueil="plateau"` en choisit une autre. Une appli

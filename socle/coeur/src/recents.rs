@@ -10,6 +10,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,9 @@ pub const MAXIMUM: u32 = crate::reglages::FICHIERS_RECENTS_MAX;
 struct Contenu {
     chemins: Vec<PathBuf>,
 }
+
+/// Deux changements de la liste en même temps n'en perdent aucun : chaque « lire, changer, écrire » prend ce verrou.
+static VERROU: Mutex<()> = Mutex::new(());
 
 fn chemin_liste(dossier: &Dossier) -> PathBuf {
     dossier.racine().join(FICHIER_RECENTS)
@@ -82,6 +86,7 @@ pub fn noter(dossier: &Dossier, chemin: &Path, nombre: u32) -> Result<(), Erreur
             io::Error::from(io::ErrorKind::InvalidInput),
         ));
     }
+    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
     ecrire(dossier, avec_en_tete(lire(dossier), chemin, nombre))
 }
 
@@ -90,6 +95,7 @@ pub fn noter(dossier: &Dossier, chemin: &Path, nombre: u32) -> Result<(), Erreur
 /// # Errors
 /// L'écriture de `recents.json`.
 pub fn couper(dossier: &Dossier, nombre: u32) -> Result<(), Erreur> {
+    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
     let mut liste = lire(dossier);
     let garder = usize::try_from(nombre.clamp(1, MAXIMUM)).unwrap_or(1);
     if liste.len() <= garder {
@@ -104,6 +110,7 @@ pub fn couper(dossier: &Dossier, nombre: u32) -> Result<(), Erreur> {
 /// # Errors
 /// L'écriture de `recents.json`.
 pub fn vider(dossier: &Dossier) -> Result<(), Erreur> {
+    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
     ecrire(dossier, Vec::new())
 }
 
@@ -116,6 +123,26 @@ mod tests {
         let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
         dossier.preparer().unwrap();
         (temp, dossier)
+    }
+
+    #[test]
+    fn des_fichiers_notes_en_meme_temps_se_gardent_tous() {
+        let (_temp, dossier) = dossier();
+        let (fils, tours) = (8, 2);
+        let depart = std::sync::Barrier::new(fils);
+        std::thread::scope(|portee| {
+            for fil in 0..fils {
+                let (dossier, depart) = (&dossier, &depart);
+                portee.spawn(move || {
+                    depart.wait();
+                    for tour in 0..tours {
+                        let chemin = PathBuf::from(format!(r"C:\Docs\{fil}-{tour}.md"));
+                        noter(dossier, &chemin, 100).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(lire(&dossier).len(), fils * tours);
     }
 
     #[test]
