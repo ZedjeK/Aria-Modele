@@ -6,6 +6,38 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.16.4
+
+Quatre durcissements issus d'une revue de sécurité du socle, sans fonction nouvelle. Mets à jour : la PR « Monter le
+socle » suffit, là où elle s'ouvre, et aucun fichier du socle commun ne change.
+
+- **Droits** : la copie élevée ne suit plus les redirections (jonctions, liens) de son dossier de travail, qui est dans le
+  profil de l'utilisateur ; elle s'arrête sans rien lire ni écrire si l'un d'eux en est une, et demande à Windows de ne
+  plus suivre les jonctions posées sans droits.
+- **Fenêtre** : l'Explorateur de Windows se lance par son chemin entier, aux trois endroits où il l'était par son nom
+  seul (liens, notes de version, page de WebView2).
+- **Fichiers** : un nom de périphérique de Windows (`CON`, `NUL`, `COM1`, avec ou sans extension) n'est jamais un chemin
+  accordé, même sous un dossier choisi par l'utilisateur.
+- **Dépendances** : `sha2`, qui calcule les empreintes des téléchargements et des mises à jour, quitte la 0.11.2 que
+  crates.io a retirée pour la 0.11.3.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #370 | Droits : la copie élevée ne suit pas les redirections de son dossier de travail |
+| #371 | Fenêtre : l'Explorateur se lance par son chemin entier |
+| #372 | Fichiers : un nom de périphérique de Windows n'est jamais un chemin accordé |
+| #373 | Dépendances : sha2 passe de la 0.11.2, retirée de crates.io, à la 0.11.3 |
+
+### À reporter dans les applis
+
+**Socle commun** : aucun fichier ne change.
+
+**Recette** : la copie élevée n'a pas été rejouée avec une vraie élévation (UAC) : les tests du socle couvrent la
+logique, pas Windows. À jouer dans Windows Sandbox sur une appli qui élève à la demande (module `droits`), avec une
+opération déclarée.
+
 ## v2.16.3
 
 Deux changements : le retrait du profil WebView2 après un « Annuler » à la proposition d'installation, que l'essai
