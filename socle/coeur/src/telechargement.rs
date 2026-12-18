@@ -126,11 +126,20 @@ fn hexa(octets: &[u8]) -> String {
     octets.iter().map(|o| format!("{o:02x}")).collect()
 }
 
-/// Le client HTTPS du socle ; la connexion seule est bornée, un gros fichier pouvant prendre longtemps. Le jeton
+/// Le plus long silence toléré en plein transfert : au-delà, il est coupé, et le partiel reste pour la reprise. C'est
+/// aussi le plus long qu'une annulation attend quand le transfert a calé.
+const DELAI_LECTURE: Duration = Duration::from_secs(20);
+
+/// Ce que dit un téléchargement arrêté par l'utilisateur.
+const ANNULE: &str = "téléchargement annulé ; il reprendra où il en était";
+
+/// Le client HTTPS du socle ; la connexion et chaque lecture sont bornées, mais pas le total, un gros fichier pouvant
+/// prendre longtemps tant que les données arrivent. Le jeton
 /// éventuel ne suit une redirection que vers le même hôte, en HTTPS.
 fn client() -> Agent {
     http::configuration()
         .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(DELAI_LECTURE))
         .redirect_auth_headers(RedirectAuthHeaders::SameHost)
         .build()
         .into()
@@ -208,11 +217,15 @@ fn telecharger_par(
     let mut tampon = vec![0u8; 256 * 1024];
     loop {
         if annulee() {
-            return Err("téléchargement annulé ; il reprendra où il en était".to_owned());
+            return Err(ANNULE.to_owned());
         }
-        let lu = flux
-            .read(&mut tampon)
-            .map_err(|e| format!("téléchargement coupé : {e}"))?;
+        let lu = match flux.read(&mut tampon) {
+            Ok(lu) => lu,
+            // Un transfert qui cale est coupé après `DELAI_LECTURE` ; si l'utilisateur avait annulé entre-temps, c'est
+            // l'annulation qu'il lit.
+            Err(_) if annulee() => return Err(ANNULE.to_owned()),
+            Err(e) => return Err(format!("téléchargement coupé : {e}")),
+        };
         if lu == 0 {
             break;
         }
@@ -237,6 +250,16 @@ fn telecharger_par(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_transfert_qui_cale_est_coupe_au_lieu_d_attendre_sans_fin() {
+        let agent = client();
+        let delais = agent.config().timeouts();
+        assert_eq!(agent.config().timeout_per_read(), Some(DELAI_LECTURE));
+        // Le total n'est pas borné : un gros modèle peut prendre longtemps tant que les données arrivent.
+        assert_eq!(delais.global, None);
+        assert_eq!(delais.recv_body, None);
+    }
 
     #[test]
     fn la_verification_regarde_la_taille_et_l_empreinte() {
