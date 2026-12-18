@@ -33,6 +33,10 @@ pub struct Operation {
     pub genre: String,
     /// Ce qui s'est passé, en une ligne.
     pub bilan: String,
+    /// Les champs que cette version ne connaît pas (une ancienne version de l'appli en écrivait d'autres, comme un
+    /// lien vers un rapport) : ils sont gardés tels quels à chaque réécriture du journal.
+    #[serde(flatten)]
+    pub autres: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Deux écritures du journal en même temps n'en perdent aucune.
@@ -78,6 +82,7 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
         date: quand.format(FORME_DATE).unwrap_or_default(),
         genre: genre.to_owned(),
         bilan: bilan.to_owned(),
+        autres: serde_json::Map::new(),
     });
     if operations.len() > OPERATIONS_MAX {
         operations.drain(..operations.len() - OPERATIONS_MAX);
@@ -203,6 +208,22 @@ mod tests {
         fs::write(dossier.journal(), "abîmé ensuite").unwrap();
         consigner(&dossier, "essai", "second");
         assert_eq!(fs::read_to_string(temp.path().join(ILLISIBLE)).unwrap(), ancien);
+    }
+
+    #[test]
+    fn les_champs_d_un_ancien_journal_survivent_a_la_reecriture() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        let ancien = r#"[{"date":"2026-11-21T19:05:00+01:00","type":"analyse","bilan":"fait","rapport":"rapport-1.md"}]"#;
+        fs::write(dossier.journal(), ancien).unwrap();
+        consigner(&dossier, "essai", "nouvelle ligne");
+        let brut: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dossier.journal()).unwrap()).unwrap();
+        assert_eq!(brut[0]["rapport"], "rapport-1.md");
+        assert_eq!(brut[1]["bilan"], "nouvelle ligne");
+        assert!(brut[1].get("rapport").is_none());
+        // Un journal d'une ancienne version qui se lit n'est pas mis de côté comme illisible.
+        assert!(!temp.path().join(ILLISIBLE).exists());
     }
 
     #[test]
