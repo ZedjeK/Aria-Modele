@@ -754,7 +754,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, _dossier| {
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, dossier_courant| {
             // `--quitter` : l'appli se ferme comme par « Quitter ».
             if demarrage::quitter_demande(arguments.iter().skip(1)) {
                 let etat = app.state::<Etat>();
@@ -762,6 +762,27 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                     journal::consigner(&etat.dossier, "arrêt", "fermeture demandée par --quitter");
                 }
                 app.exit(0);
+                return;
+            }
+            // L'exe d'un zip décompressé, lancé pendant que l'appli tourne : il ne peut pas proposer de s'installer. Le dire,
+            // au lieu de ramener la fenêtre sans un mot, comme si rien ne s'était passé.
+            let etat = app.state::<Etat>();
+            if !etat.installation_proposee
+                && crate::installation::propose_de_s_installer(
+                    &arguments,
+                    &dossier_courant,
+                    &etat.dossier,
+                    Some(&std::env::temp_dir()),
+                )
+            {
+                journal::consigner(
+                    &etat.dossier,
+                    "lancement",
+                    "une version à installer a été lancée pendant que l'appli est ouverte : à quitter d'abord",
+                );
+                ramener(app);
+                // Sur un fil à part : la boîte attend un clic, et ce rappel ne doit pas bloquer l'appli.
+                std::thread::spawn(|| erreur_fatale::avertir(&erreur_fatale::texte_a_quitter()));
                 return;
             }
             if !demarrage::est_silencieux(arguments.iter().skip(1)) {
