@@ -787,21 +787,21 @@ try {
 
     Write-Host "`n15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR"
     $arbreProtection = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\proteger-depot.ps1'), [ref]$null, [ref]$null)
-    $fonctionPr = $arbreProtection.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Corps-PrOuvertesParActions' }, $true)
+    $fonctionPr = $arbreProtection.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Corps-OuverturePr' }, $true)
     Verifier ($null -ne $fonctionPr) 'proteger-depot.ps1 prévoit le corps du réglage'
     if ($null -ne $fonctionPr) {
         . ([scriptblock]::Create($fonctionPr.Extent.Text))
         $lu = { param([string]$defaut, [bool]$peut) [pscustomobject]@{ default_workflow_permissions = $defaut; can_approve_pull_request_reviews = $peut } }
         # Coupé : le corps rend le droit, et garde l'autre réglage tel qu'il était lu.
-        $corps = Corps-PrOuvertesParActions (& $lu 'read' $false)
+        $corps = Corps-OuverturePr (& $lu 'read' $false)
         Verifier ($null -ne $corps -and $corps.can_approve_pull_request_reviews -eq $true -and $corps.default_workflow_permissions -eq 'read') 'coupé : le droit est rendu, les droits par défaut restent en lecture'
-        $corps = Corps-PrOuvertesParActions (& $lu 'write' $false)
+        $corps = Corps-OuverturePr (& $lu 'write' $false)
         Verifier ($null -ne $corps -and $corps.default_workflow_permissions -eq 'write') 'coupé : des droits par défaut en écriture ne sont pas changés'
         # Déjà autorisé, ou réglage illisible : rien n'est envoyé.
-        Verifier ($null -eq (Corps-PrOuvertesParActions (& $lu 'read' $true))) 'déjà autorisé : rien à envoyer'
-        Verifier ($null -eq (Corps-PrOuvertesParActions $null)) 'réglage absent (404) : rien à envoyer'
-        Verifier ($null -eq (Corps-PrOuvertesParActions $true)) 'réponse vide : rien à envoyer'
-        Verifier ($null -eq (Corps-PrOuvertesParActions ([pscustomobject]@{ autre = 1 }))) 'réglage sans le champ : rien à envoyer'
+        Verifier ($null -eq (Corps-OuverturePr (& $lu 'read' $true))) 'déjà autorisé : rien à envoyer'
+        Verifier ($null -eq (Corps-OuverturePr $null)) 'réglage absent (404) : rien à envoyer'
+        Verifier ($null -eq (Corps-OuverturePr $true)) 'réponse vide : rien à envoyer'
+        Verifier ($null -eq (Corps-OuverturePr ([pscustomobject]@{ autre = 1 }))) 'réglage sans le champ : rien à envoyer'
     }
 }
 finally {

@@ -320,7 +320,7 @@ else {
 }
 
 # Le corps à envoyer pour que Actions puisse ouvrir des PR ; rien si c'est déjà le cas ou si le réglage ne se lit pas.
-function Corps-PrOuvertesParActions($jeton) {
+function Corps-OuverturePr($jeton) {
     $lisible = $jeton -and $jeton -isnot [bool] -and $jeton.PSObject.Properties['can_approve_pull_request_reviews']
     if (-not $lisible -or $jeton.can_approve_pull_request_reviews) { return $null }
     # Les droits par défaut du jeton sont renvoyés tels qu'ils ont été lus : seul le droit d'ouvrir des PR change.
@@ -336,7 +336,7 @@ function Corps-PrOuvertesParActions($jeton) {
 # réglage permet aussi à Actions d'approuver une PR, ce que le plan dit. Seul un dépôt qui a ce workflow est concerné ;
 # le dépôt modèle (celui qui a « squelettes ») ne le lance pas.
 if ($exiges -notcontains 'squelettes' -and (Lire "repos/$Depot/contents/.github/workflows/monter-socle.yml")) {
-    $corpsPr = Corps-PrOuvertesParActions $jetonActions
+    $corpsPr = Corps-OuverturePr $jetonActions
     if ($corpsPr) {
         Prevoir "Actions : peut ouvrir des PR, pour que « Monter le socle » ouvre la sienne (le même réglage lui permet aussi d'approuver une PR)" {
             Ecrire 'PUT' "repos/$Depot/actions/permissions/workflow" $corpsPr
