@@ -6,6 +6,53 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.16.2
+
+Sept défauts du socle, dont deux signalés par Aria Cockpit et cinq trouvés à la relecture du socle. Aucun fichier du
+socle commun ne change : la PR « Monter le socle » suffit, là où elle s'ouvre.
+
+- **Journal** : les champs qu'une ancienne version écrivait en plus (un lien vers un rapport, par exemple) survivent à
+  la réécriture du journal.
+- **Réglages et fichiers récents** : `Reglages::modifier` lit, change et écrit d'un seul tenant ; une commande `async`
+  et une case cochée dans les Paramètres, en même temps, ne s'effacent plus. La liste des fichiers récents est protégée
+  de la même façon.
+- **Installation et mise à jour** : ce que l'ancienne version livrait et que la nouvelle ne livre plus est écarté (en
+  `.ancien`, retiré au nettoyage suivant) ; réparer la version installée ne remplace plus la version gardée ; un exe
+  renommé (`Aria-X (1).exe`) propose l'installation au lieu de demander de décompresser.
+- **« Annuler » à la proposition d'installation** : le dossier de données n'est plus créé avant la réponse, et le profil
+  que WebView2 y a posé pour la fenêtre est retiré, s'il n'y a rien d'autre.
+- **Lancement** : l'exe d'un zip décompressé, lancé pendant que l'appli est ouverte, le dit et demande de la quitter
+  d'abord, au lieu de ramener l'ancienne fenêtre sans un mot.
+- **Démarrage avec Windows** : cocher la case ne fige plus la fenêtre d'une appli élevée en permanence.
+- **Téléchargement** : un transfert qui ne reçoit plus rien pendant 20 s est coupé, et « Annuler » reprend la main ; le
+  partiel reste pour la reprise.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #357 | Journal : les champs inconnus d'un ancien journal sont gardés. Pour Aria Cockpit |
+| #358 | Réglages et récents : un verrou pour lire, changer, écrire |
+| #359 | Installation : fichiers retirés, version gardée et exe renommé |
+| #362 | Démarrage avec Windows : la commande ne fige plus la fenêtre |
+| #363 | Téléchargement : un transfert qui cale est coupé et s'annule |
+| #361 | Lancement : un zip lancé pendant que l'appli est ouverte dit de la quitter |
+| #360 | Installation : « Annuler » ne laisse rien dans les données. Pour Aria Cockpit |
+
+### À reporter dans les applis
+
+**Socle commun** : aucun fichier ne change.
+
+**Code de l'appli**, facultatif : pour changer un réglage depuis Rust, passe par `Reglages::modifier(&dossier, |reglages| …)`
+(décrit dans `socle/LISEZ-MOI.md`) : `Reglages::charger` suivi de `enregistrer` laisse passer une écriture entre les
+deux. Une appli qui construit elle-même une `journal::Operation` ajoute son nouveau champ `autres` ; aucune du modèle ni
+du squelette ne le fait.
+
+**Recette** : ni la proposition d'installation (« Annuler », zip lancé pendant que l'appli tourne), ni le gel de la
+fenêtre au démarrage avec Windows, ni la coupure d'un transfert n'ont été essayés dans une appli construite : les tests
+du socle couvrent la logique, pas la fenêtre. À jouer dans Windows Sandbox. Là où « Monter le socle » ne s'ouvre pas
+(#349), la montée se fait à la main.
+
 ## v2.16.1
 
 Trois corrections, dont deux dans `tools\icone.ps1`. La PR « Monter le socle » suffit à la troisième ; `tools\icone.ps1`
