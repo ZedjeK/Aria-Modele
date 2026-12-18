@@ -207,11 +207,10 @@ pub fn regler_raccourci(app: AppHandle, id: String, combinaison: String) -> Resu
             .to_string()
     };
     let dossier = app.state::<Etat>().dossier.clone();
-    let mut reglages = Reglages::charger(&dossier);
-    reglages.raccourcis.insert(declare.id.to_owned(), normale);
-    reglages
-        .enregistrer(&dossier)
-        .map_err(|e| format!("réglage non enregistré : {e}"))?;
+    let reglages = Reglages::modifier(&dossier, |reglages| {
+        reglages.raccourcis.insert(declare.id.to_owned(), normale);
+    })
+    .map_err(|e| format!("réglage non enregistré : {e}"))?;
     Ok(Reglage {
         raccourcis: appliquer(&app),
         reglages,

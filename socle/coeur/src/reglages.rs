@@ -5,8 +5,8 @@
 //! propres réglages sous la clé `appli`.
 
 use std::fs;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -217,6 +217,9 @@ impl ReglagesFond {
 /// Posé au lancement : les valeurs des réglages de l'appli ne vont pas au journal.
 static PRIVES: AtomicBool = AtomicBool::new(false);
 
+/// Deux écritures des réglages en même temps n'en perdent aucune : tout « lire, changer, écrire » prend ce verrou.
+static VERROU: Mutex<()> = Mutex::new(());
+
 /// Les réglages de l'appli (clé `appli`) sont privés : le journal n'en note que les noms. Fait par `fenetre::lancer`
 /// pour `Appli::diagnostic_sans_reglages_propres` ; un outil en ligne de commande de l'appli qui enregistre des
 /// réglages l'appelle lui-même.
@@ -343,6 +346,12 @@ impl Reglages {
     /// # Errors
     /// [`Erreur::Fichier`] si la sauvegarde ou l'écriture échoue ; l'ancien fichier reste alors intact.
     pub fn enregistrer(&self, dossier: &Dossier) -> Result<(), Erreur> {
+        let _verrou = Self::verrouiller();
+        self.enregistrer_sous_verrou(dossier)
+    }
+
+    /// [`Self::enregistrer`], le verrou déjà pris (voir [`Self::verrouiller`]).
+    pub(crate) fn enregistrer_sous_verrou(&self, dossier: &Dossier) -> Result<(), Erreur> {
         let chemin = dossier.reglages();
         let avant: Option<Value> = match fs::read_to_string(&chemin) {
             Ok(lu) => serde_json::from_str(&lu).ok(),
@@ -386,6 +395,29 @@ impl Reglages {
             }
         }
         Ok(())
+    }
+
+    /// Lit les réglages, les change, les enregistre, d'un seul tenant : une autre écriture en même temps (une commande
+    /// de l'appli et une case cochée dans les Paramètres) attend son tour, au lieu d'écraser le changement de l'autre.
+    /// C'est la forme à prendre pour changer un réglage ; `charger` puis `enregistrer` à la suite laisse passer une
+    /// écriture entre les deux. Renvoie les réglages tels qu'écrits. `changer` ne doit pas écrire les réglages lui-même
+    /// (`enregistrer`, `modifier`) : le verrou n'est pas repris deux fois, l'appel resterait bloqué.
+    ///
+    /// # Errors
+    /// Les mêmes que [`Self::enregistrer`].
+    pub fn modifier(dossier: &Dossier, changer: impl FnOnce(&mut Self)) -> Result<Self, Erreur> {
+        let _verrou = Self::verrouiller();
+        let mut reglages = Self::charger(dossier);
+        changer(&mut reglages);
+        let reglages = reglages.assaini();
+        reglages.enregistrer_sous_verrou(dossier)?;
+        Ok(reglages)
+    }
+
+    /// Le verrou des écritures de réglages, à tenir pendant tout un « lire, changer, écrire ». Un fil mort en
+    /// écrivant ne le bloque pas pour toujours.
+    pub(crate) fn verrouiller() -> MutexGuard<'static, ()> {
+        VERROU.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Les réglages de l'appli sous sa clé `appli`, dans son propre type ; ses valeurs par défaut si la clé est
@@ -456,6 +488,30 @@ fn fusionner_valeurs(avant: &Value, nouveau: &Value, actuel: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn des_changements_en_meme_temps_se_gardent_tous() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let (fils, tours) = (8, 10);
+        let depart = std::sync::Barrier::new(fils);
+        std::thread::scope(|portee| {
+            for fil in 0..fils {
+                let (dossier, depart) = (&dossier, &depart);
+                portee.spawn(move || {
+                    depart.wait();
+                    for tour in 0..tours {
+                        Reglages::modifier(dossier, |r| {
+                            r.appli.insert(format!("f{fil}-t{tour}"), Value::from(1));
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Reglages::charger(&dossier).appli.len(), fils * tours);
+    }
 
     #[test]
     fn le_fond_par_defaut_reste_entre_1_et_12_le_minimum_d_abord() {

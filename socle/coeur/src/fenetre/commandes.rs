@@ -100,16 +100,21 @@ pub fn enregistrer_reglages(
     reglages: Reglages,
     avant: Option<Reglages>,
 ) -> Result<Reglages, String> {
-    let mut reglages = reglages.assaini();
-    // La fenêtre dit ce qu'elle avait lu : seuls ses changements s'écrivent, le reste du fichier est gardé.
-    if let Some(avant) = avant {
-        reglages = Reglages::fusionner(&avant.assaini(), &reglages, &Reglages::charger(&etat.dossier))
-            .map_err(|e| format!("réglages non enregistrés : {e}"))?
-            .assaini();
-    }
-    reglages
-        .enregistrer(&etat.dossier)
-        .map_err(|e| format!("réglages non enregistrés : {e}"))?;
+    let reglages = {
+        // Lire ce qui est écrit, fusionner, écrire : une autre écriture en même temps attend la fin de celle-ci.
+        let _verrou = Reglages::verrouiller();
+        let mut reglages = reglages.assaini();
+        // La fenêtre dit ce qu'elle avait lu : seuls ses changements s'écrivent, le reste du fichier est gardé.
+        if let Some(avant) = avant {
+            reglages = Reglages::fusionner(&avant.assaini(), &reglages, &Reglages::charger(&etat.dossier))
+                .map_err(|e| format!("réglages non enregistrés : {e}"))?
+                .assaini();
+        }
+        reglages
+            .enregistrer_sous_verrou(&etat.dossier)
+            .map_err(|e| format!("réglages non enregistrés : {e}"))?;
+        reglages
+    };
     suivre_les_reglages(&app, &etat.dossier, &reglages);
     // Le journal dit déjà quels réglages ont changé (Reglages::enregistrer).
     Ok(reglages)
@@ -174,7 +179,11 @@ pub fn lister_sauvegardes(etat: State<'_, Etat>) -> Vec<Sauvegarde> {
 /// (événement « restauree »).
 #[tauri::command(async, rename = "socle_restaurer_sauvegarde")]
 pub fn restaurer_sauvegarde(app: AppHandle, etat: State<'_, Etat>, nom: String) -> Result<String, String> {
-    let fichier = sauvegardes::restaurer(&etat.dossier, &nom)?;
+    let fichier = {
+        // Une sauvegarde de `reglages.json` ne se remet pas au milieu d'un enregistrement des réglages.
+        let _verrou = Reglages::verrouiller();
+        sauvegardes::restaurer(&etat.dossier, &nom)?
+    };
     let fichier = donnees::chemin_lisible(&fichier);
     // Les réglages ont pu revenir en arrière : ce qui les suit les relit, comme après un enregistrement.
     suivre_les_reglages(&app, &etat.dossier, &Reglages::charger(&etat.dossier));
