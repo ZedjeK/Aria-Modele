@@ -41,7 +41,7 @@ impl Liens {
 pub fn ouvrir(app: &AppHandle, adresse: &str) -> Result<(), String> {
     let hotes = app.try_state::<Liens>().map_or(&[][..], |l| l.hotes);
     liens::verifier_adresse(adresse, hotes)?;
-    Command::new("explorer")
+    Command::new(super::explorateur())
         .arg(adresse)
         .spawn()
         .map_err(|e| format!("le navigateur n'a pas pu être ouvert : {e}"))?;

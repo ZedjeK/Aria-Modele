@@ -1110,6 +1110,24 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// L'Explorateur de Windows, qui ouvre une page dans le navigateur par défaut, par son chemin entier : un nom seul
+/// serait d'abord cherché à côté de l'exe de l'appli. Comme `cmd.exe` et `schtasks.exe` ailleurs dans le socle.
+pub(crate) fn explorateur() -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        let systeme = crate::demarrage::windows::systeme32();
+        let windows = systeme.parent().map_or_else(
+            || std::path::PathBuf::from(r"C:\Windows"),
+            std::path::Path::to_path_buf,
+        );
+        windows.join("explorer.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        std::path::PathBuf::from("explorer")
+    }
+}
+
 /// Ramène au premier plan la fenêtre ouverte (celle de l'appli, ou la proposition d'installation), même réduite
 /// ou cachée.
 pub fn ramener(app: &AppHandle) {
@@ -1187,6 +1205,26 @@ mod tests {
             .filter(|c| !c.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// Un nom seul est d'abord cherché par Windows dans le dossier de l'exe de l'appli : l'Explorateur se lance par son
+    /// chemin entier, dans le dossier de Windows.
+    #[cfg(windows)]
+    #[test]
+    fn l_explorateur_se_lance_par_son_chemin_entier() {
+        let chemin = explorateur();
+        assert!(chemin.is_absolute(), "{}", chemin.display());
+        assert_eq!(chemin.file_name().and_then(|n| n.to_str()), Some("explorer.exe"));
+        assert!(chemin.is_file(), "{}", chemin.display());
+        let windows = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .unwrap();
+        assert!(
+            chemin.starts_with(&windows),
+            "{} n'est pas dans {}",
+            chemin.display(),
+            windows.display()
+        );
     }
 
     #[cfg(feature = "droits")]
