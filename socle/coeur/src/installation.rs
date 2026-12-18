@@ -422,6 +422,26 @@ pub fn nettoyer(programme: &Path) {
     }
 }
 
+/// L'exe d'un lancement venu se joindre à l'appli ouverte (instance unique) : le premier de ses arguments, rendu complet
+/// avec le dossier courant de ce lancement. Rien s'il n'en dit pas.
+pub fn exe_de_l_autre_lancement(arguments: &[String], dossier_courant: &str) -> Option<PathBuf> {
+    let exe = arguments.first().map(|a| a.trim()).filter(|a| !a.is_empty())?;
+    // Un chemin complet reste tel quel ; un nom seul se lit depuis le dossier où le lancement a eu lieu.
+    Some(Path::new(dossier_courant).join(exe))
+}
+
+/// Cet autre lancement est-il l'exe d'un zip décompressé, qui voulait proposer de s'installer ? L'appli ouverte n'en
+/// laisse pas la place : il faut la quitter d'abord.
+pub fn propose_de_s_installer(
+    arguments: &[String],
+    dossier_courant: &str,
+    dossier: &Dossier,
+    temporaire: Option<&Path>,
+) -> bool {
+    exe_de_l_autre_lancement(arguments, dossier_courant)
+        .is_some_and(|exe| lancement(&exe, dossier, temporaire) == Lancement::AInstaller)
+}
+
 fn suffixe(chemin: &Path, ajout: &str) -> PathBuf {
     let mut nom = chemin.as_os_str().to_owned();
     nom.push(ajout);
@@ -676,6 +696,43 @@ mod tests {
             lancement(&ailleurs.join(nom_exe()), &dossier, Some(&temporaire)),
             Lancement::ADecompresser
         );
+    }
+
+    #[test]
+    fn l_exe_d_un_autre_lancement_est_son_premier_argument_rendu_complet() {
+        let args = |parties: &[&str]| parties.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let complet = std::env::temp_dir().join("zip").join(nom_exe());
+        let texte = complet.display().to_string();
+        assert_eq!(
+            exe_de_l_autre_lancement(&args(&[&texte, "--silencieux"]), "ailleurs"),
+            Some(complet)
+        );
+        let relatif =
+            exe_de_l_autre_lancement(&args(&[&nom_exe()]), &std::env::temp_dir().display().to_string());
+        assert_eq!(relatif, Some(std::env::temp_dir().join(nom_exe())));
+        assert_eq!(exe_de_l_autre_lancement(&[], "ailleurs"), None);
+        assert_eq!(exe_de_l_autre_lancement(&args(&[""]), "ailleurs"), None);
+    }
+
+    #[test]
+    fn un_zip_lance_pendant_que_l_appli_est_ouverte_se_reconnait() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join("donnees"));
+        let source = temp.path().join("zip");
+        zip(&source, "2.0.0", "exe 2");
+        let propose = |exe: &Path| {
+            let args = vec![exe.display().to_string()];
+            propose_de_s_installer(&args, "ailleurs", &dossier, Some(&temp.path().join("temp")))
+        };
+        assert!(propose(&source.join(nom_exe())), "le zip décompressé");
+        // L'exe installé qui se relance (raccourci, ouverture de session) : l'appli ouverte reprend la main.
+        installer(&source.join(nom_exe()), &Chemins::du_dossier(&dossier)).unwrap();
+        assert!(!propose(&dossier.programme().join(nom_exe())), "l'exe installé");
+        // Un exe compilé à la main, sans liste, n'est pas une proposition.
+        let essai = temp.path().join("essai");
+        fs::create_dir_all(&essai).unwrap();
+        fs::write(essai.join(nom_exe()), "exe").unwrap();
+        assert!(!propose(&essai.join(nom_exe())), "sans liste");
     }
 
     #[test]
