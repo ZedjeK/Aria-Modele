@@ -6,6 +6,38 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.16.1
+
+Trois corrections, dont deux dans `tools\icone.ps1`. La PR « Monter le socle » suffit à la troisième ; `tools\icone.ps1`
+se reprend à la main.
+
+- **Aperçu GitHub** : `tools\icone.ps1` écrit toute la promesse de l'appli, en réduisant le corps (30, 26, 22) jusqu'à
+  sept lignes. Plus longue, elle est coupée par « … » et le script le dit : raccourcis-la dans `docs\FICHE.md`.
+- **Icône sans Edge** : `tools\icone.ps1` rend aussi avec Google Chrome ou Brave quand Microsoft Edge manque, et dit
+  lequel il prend. Sans aucun des trois il s'arrête en le disant : `msedgewebview2.exe` et Opera GX ne rendent rien.
+  Un PC sans navigateur de ce genre, Windows Sandbox compris, ne refait toujours pas l'icône (#150 reste ouverte).
+- **Écriture des fichiers** : un fichier de l'utilisateur réécrit (`fichiers::reecrire`, `sauvegardes::restaurer`) ne
+  détruit plus un `<nom>.tmp` posé à côté : le fichier provisoire est toujours neuf, et retiré si l'écriture échoue.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #347 | Icône : toute la promesse sur l'aperçu GitHub. Pour Aria Cockpit et Aria Plume |
+| #348 | Icône : Google Chrome ou Brave quand Edge manque. Pour Aria Vault, Aria Cockpit et Aria Plume |
+| #355 | Écriture des fichiers : un provisoire toujours neuf |
+
+### À reporter dans les applis
+
+**Socle commun** : aucun fichier ne change.
+
+**Fichiers de la stack, à reporter à la main** : `tools\icone.ps1`, le script entier (#347, #348). Une appli à la
+promesse longue le relance ensuite (`.\tools\icone.ps1`) et redépose `docs/apercu-github.png` dans les réglages du
+dépôt (Social preview, à la main).
+
+**Recette** : le rendu avec Edge et avec Chrome a été joué sur la CI des squelettes ; Brave n'a pas été essayé. L'écriture
+des fichiers est couverte par les tests du socle, sans essai dans une appli construite.
+
 ## v2.16.0
 
 Quatre manques signalés par Aria Plume. La PR « Monter le socle » suffit à une appli qui ne s'en sert pas ; publier
