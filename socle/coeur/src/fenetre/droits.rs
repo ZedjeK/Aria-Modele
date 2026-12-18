@@ -320,6 +320,11 @@ pub fn executer_dans_la_copie(lancement: Result<Lancement, String>) -> i32 {
     let Ok(lancement) = lancement else {
         return 2;
     };
+    // Les fichiers de la copie sont dans le profil, modifiable sans droits : rien n'est lu ni écrit si l'un des
+    // dossiers de travail, ou un fichier, a été remplacé par une redirection.
+    if sans_redirection(&lancement).is_err() {
+        return 2;
+    }
     let reponse = match lire_demande(&lancement.demande) {
         Err(e) => serde_json::json!({ "erreur": e }),
         Ok(demande) => match trouver(&lancement.operation) {
@@ -336,6 +341,20 @@ pub fn executer_dans_la_copie(lancement: Result<Lancement, String>) -> i32 {
         .ok()
         .is_some_and(|octets| donnees::ecrire_entier(&lancement.reponse, &octets).is_ok());
     if ecrite { 0 } else { 2 }
+}
+
+/// Ni le fichier, ni `eleve\`, `cache\` ou le dossier de données au-dessus ne sont une redirection (jonction ou lien).
+/// La garde de `droits::lancement` lit les chemins tels qu'ils sont écrits : elle ne voit pas ce que le disque en fait.
+fn sans_redirection(lancement: &Lancement) -> Result<(), String> {
+    for fichier in [&lancement.demande, &lancement.reponse] {
+        for chemin in fichier.ancestors().take(4) {
+            // Un fichier qui n'existe pas encore (la réponse) n'est pas une redirection.
+            if std::fs::symlink_metadata(chemin).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(format!("redirection refusée : {}", chemin.display()));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn lire_demande(chemin: &Path) -> Result<Value, String> {
@@ -551,6 +570,64 @@ mod tests {
         assert_eq!(executer_dans_la_copie(Ok(inconnue)), 0);
         assert!(lire_reponse(&lancement.reponse).unwrap_err().contains("inconnue"));
         assert_eq!(executer_dans_la_copie(Err("refusé".to_owned())), 2);
+    }
+
+    fn jonction(lien: &Path, cible: &Path) {
+        let sortie = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(lien)
+            .arg(cible)
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "{sortie:?}");
+    }
+
+    /// Les dossiers de travail de la copie élevée sont dans le profil, que tout programme du compte peut modifier :
+    /// une jonction posée à la place de l'un d'eux ne doit mener nulle part. Aucun fichier n'est lu ni écrit.
+    #[cfg(windows)]
+    #[test]
+    fn une_jonction_a_la_place_d_un_dossier_de_travail_est_refusee() {
+        let _ = OPERATIONS.set(&[("doubler", doubler as Operation)]);
+        for niveau in ["eleve", "cache", "donnees"] {
+            let temp = tempfile::tempdir().unwrap();
+            // Ce que l'attaquant prépare : une arborescence qui a la forme attendue, avec une demande lisible.
+            let cible = temp.path().join("cible");
+            let interieur = match niveau {
+                "eleve" => cible.clone(),
+                "cache" => cible.join("eleve"),
+                _ => cible.join("cache").join("eleve"),
+            };
+            std::fs::create_dir_all(&interieur).unwrap();
+            std::fs::write(interieur.join("7-demande.json"), r#"{"n": 21}"#).unwrap();
+            // Le dossier de données réel, où la jonction prend la place du niveau essayé.
+            let donnees = temp.path().join(".Aria-Essai");
+            match niveau {
+                "eleve" => {
+                    std::fs::create_dir_all(donnees.join("cache")).unwrap();
+                    jonction(&donnees.join("cache").join("eleve"), &cible);
+                }
+                "cache" => {
+                    std::fs::create_dir_all(&donnees).unwrap();
+                    jonction(&donnees.join("cache"), &cible);
+                }
+                _ => jonction(&donnees, &cible),
+            }
+            let eleve = donnees.join("cache").join("eleve");
+            let lancement = Lancement {
+                operation: "doubler".to_owned(),
+                demande: eleve.join("7-demande.json"),
+                reponse: eleve.join("7-reponse.json"),
+            };
+            assert_eq!(
+                executer_dans_la_copie(Ok(lancement)),
+                2,
+                "jonction au niveau {niveau}"
+            );
+            assert!(
+                !interieur.join("7-reponse.json").exists(),
+                "rien n'est écrit au niveau {niveau}"
+            );
+        }
     }
 
     #[test]
