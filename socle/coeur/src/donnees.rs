@@ -2,8 +2,9 @@
 //! rien dans `%APPDATA%`, `%LOCALAPPDATA%` ni `%TEMP%`.
 
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{Erreur, identite};
 
@@ -162,25 +163,59 @@ pub fn chemin_lisible(chemin: &Path) -> String {
     }
 }
 
-/// Écrit un fichier en entier sans jamais le laisser à moitié écrit : à côté d'abord, puis remplacement.
+/// Combien de noms sont essayés avant de renoncer : chacun n'est pris que par un reste d'une écriture coupée.
+const ESSAIS_PROVISOIRE: usize = 1000;
+
+/// Écrit un fichier en entier sans jamais le laisser à moitié écrit : dans un provisoire neuf du même dossier
+/// d'abord, puis remplacement. Aucun fichier déjà là ne sert de provisoire : à côté d'un fichier de l'utilisateur,
+/// un `.tmp` est peut-être à lui.
 ///
 /// # Errors
 /// [`Erreur::Fichier`] si l'écriture ou le remplacement échoue ; le fichier d'origine reste alors intact.
 pub fn ecrire_entier(chemin: &Path, contenu: &[u8]) -> Result<(), Erreur> {
-    if let Some(parent) = chemin.parent() {
-        fs::create_dir_all(parent).map_err(|e| Erreur::fichier("création de", parent, e))?;
-    }
-    let mut provisoire = chemin.as_os_str().to_owned();
-    provisoire.push(".tmp");
-    let provisoire = PathBuf::from(provisoire);
-    let resultat = (|| {
-        let mut fichier = fs::File::create(&provisoire)?;
-        fichier.write_all(contenu)?;
-        fichier.sync_all()
-    })();
-    resultat.map_err(|e| Erreur::fichier("écriture de", &provisoire, e))?;
+    let parent = chemin.parent().unwrap_or(Path::new(""));
+    fs::create_dir_all(parent).map_err(|e| Erreur::fichier("création de", parent, e))?;
+    let (provisoire, mut fichier) =
+        creer_neuf(noms_provisoires(parent)).map_err(|e| Erreur::fichier("écriture de", chemin, e))?;
+    let ecrit = fichier.write_all(contenu).and_then(|()| fichier.sync_all());
+    drop(fichier);
     // Sous Windows, rename remplace la cible existante (MoveFileEx avec MOVEFILE_REPLACE_EXISTING).
-    fs::rename(&provisoire, chemin).map_err(|e| Erreur::fichier("remplacement de", chemin, e))
+    let resultat = ecrit
+        .map_err(|e| Erreur::fichier("écriture de", chemin, e))
+        .and_then(|()| {
+            fs::rename(&provisoire, chemin).map_err(|e| Erreur::fichier("remplacement de", chemin, e))
+        });
+    if resultat.is_err() {
+        // Le provisoire a été créé ici : il est à nous.
+        let _ = fs::remove_file(&provisoire);
+    }
+    resultat
+}
+
+/// Les noms essayés pour un provisoire : propres à ce processus, jamais deux fois le même, et courts, pour qu'un
+/// fichier au nom déjà long s'écrive aussi.
+fn noms_provisoires(dossier: &Path) -> impl Iterator<Item = PathBuf> {
+    static SUIVANT: AtomicU64 = AtomicU64::new(0);
+    std::iter::repeat_with(move || {
+        let numero = SUIVANT.fetch_add(1, Ordering::Relaxed);
+        dossier.join(format!(".aria-{}-{numero}.tmp", std::process::id()))
+    })
+    .take(ESSAIS_PROVISOIRE)
+}
+
+/// Crée le premier fichier dont le nom est libre : `create_new` ne reprend ni un fichier, ni un lien déjà là.
+fn creer_neuf(noms: impl IntoIterator<Item = PathBuf>) -> io::Result<(PathBuf, fs::File)> {
+    for nom in noms {
+        match fs::File::options().write(true).create_new(true).open(&nom) {
+            Ok(fichier) => return Ok((nom, fichier)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "aucun nom libre pour le fichier provisoire",
+    ))
 }
 
 #[cfg(test)]
@@ -262,6 +297,45 @@ mod tests {
         ecrire_entier(&chemin, b"un").unwrap();
         ecrire_entier(&chemin, b"deux").unwrap();
         assert_eq!(fs::read_to_string(&chemin).unwrap(), "deux");
-        assert!(!temp.path().join("a.json.tmp").exists());
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn ecrire_entier_ne_touche_pas_un_tmp_de_l_utilisateur() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemin = temp.path().join("notes.md");
+        let voisin = temp.path().join("notes.md.tmp");
+        fs::write(&chemin, "avant").unwrap();
+        fs::write(&voisin, "à moi").unwrap();
+        ecrire_entier(&chemin, b"apres").unwrap();
+        assert_eq!(fs::read_to_string(&chemin).unwrap(), "apres");
+        assert_eq!(fs::read_to_string(&voisin).unwrap(), "à moi");
+    }
+
+    #[test]
+    fn un_provisoire_saute_un_nom_deja_pris_sans_le_toucher() {
+        let temp = tempfile::tempdir().unwrap();
+        let pris = temp.path().join("pris");
+        let libre = temp.path().join("libre");
+        fs::write(&pris, "à moi").unwrap();
+        let (choisi, _fichier) = creer_neuf([pris.clone(), libre.clone()]).unwrap();
+        assert_eq!(choisi, libre);
+        assert_eq!(fs::read_to_string(&pris).unwrap(), "à moi");
+        assert!(creer_neuf([pris]).is_err());
+    }
+
+    #[test]
+    fn ecrire_entier_qui_echoue_ne_laisse_rien_derriere_lui() {
+        let temp = tempfile::tempdir().unwrap();
+        // La cible est un dossier non vide : le remplacement ne peut pas se faire.
+        let cible = temp.path().join("cible");
+        fs::create_dir(&cible).unwrap();
+        fs::write(cible.join("dedans"), "x").unwrap();
+        assert!(ecrire_entier(&cible, b"un").is_err());
+        let restes: Vec<_> = fs::read_dir(temp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(restes, ["cible"]);
     }
 }
