@@ -75,6 +75,17 @@ pub fn avertir(message: &str) {
     eprintln!("{} : {message}", identite::nom());
 }
 
+/// Ce que dit l'appli ouverte quand on lance l'exe d'un zip décompressé : elle doit être quittée d'abord.
+pub(crate) fn texte_a_quitter() -> String {
+    format!(
+        "{nom} est déjà ouverte : une autre version vient d'être lancée pour s'installer, et elle ne peut pas le \
+         faire tant que celle-ci tourne.\n\n\
+         Quitte {nom} (menu de son icône, « Quitter »), puis relance l'exe du dossier décompressé : il te proposera de \
+         s'installer.",
+        nom = identite::nom()
+    )
+}
+
 /// Ce que dit l'exe lancé depuis l'aperçu du zip : décompresser d'abord, puis le relancer.
 fn texte_decompresser() -> String {
     format!(
