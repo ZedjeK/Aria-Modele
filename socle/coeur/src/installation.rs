@@ -789,14 +789,14 @@ mod tests {
         profil_de_la_proposition(&avec_reglages);
         fs::write(avec_reglages.reglages(), "{}").unwrap();
         // Une sauvegarde ou un secret dans le cache voisin.
-        let avec_secrets = Dossier::a(temp.path().join("b"));
-        profil_de_la_proposition(&avec_secrets);
-        fs::create_dir_all(avec_secrets.secrets()).unwrap();
+        let avec_un_coffre = Dossier::a(temp.path().join("b"));
+        profil_de_la_proposition(&avec_un_coffre);
+        fs::create_dir_all(avec_un_coffre.secrets()).unwrap();
         // Autre chose que le profil dans le cache.
         let avec_cache = Dossier::a(temp.path().join("c"));
         profil_de_la_proposition(&avec_cache);
         fs::create_dir_all(avec_cache.travail_installation()).unwrap();
-        for dossier in [&avec_reglages, &avec_secrets, &avec_cache] {
+        for dossier in [&avec_reglages, &avec_un_coffre, &avec_cache] {
             retirer_le_profil_de_la_proposition(dossier);
             assert!(dossier.cache_webview().is_dir(), "{}", dossier.racine().display());
         }
