@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Quatorze scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Seize scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -28,8 +28,10 @@ Quatorze scénarios, les six premiers, le neuvième et le onzième chacun dans s
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
   13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas ;
-  14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave.
-  15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage.
+  14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave ;
+  15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage ;
+  16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, et lit la
+      version de Node.js de l'appli.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -802,6 +804,85 @@ try {
         Verifier ($null -eq (Corps-OuverturePr $null)) 'réglage absent (404) : rien à envoyer'
         Verifier ($null -eq (Corps-OuverturePr $true)) 'réponse vide : rien à envoyer'
         Verifier ($null -eq (Corps-OuverturePr ([pscustomobject]@{ autre = 1 }))) 'réglage sans le champ : rien à envoyer'
+    }
+
+    Write-Host "`n16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle"
+    $scriptMonter = Join-Path $racine 'tools\monter-socle.ps1'
+    Verifier (Test-Path -LiteralPath $scriptMonter) 'tools\monter-socle.ps1 existe'
+    if (Test-Path -LiteralPath $scriptMonter) {
+      & {
+        # Chargé dans une portée fille : ni fonctions ni paramètres du script ne restent dans le tester.
+        . $scriptMonter
+        $depotMonter = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-monter-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $copies.Add($depotMonter)
+        $ecrire = {
+            param([string]$relatif, [string]$texte)
+            $cible = Join-Path $depotMonter $relatif
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cible) -Force
+            [IO.File]::WriteAllText($cible, $texte, (New-Object Text.UTF8Encoding $false))
+        }
+        $lire = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $depotMonter $relatif), [Text.Encoding]::UTF8) }
+        $socleDeux = 'aria-coeur = { git = "https://github.com/ZedjeK/Aria-Modele", tag = "v2.15.0", features = ["fenetre"] }'
+        $socleMoteur = "aria-coeur = {`r`n    git = `"https://github.com/ZedjeK/Aria-Modele`",`r`n    tag = `"v2.15.0`",`r`n    features = [`"moteur`"],`r`n}"
+        # Une autre dépendance git au même numéro de tag ne doit pas bouger.
+        $autre = 'autre = { git = "https://example.invalid/autre", tag = "v2.15.0" }'
+        $manifesteAppli = "[dependencies]`r`n$socleDeux`r`n$autre`r`n"
+        $manifesteCoeur = "[dependencies]`r`n$socleMoteur`r`n"
+        $manifesteSans = "[dependencies]`r`nserde = `"1`"`r`n"
+        & $ecrire 'appli/Cargo.toml' $manifesteAppli
+        & $ecrire 'coeur/Cargo.toml' $manifesteCoeur
+        & $ecrire 'outil/Cargo.toml' $manifesteSans
+        $chemins = @('appli/Cargo.toml', 'coeur/Cargo.toml', 'outil/Cargo.toml')
+
+        $socles = @(Lire-Socle $depotMonter $chemins)
+        Verifier ($socles.Count -eq 2) "deux manifestes prennent le socle, le troisième est ignoré (trouvés : $($socles.Count))"
+        Verifier (@($socles | Where-Object { $_.Version -ne '2.15.0' }).Count -eq 0) 'ils sont lus à la même version, forme sur une ligne et forme sur plusieurs lignes'
+
+        # Deux versions du socle dans un même dépôt : la montée s'arrête avant d'écrire quoi que ce soit.
+        & $ecrire 'coeur/Cargo.toml' $manifesteCoeur.Replace('v2.15.0', 'v2.14.0')
+        $message = ''
+        try { $null = Lire-Socle $depotMonter $chemins } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'deux versions' -and $message -match 'coeur/Cargo.toml' -and $message -match 'appli/Cargo.toml') "deux versions différentes : refus qui nomme les deux manifestes ($message)"
+        & $ecrire 'coeur/Cargo.toml' $manifesteCoeur
+
+        $message = ''
+        try { $null = Lire-Socle $depotMonter @('outil/Cargo.toml') } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'aria-coeur') 'aucun manifeste ne prend le socle par un tag : refus'
+
+        $montes = @(Monter-Socle $depotMonter $socles '2.16.4')
+        Verifier ($montes.Count -eq 2) 'la montée écrit les deux manifestes'
+        $apres = & $lire 'appli/Cargo.toml'
+        Verifier ($apres -ceq $manifesteAppli.Replace('tag = "v2.15.0", features', 'tag = "v2.16.4", features')) 'appli : seul le tag du socle change, l''autre dépendance et les fins de ligne restent'
+        Verifier ((& $lire 'coeur/Cargo.toml') -ceq $manifesteCoeur.Replace('v2.15.0', 'v2.16.4')) 'coeur : le tag sur plusieurs lignes change, les fins de ligne restent'
+        Verifier ((& $lire 'outil/Cargo.toml') -ceq $manifesteSans) 'le manifeste sans socle n''est pas touché'
+        Verifier (@(Lire-Socle $depotMonter $chemins | Where-Object { $_.Version -ne '2.16.4' }).Count -eq 0) 'relus après la montée, tous sont à la nouvelle version'
+
+        $message = ''
+        try { $null = Monter-Socle $depotMonter $socles 'dernière' } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'X\.Y\.Z') 'un numéro de version qui n''en est pas un est refusé'
+
+        # Version de Node : le .node-version de l'appli n'est jamais touché ; sans lui, un .node-version est posé d'après
+        # la CI de l'appli (setup-node le lit), et sans CI lisible rien n'est posé.
+        Verifier ((Poser-VersionNode $depotMonter) -ceq 'runner' -and -not (Test-Path -LiteralPath (Join-Path $depotMonter '.node-version'))) 'sans .node-version ni tests.yml : le Node du runner, rien n''est posé'
+        & $ecrire '.github/workflows/tests.yml' "steps:`n  - uses: actions/setup-node@abc # v1`n    with:`n      node-version: `"lts/*`"`n"
+        Verifier ((Poser-VersionNode $depotMonter) -ceq 'runner') 'une version qui n''est pas un numéro n''est pas reprise'
+        & $ecrire '.github/workflows/tests.yml' "steps:`n  - uses: actions/setup-node@abc # v1`n    with:`n      node-version: `"24`"`n"
+        Verifier ((Poser-VersionNode $depotMonter) -ceq 'tests.yml' -and (& $lire '.node-version') -ceq "24`n") 'sans .node-version : celui de tests.yml est posé'
+        & $ecrire '.node-version' "v22.4.1`r`n"
+        Verifier ((Poser-VersionNode $depotMonter) -ceq '.node-version' -and (& $lire '.node-version') -ceq "v22.4.1`r`n") 'un .node-version existant n''est pas touché'
+        Remove-Item -LiteralPath (Join-Path $depotMonter '.node-version')
+
+        # De bout en bout, comme le workflow : la liste vient de git, le script rend la version lue.
+        $ErrorActionPreference = 'Continue'
+        git -C $depotMonter init --quiet 2>&1 | Out-Null
+        git -C $depotMonter add -A 2>&1 | Out-Null
+        $ErrorActionPreference = 'Stop'
+        $lue = @(& $scriptMonter -Action Lire -Depot $depotMonter)
+        Verifier ($lue.Count -eq 1 -and $lue[0] -ceq '2.16.4') "Lire : une seule ligne, la version commune des deux manifestes ($($lue -join ' | '))"
+        $ecrits = @(& $scriptMonter -Action Monter -Depot $depotMonter -Vers '2.17.0')
+        Verifier ($ecrits.Count -eq 2 -and (& $lire 'coeur/Cargo.toml').Contains('v2.17.0') -and (& $lire 'appli/Cargo.toml').Contains('v2.17.0')) 'Monter : les deux manifestes passent à la nouvelle version'
+        Verifier ((@(& $scriptMonter -Action Node -Depot $depotMonter) -join '') -ceq 'tests.yml') 'Node : dit d''où vient la version'
+      }
     }
 }
 finally {
