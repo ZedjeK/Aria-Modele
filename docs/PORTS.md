@@ -20,6 +20,7 @@ port ; l'adresse d'écoute est notée quand elle a été lue dans le code.
 | 8701 | Aria Pilote | serveur llama, version installée (adresse d'écoute non relevée) |
 | 8710 | Aria Pilote | interface web, version de développement (`tools/build_portable.py`) |
 | 8711 | Aria Pilote | serveur llama, version de développement |
+| 8720 | Aria Atrium | serveur local compatible OpenAI et Claude : passerelle devant le moteur de discussion, sur `127.0.0.1` seulement, coupée d'office (jeton tiré par l'appli, `Host` et `Origin` vérifiés) ; port réglable par l'utilisateur |
 | 8888 | Aria Pilote | SearXNG, version installée, sur `127.0.0.1` |
 | 8898 | Aria Pilote | SearXNG, version de développement |
 | 47823 | Aria Plume | pages HTTPS des compléments Word et Outlook, sur `127.0.0.1` et `::1` (certificat local, `Host` et `Origin` vérifiés) |
