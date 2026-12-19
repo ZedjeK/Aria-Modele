@@ -60,7 +60,7 @@ jobs:
           New-Item -ItemType Directory -Path .work/release -Force | Out-Null
           [IO.File]::WriteAllText("$PWD/.work/release/notes.md", $section.Groups[1].Value.Trim() + "`n")
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: stacks/rust-tauri/.node-version
           # Aucun cache dans une release : elle se construit à partir d'un état propre.
