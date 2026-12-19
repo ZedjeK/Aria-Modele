@@ -6,6 +6,37 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.17.0
+
+Un ajout, demandé par Aria-Studio : « Monter le socle » sait monter une appli à plusieurs crates qui prennent
+`aria-coeur` (`appli/` et `coeur/`, par exemple), au lieu de ne lire et de ne réécrire que `appli/Cargo.toml`. Il lit tous
+les `Cargo.toml` du dépôt, refuse deux versions différentes et les monte ensemble ; une appli sans `.node-version`
+n'échoue plus sur la version de Node.js. La crate et le paquet ne changent pas : cette version ne se reçoit pas par la
+PR « Monter le socle », mais en reprenant deux fichiers (ci-dessous). Une appli à une seule crate qui ne les reprend pas
+continue de monter comme avant.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #380 | Monter le socle : toutes les crates du dépôt qui prennent aria-coeur, et Node sans .node-version (demandé par Aria-Studio, #379) |
+
+### À reporter dans les applis
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard : `tools/monter-socle.ps1`
+(nouveau) et `tools/socle.txt`. Reprends-les avant le workflow, qui appelle ce script.
+
+**Fichiers à marqueurs, à reporter à la main** : `.github/workflows/monter-socle.yml`, sans le bloc entre
+`MODELE:debut` et `MODELE:fin`. Il appelle `tools/monter-socle.ps1` pour lire et monter tous les `Cargo.toml` qui
+prennent `aria-coeur`, et pose un `.node-version` (non suivi par git, jamais commité) tiré du `tests.yml` de l'appli quand
+elle n'en a pas.
+
+**Gestes à la main** : Aria-Studio retire les deux écarts que sa PR 400 avait posés dans son `monter-socle.yml` (une
+boucle sur `appli/Cargo.toml` et `coeur/Cargo.toml`, et `node-version: "24"`) en reprenant le fichier du modèle.
+
+**Recette** : le workflow n'a pas été joué sur une vraie appli, car il demande une version publiée plus récente que celle
+de l'appli. À jouer sur Aria-Studio à la prochaine version du socle : une seule PR, qui change les deux manifestes.
+
 ## v2.16.4
 
 Quatre durcissements issus d'une revue de sécurité du socle, sans fonction nouvelle. Mets à jour : la PR « Monter le
