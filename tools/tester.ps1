@@ -780,6 +780,13 @@ try {
         $chrome = Join-Path $programmes[1] 'Google\Chrome\Application\chrome.exe'
         & $poser $chrome
         Verifier ((Find-Navigateur $programmes) -eq $chrome) 'sans Edge : Google Chrome, avant Brave'
+        # Edge installé sous EdgeCore\<version> (#384) : la version la plus haute qui a son exe, avant Chrome.
+        & $poser (Join-Path $programmes[0] 'Microsoft\EdgeCore\157.0.4341.60\msedge.exe')
+        New-Item -ItemType Directory -Path (Join-Path $programmes[0] 'Microsoft\EdgeCore\160.0.1.1') -Force | Out-Null
+        New-Item -ItemType Directory -Path (Join-Path $programmes[0] 'Microsoft\EdgeCore\Temp') -Force | Out-Null
+        $edgeCore = Join-Path $programmes[0] 'Microsoft\EdgeCore\159.0.4402.72\msedge.exe'
+        & $poser $edgeCore
+        Verifier ((Find-Navigateur $programmes) -eq $edgeCore) 'Edge sous EdgeCore : la plus haute version qui a son exe, avant Chrome'
         $edge = Join-Path $programmes[1] 'Microsoft\Edge\Application\msedge.exe'
         & $poser $edge
         Verifier ((Find-Navigateur $programmes) -eq $edge) 'Edge présent : Edge, avant les autres'

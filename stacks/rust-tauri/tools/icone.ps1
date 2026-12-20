@@ -217,15 +217,25 @@ if ($SansRendu) {
 
 # --- Rendu ----------------------------------------------------------------------------------------------------------
 
-# Le premier navigateur installé sous l'un des dossiers de programmes : Edge d'abord, où qu'il soit, puis Google Chrome,
-# puis Brave. Rien si aucun n'y est.
+# Le premier navigateur installé sous l'un des dossiers de programmes : Edge d'abord, où qu'il soit (sous
+# Edge\Application, ou sous EdgeCore\<version>, la plus haute, comme sur certains Windows 11), puis Google Chrome, puis
+# Brave. Rien si aucun n'y est.
 function Find-Navigateur([string[]]$dossiers) {
-    $connus = 'Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe',
+    $connus = 'Microsoft\Edge\Application\msedge.exe', 'Microsoft\EdgeCore', 'Google\Chrome\Application\chrome.exe',
         'BraveSoftware\Brave-Browser\Application\brave.exe'
     foreach ($relatif in $connus) {
         foreach ($dossier in $dossiers) {
             if (-not $dossier) { continue }
             $chemin = Join-Path $dossier $relatif
+            if ($relatif -eq 'Microsoft\EdgeCore') {
+                if (-not (Test-Path -LiteralPath $chemin -PathType Container)) { continue }
+                # Un dossier par version d'Edge : la plus haute qui a son exe.
+                $versions = @(Get-ChildItem -LiteralPath $chemin -Directory | Where-Object {
+                        $_.Name -match '\A\d+(\.\d+){1,3}\z' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'msedge.exe') -PathType Leaf)
+                    } | Sort-Object { [version]$_.Name } -Descending)
+                if ($versions.Count -gt 0) { return (Join-Path $versions[0].FullName 'msedge.exe') }
+                continue
+            }
             if (Test-Path -LiteralPath $chemin -PathType Leaf) { return $chemin }
         }
     }
