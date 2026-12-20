@@ -31,8 +31,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
   14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave ;
   15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage, et -Oui
       applique le plan sans question, sauf ce qui élargit un droit ;
-  16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, et lit la
-      version de Node.js de l'appli ;
+  16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, lit la
+      version de Node.js de l'appli, et reprend les fichiers du socle commun au tag de la version ;
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
       chacun, absents, en cours ou en échec.
@@ -950,6 +950,96 @@ try {
         $ecrits = @(& $scriptMonter -Action Monter -Depot $depotMonter -Vers '2.17.0')
         Verifier ($ecrits.Count -eq 2 -and (& $lire 'coeur/Cargo.toml').Contains('v2.17.0') -and (& $lire 'appli/Cargo.toml').Contains('v2.17.0')) 'Monter : les deux manifestes passent à la nouvelle version'
         Verifier ((@(& $scriptMonter -Action Node -Depot $depotMonter) -join '') -ceq 'tests.yml') 'Node : dit d''où vient la version'
+
+        # Fichiers du socle commun : la liste de tools/socle.txt est lue sans commentaire, et un chemin dangereux est refusé.
+        $liste = @(Lire-ListeSocle "# Le socle commun`r`n`r`ndocs/CONTRAT.md`r`n  tools/socle.txt  `n")
+        Verifier (($liste -join ',') -ceq 'docs/CONTRAT.md,tools/socle.txt') 'liste du socle : commentaires et lignes vides ignorés, espaces retirés'
+        foreach ($mauvais in @('../dehors.txt', '/racine.txt', 'docs\CONTRAT.md', 'docs//double.md', 'docs/./ici.md', '.git/config', '.GIT/hooks/pre-commit', '.github/workflows/tests.yml', ':(glob)*', 'C:/x.txt')) {
+            $message = ''
+            try { $null = Lire-ListeSocle "docs/CONTRAT.md`n$mauvais" } catch { $message = $_.Exception.Message }
+            Verifier ($message -match 'refusé') "liste du socle : « $mauvais » est refusé"
+        }
+        $message = ''
+        try { $null = Lire-ListeSocle "# rien`n" } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'aucun fichier') 'liste du socle vide : refus'
+
+        # De bout en bout, avec deux dépôts locaux : un modèle au tag v9.1.0 et une appli en retard.
+        $git = {
+            param([string]$dossier)
+            $ErrorActionPreference = 'Continue'
+            $sortieGit = @(& git -C $dossier -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false @args 2>&1)
+            if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') : $($sortieGit -join ' ')" }
+        }
+        $modeleEssai = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-socle-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $appliEssai = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-appli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $copies.Add($modeleEssai)
+        $copies.Add($appliEssai)
+        $poser = {
+            param([string]$dossier, [string]$relatif, [string]$texte)
+            $cible = Join-Path $dossier $relatif
+            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $cible) -Force
+            [IO.File]::WriteAllText($cible, $texte, (New-Object Text.UTF8Encoding $false))
+        }
+        $null = New-Item -ItemType Directory -Path $modeleEssai, $appliEssai -Force
+        & $git $modeleEssai init --quiet
+        # Sans .gitattributes ici : git ne doit pas changer les fins de ligne, quel que soit le réglage du poste.
+        & $git $modeleEssai config core.autocrlf false
+        & $poser $modeleEssai 'tools/socle.txt' "# Le socle commun, accentué`ndocs/CONTRAT.md`ndocs/decisions/0099-neuve.md`ntools/socle.txt`n"
+        & $poser $modeleEssai 'docs/CONTRAT.md' "Contrat v9.1.0, déjà à jour`n"
+        & $poser $modeleEssai 'docs/decisions/0099-neuve.md' "Une décision neuve`n"
+        & $poser $modeleEssai 'docs/propre-au-modele.md' "Hors du socle`n"
+        & $git $modeleEssai add -A
+        & $git $modeleEssai commit --quiet -m 'Modèle v9.1.0'
+        & $git $modeleEssai tag -a v9.1.0 -m 'v9.1.0'
+        & $git $appliEssai init --quiet
+        & $git $appliEssai config core.autocrlf false
+        & $poser $appliEssai 'tools/socle.txt' "docs/CONTRAT.md`ntools/socle.txt`n"
+        & $poser $appliEssai 'docs/CONTRAT.md' "Contrat v9.1.0, déjà à jour`n"
+        & $poser $appliEssai 'docs/ancienne.md' "Que la liste ne nomme plus`n"
+        & $git $appliEssai add -A
+        & $git $appliEssai commit --quiet -m 'Appli'
+
+        $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer)
+        Verifier ((@($vus | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') "Fichiers -Montrer : le fichier neuf et la liste changent, le contrat déjà à jour non ($($vus -join ', '))"
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md'))) 'Fichiers -Montrer : rien n''est posé'
+        $repris = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
+        Verifier ($repris.Count -eq 2) "Fichiers : deux chemins repris ($($repris -join ', '))"
+        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+        Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Une décision neuve`n") 'Fichiers : le fichier neuf est posé tel quel'
+        Verifier ((& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : la liste du socle est reprise elle aussi'
+        Verifier (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/ancienne.md')) 'Fichiers : un fichier que la liste ne nomme plus reste'
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/propre-au-modele.md'))) 'Fichiers : un fichier du modèle hors de la liste n''est pas posé'
+        $ErrorActionPreference = 'Continue'
+        $indexes = @(git -C $appliEssai -c core.quotepath=false diff --cached --name-only 2>$null)
+        $ErrorActionPreference = 'Stop'
+        Verifier ((@($indexes | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') 'Fichiers : les fichiers repris sont dans l''index, prêts pour le commit de la montée'
+
+        # Un tag dont la liste nomme un fichier absent : refus, rien n'est posé. Une version absente : refus.
+        & $poser $modeleEssai 'tools/socle.txt' "docs/CONTRAT.md`ndocs/introuvable.md`ntools/socle.txt`n"
+        & $git $modeleEssai commit --quiet -am 'Modèle v9.2.0'
+        & $git $modeleEssai tag -a v9.2.0 -m 'v9.2.0'
+        $message = ''
+        try { $null = Reprendre-FichiersSocle $appliEssai $modeleEssai '9.2.0' $false } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'introuvable\.md') "liste qui nomme un fichier absent du tag : refus qui le nomme ($message)"
+        # Un lien symbolique nommé par la liste : refus, il pourrait viser hors du dépôt de l'appli.
+        & $poser $modeleEssai 'tools/socle.txt' "docs/CONTRAT.md`ndocs/lien.md`ntools/socle.txt`n"
+        $ErrorActionPreference = 'Continue'
+        $cible = "$('../../dehors.txt' | git -C $modeleEssai hash-object -w --stdin 2>$null)".Trim()
+        $ErrorActionPreference = 'Stop'
+        & $git $modeleEssai update-index --add --cacheinfo "120000,$cible,docs/lien.md"
+        & $git $modeleEssai add tools/socle.txt
+        & $git $modeleEssai commit --quiet -m 'Modèle v9.3.0'
+        & $git $modeleEssai tag -a v9.3.0 -m 'v9.3.0'
+        $message = ''
+        try { $null = Reprendre-FichiersSocle $appliEssai $modeleEssai '9.3.0' $false } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'autre chose qu''un fichier' -and $message -match 'lien\.md') "lien symbolique dans la liste : refus ($message)"
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/lien.md'))) 'lien symbolique : rien n''est posé'
+        $message = ''
+        try { $null = Reprendre-FichiersSocle $appliEssai $modeleEssai '9.9.9' $false } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'v9\.9\.9') 'tag absent du modèle : refus'
+        $message = ''
+        try { $null = Reprendre-FichiersSocle $appliEssai $modeleEssai 'main' $false } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'X\.Y\.Z') 'Fichiers : une version qui n''en est pas une est refusée, avant tout accès au modèle'
       }
     }
 
