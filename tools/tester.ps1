@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Seize scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Dix-sept scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -31,7 +31,8 @@ Seize scénarios, les six premiers, le neuvième et le onzième chacun dans sa p
   14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave ;
   15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage ;
   16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, et lit la
-      version de Node.js de l'appli.
+      version de Node.js de l'appli ;
+  17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -124,6 +125,7 @@ try {
     Verifier (-not (Test-Path (Join-Path $c '.github\workflows\squelettes.yml'))) "le workflow des squelettes n'est pas copié dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'docs\MODELE-JOURNAL.md'))) "le journal du modèle n'est pas copié dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'tools\etat-flotte.ps1'))) "l'état de la flotte n'est pas copié dans l'appli"
+    Verifier (-not (Test-Path (Join-Path $c 'tools\debloquer-montees.ps1'))) "le déblocage des montées n'est pas copié dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'docs\APPLIS.md'))) "la liste des applis n'est pas copiée dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'CLAUDE.md'))) "aucun CLAUDE.md dans l'appli"
 
@@ -883,6 +885,37 @@ try {
         Verifier ($ecrits.Count -eq 2 -and (& $lire 'coeur/Cargo.toml').Contains('v2.17.0') -and (& $lire 'appli/Cargo.toml').Contains('v2.17.0')) 'Monter : les deux manifestes passent à la nouvelle version'
         Verifier ((@(& $scriptMonter -Action Node -Depot $depotMonter) -join '') -ceq 'tests.yml') 'Node : dit d''où vient la version'
       }
+    }
+
+    Write-Host "`n17. debloquer-montees.ps1 reconnaît une PR de montée retenue par les runs du bot"
+    $scriptDebloquer = Join-Path $racine 'tools\debloquer-montees.ps1'
+    $arbreDebloquer = [Management.Automation.Language.Parser]::ParseFile($scriptDebloquer, [ref]$null, [ref]$null)
+    $fonctionMontee = $arbreDebloquer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Juger-Montee' }, $true)
+    Verifier ($null -ne $fonctionMontee) 'debloquer-montees.ps1 a une fonction Juger-Montee'
+    if ($null -ne $fonctionMontee) {
+        $bot = 'github-actions[bot]'
+        . ([scriptblock]::Create($fonctionMontee.Extent.Text))
+        # Un run tel que le rend l'API actions/runs.
+        function Nouveau-Run([string]$nom, [string]$evenement, [string]$par, [string]$etat, [string]$conclusion, [long]$id) {
+            [pscustomobject]@{ name = $nom; event = $evenement; status = $etat; conclusion = $conclusion; id = $id
+                triggering_actor = [pscustomobject]@{ login = $par } }
+        }
+        # Le cas d'Aria-Vault#76 : runs de PR du bot en action_required, runs du workflow verts.
+        $vault = @(
+            (Nouveau-Run 'Tests' 'pull_request' $bot 'completed' 'action_required' 1),
+            (Nouveau-Run 'CodeQL' 'pull_request' $bot 'completed' 'action_required' 2),
+            (Nouveau-Run 'Tests' 'workflow_dispatch' $bot 'completed' 'success' 3),
+            (Nouveau-Run 'CodeQL' 'workflow_dispatch' $bot 'completed' 'success' 4))
+        Verifier ((Juger-Montee $vault).Etat -ceq 'bloquée') 'runs de PR du bot en action_required : bloquée'
+        $jdr = @((Nouveau-Run 'Tests' 'pull_request' $bot 'completed' 'failure' 1))
+        Verifier ((Juger-Montee $jdr).Etat -ceq 'bloquée') 'run de PR du bot en failure sans job : bloquée'
+        $relancee = @($vault) + @((Nouveau-Run 'Tests' 'pull_request' 'ZedjeK' 'completed' 'success' 9))
+        Verifier ((Juger-Montee $relancee).Etat -ceq 'libre') 'relancée ensuite par un utilisateur : libre'
+        $enCours = @((Nouveau-Run 'Tests' 'pull_request' 'ZedjeK' 'in_progress' '' 5))
+        Verifier ((Juger-Montee $enCours).Etat -ceq 'en cours') 'checks de PR qui tournent : en cours'
+        Verifier ((Juger-Montee @()).Etat -ceq 'libre') 'aucun run : libre, rien à relancer'
+        $texteDebloquer = [IO.File]::ReadAllText($scriptDebloquer)
+        Verifier ($texteDebloquer.Contains("Lancer-Gh @('pr', 'close'") -and -not $texteDebloquer.Contains("'merge'")) 'le script ferme et rouvre, sans jamais fusionner'
     }
 }
 finally {
