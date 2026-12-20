@@ -29,7 +29,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
       déclare tools\release-en-plus.txt ;
   13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas ;
   14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave ;
-  15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage ;
+  15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage, et -Oui
+      applique le plan sans question, sauf ce qui élargit un droit ;
   16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, et lit la
       version de Node.js de l'appli ;
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
@@ -852,6 +853,26 @@ try {
         Verifier ($null -eq (Corps-OuverturePr $true)) 'réponse vide : rien à envoyer'
         Verifier ($null -eq (Corps-OuverturePr ([pscustomobject]@{ autre = 1 }))) 'réglage sans le champ : rien à envoyer'
     }
+    # -Oui : le plan s'applique sans question, sauf l'étape qui élargit un droit (Actions qui ouvre des PR).
+    $parametresProtection = @($arbreProtection.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+    Verifier ($parametresProtection -contains 'Oui') 'proteger-depot.ps1 a un switch -Oui'
+    $fonctionPlan = $arbreProtection.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Selectionner-Plan' }, $true)
+    Verifier ($null -ne $fonctionPlan) 'proteger-depot.ps1 choisit les étapes à appliquer'
+    if ($null -ne $fonctionPlan) {
+        . ([scriptblock]::Create($fonctionPlan.Extent.Text))
+        $etapesEssai = @(
+            [pscustomobject]@{ Titre = 'ruleset'; Elargit = $false },
+            [pscustomobject]@{ Titre = 'ouverture de PR'; Elargit = $true },
+            [pscustomobject]@{ Titre = 'labels'; Elargit = $false }
+        )
+        $choisies = @(Selectionner-Plan $etapesEssai $false)
+        Verifier ($choisies.Count -eq 3) 'après la question : toutes les étapes du plan'
+        $choisies = @(Selectionner-Plan $etapesEssai $true)
+        Verifier (((@($choisies | ForEach-Object { $_.Titre })) -join ',') -ceq 'ruleset,labels') '-Oui : tout sauf ce qui élargit un droit, dans l''ordre du plan'
+        Verifier (@(Selectionner-Plan @($etapesEssai[1]) $true).Count -eq 0) '-Oui : un plan qui ne fait qu''élargir un droit ne s''applique pas'
+    }
+    $texteProtection = [IO.File]::ReadAllText((Join-Path $racine 'tools\proteger-depot.ps1'), [Text.Encoding]::UTF8)
+    Verifier ($texteProtection -match '\$corpsPr \$true') 'l''étape « Actions peut ouvrir des PR » est marquée comme élargissant un droit'
 
     Write-Host "`n16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle"
     $scriptMonter = Join-Path $racine 'tools\monter-socle.ps1'
