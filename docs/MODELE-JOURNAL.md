@@ -6,6 +6,86 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.18.0
+
+Une version d'outillage et de durcissement, sans rien qui casse. Le fond animé montre une image fixe quand Windows
+demande moins d'animations, comme le promet le contrat. Les API des notifications ne se compilent plus que pour les
+applis qui ont la fonction `notifications`. La signature de l'exe passe dans un job à part, que rien du dépôt ne
+touche. `publier.ps1` sait attendre les checks du commit du tag, et un nouvel outil du modèle débloque les PR « Monter
+le socle ». La crate et le paquet arrivent par la PR « Monter le socle » ; le reste (`publier.ps1`, `release.yml`,
+fichiers du squelette) se reprend à la main, ci-dessous.
+
+- **Fond animé** (#397) : quand Windows demande moins d'animations, le fond n'est plus coupé. Il montre une seule
+  image, décor et éléments immobiles, sans boucle d'animation, redessinée seulement si la zone change de taille.
+  `fond.actif` à faux coupe toujours le fond. `modeFond` rend un mode de plus, `fixe`.
+- **Notifications** (#400) : `Data_Xml_Dom` et `UI_Notifications` de la crate `windows` ne se compilent qu'avec la
+  fonction `notifications`.
+- **Release** (#396) : la chaîne passe à quatre jobs (build, signature, empaquetage, publication). Le job `signature`
+  n'a ni checkout ni script du dépôt, et il est le seul à recevoir le jeton SignPath, rangé dans l'environnement GitHub
+  `signature`. Le zip, l'empreinte et BUILDINFO se font après, sur l'exe signé ; une signature ratée arrête tout.
+- **Publication** (#394) : `publier.ps1 -Publier -AttendreChecks` attend `squelettes` (s'il existe) et les analyses
+  CodeQL du commit du tag, et refuse de publier si l'un échoue ou manque.
+- **Montée du socle** (#395) : `tools/debloquer-montees.ps1`, du modèle seul, ferme puis rouvre depuis ton compte les
+  PR « Monter le socle » retenues par les runs `pull_request` du bot (`action_required`). `-Montrer` montre le plan,
+  `-Oui` le fait sans question.
+- **Squelette** : `devUrl` sur `127.0.0.1` comme le serveur de Vite (#399), deux tests Rust d'exemple pour
+  `disque::espace` (#401), un verrou aligné sur celui du socle (tauri 2.13.0, sha2 0.11.3, ureq 3.6.0, #393).
+  TypeScript 7.1.2 et svelte-check 4.8.0 dans le socle et le squelette (#389).
+- **Icône** (#398) : `icone.ps1` et le banc de rendu du paquet trouvent Edge installé sous
+  `Microsoft\EdgeCore\<version>\`.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #388 | Ports : 8720 pour le serveur local d'Aria Atrium |
+| #389 | Dépendances : TypeScript 7.1.2 et svelte-check 4.8.0 dans le socle et le squelette |
+| #375 | Bump the socle-cargo-mineures group across 1 directory with 3 updates |
+| #390 | Bump the squelette-npm-mineures group across 1 directory with 5 updates |
+| #391 | Bump the socle-npm-mineures group across 1 directory with 6 updates |
+| #352 | Bump the mises-a-jour-mineures group across 1 directory with 4 updates |
+| #392 | Registre des applis : relevé du 20 décembre, socle épinglé de chaque appli |
+| #393 | Dépendances : le verrou du squelette résout les mêmes versions que celui du socle |
+| #395 | Monter le socle : un outil ferme puis rouvre les PR de montée retenues par les runs du bot |
+| #396 | Release : la signature passe dans un job séparé, qui n'exécute aucun code du dépôt |
+| #397 | Fond animé : une image fixe quand Windows demande moins d'animations, comme le dit le contrat |
+| #399 | Squelette : devUrl sur 127.0.0.1, l'adresse où écoute le serveur de Vite |
+| #398 | Icône et banc de rendu : Edge est trouvé aussi sous EdgeCore\<version> |
+| #400 | Socle : les API de Windows des notifications ne se compilent qu'avec la fonction notifications |
+| #401 | Squelette : deux tests Rust d'exemple pour la mesure du disque |
+| #394 | Publication : -AttendreChecks attend squelettes et CodeQL sur le commit du tag |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » monte la crate et le paquet. Si elle reste `blocked` alors que ses checks lancés
+par le workflow sont verts, lance depuis le dépôt modèle `.\tools\debloquer-montees.ps1 -Montrer`, puis sans
+`-Montrer` : il la ferme et la rouvre sous ton nom.
+
+**Socle commun** : reprends les fichiers que `.\tools\verifier-socle.ps1` signale en retard. Seul `tools/publier.ps1`
+change (option `-AttendreChecks`).
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+- `.github/workflows/release.yml`, en gardant les outils de la stack de l'appli et ses étapes propres (zips de
+  transition, fichiers en plus). Les jobs deviennent `build`, `signature`, `empaquetage` et `publication` ;
+  `publication` dépend de `empaquetage`. Avant d'activer la signature, range le secret `SIGNPATH_JETON_API` dans
+  l'environnement `signature`, limité aux tags `v*` (l'en-tête du fichier donne les commandes). Essai :
+  `gh workflow run Release --ref main`, puis le zip de l'artefact `release` relu (exe, BUILDINFO, fichiers.txt).
+- `docs/POLITIQUE-SIGNATURE.md` : la ligne sur le job de signature à part.
+
+**Fichiers du squelette, à reprendre s'ils n'ont pas été changés dans l'appli** :
+
+- `tools/icone.ps1` : Edge trouvé sous `EdgeCore`.
+- `appli/tauri.conf.json` : `devUrl` sur `http://127.0.0.1:1420`, si `interface/vite.config.ts` écoute sur
+  `127.0.0.1`.
+
+**Code de l'appli** : rien d'obligatoire. Le motif d'une appli (prop `motif` de `Fenetre`) dessine aussi l'image
+fixe, sans rien changer. Une appli qui veut TypeScript 7 reprend les lignes de #389 dans `interface/package.json` et
+`interface/tsconfig.json` (`@sveltejs/ts-content-mapper`, `contentMappers`).
+
+**Recette** : sur une appli qui a un fond, avec « Effets d'animation » coupé (Paramètres de Windows, Accessibilité,
+Effets visuels), le fond montre une image immobile, décor compris, et ne se redessine pas.
+
 ## v2.17.0
 
 Un ajout, demandé par Aria-Studio : « Monter le socle » sait monter une appli à plusieurs crates qui prennent
