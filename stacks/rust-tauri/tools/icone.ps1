@@ -302,7 +302,7 @@ $ecartPlanche = 8
 # Où chaque côté se pose sur la planche : de gauche à droite, en haut, séparés par $ecart pixels. Rend les places
 # (Cote, X) et la taille de la planche, jamais moins de $minimum pixels de côté. Sans effet de bord : tools\tester.ps1
 # la vérifie.
-function Get-Placements([int[]]$cotes, [int]$ecart, [int]$minimum) {
+function Get-Placement([int[]]$cotes, [int]$ecart, [int]$minimum) {
     $places = New-Object Collections.Generic.List[object]
     $x = 0
     foreach ($cote in $cotes) {
@@ -341,7 +341,7 @@ function Get-Decoupe([byte[]]$png, [int]$x, [int]$y, [int]$largeur, [int]$hauteu
 # Rend $fichier à chacun des côtés de $cotes en une seule capture : la planche, puis un découpage par côté. Rend un
 # tableau de PNG, dans l'ordre de $cotes.
 function Get-RenduPlanche([string]$fichier, [int[]]$cotes) {
-    $plan = Get-Placements $cotes $ecartPlanche $minimumPlanche
+    $plan = Get-Placement $cotes $ecartPlanche $minimumPlanche
     $base = [IO.Path]::GetFileNameWithoutExtension($fichier)
     $images = ($plan.Places | ForEach-Object {
             "<img src=`"$fichier`" alt=`"`" style=`"left:$($_.X)px;width:$($_.Cote)px;height:$($_.Cote)px`">"

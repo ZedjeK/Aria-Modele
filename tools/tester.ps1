@@ -805,17 +805,17 @@ try {
     }
 
     # La planche des petites tailles (#296) : placements, fenêtre jamais minuscule, découpage au pixel près.
-    $fonctionsPlanche = @('Get-Placements', 'Get-Decoupe' | ForEach-Object {
+    $fonctionsPlanche = @('Get-Placement', 'Get-Decoupe' | ForEach-Object {
             $nomPlanche = $_
             $arbreIcone.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nomPlanche }, $true)
         } | Where-Object { $_ })
     Verifier ($fonctionsPlanche.Count -eq 2) 'icone.ps1 rend les petites tailles sur une planche'
     if ($fonctionsPlanche.Count -eq 2) {
         foreach ($f in $fonctionsPlanche) { . ([scriptblock]::Create($f.Extent.Text)) }
-        $plan = Get-Placements @(16, 24, 32, 48, 64) 8 256
+        $plan = Get-Placement @(16, 24, 32, 48, 64) 8 256
         Verifier ((@($plan.Places | ForEach-Object { $_.X }) -join ',') -ceq '0,24,56,96,152') 'planche : les côtés se suivent, à 8 pixels d''écart'
         Verifier ($plan.Largeur -eq 256 -and $plan.Hauteur -eq 256) 'planche : jamais moins de 256 pixels de côté, même pour de petites tailles'
-        $large = Get-Placements @(200, 100) 8 64
+        $large = Get-Placement @(200, 100) 8 64
         Verifier ($large.Largeur -eq 308 -and $large.Hauteur -eq 200) 'planche : plus grande que le minimum quand les côtés le demandent'
         Add-Type -AssemblyName System.Drawing
         $source = New-Object Drawing.Bitmap 40, 20, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
