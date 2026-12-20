@@ -46,3 +46,22 @@ pub fn espace(_chemin: &Path) -> io::Result<Espace> {
         "mesure du disque : Windows seulement",
     ))
 }
+
+// Exemple de tests de l'appli : un comportement par test, sans réseau ni horloge. À remplacer avec le métier.
+#[cfg(all(test, windows))]
+mod tests {
+    use super::espace;
+
+    #[test]
+    fn le_disque_du_dossier_temporaire_a_une_taille_et_une_place_libre_coherentes() {
+        let mesure = espace(&std::env::temp_dir()).unwrap();
+        assert!(mesure.total > 0);
+        assert!(mesure.libre <= mesure.total);
+    }
+
+    #[test]
+    fn un_chemin_qui_n_existe_pas_rend_l_erreur_de_windows() {
+        let absent = std::env::temp_dir().join("aria-dossier-qui-n-existe-pas-0f3c9a");
+        assert!(espace(&absent).is_err());
+    }
+}
