@@ -48,7 +48,9 @@ Chaque appli est faite de son métier, posé sur le socle partagé du dépôt mo
 - La crate et le paquet ont la même version que le dépôt modèle, `X.Y.Z`. Une fonction retirée est d'abord marquée
   dépréciée dans une version mineure, puis retirée dans la version majeure suivante.
 - Le workflow « Monter le socle » ouvre chaque semaine une seule PR qui monte la crate et le paquet ensemble, à la
-  dernière version publiée du dépôt modèle. La CI de l'appli la teste comme toute PR.
+  dernière version publiée du dépôt modèle. La même PR reprend les fichiers du socle commun (`tools/socle.txt`) tels
+  qu'au tag de cette version ; les workflows n'en font pas partie (décision 0021). La CI de l'appli la teste comme
+  toute PR.
 
 ## Fiche projet
 
