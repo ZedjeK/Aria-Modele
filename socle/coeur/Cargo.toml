@@ -35,7 +35,8 @@ fichiers = []
 # Liens : ouvrir dans le navigateur une page HTTPS d'un hôte déclaré par l'appli (conditions, jetons, licence).
 liens = []
 # Notifications de Windows : désactivables dans les réglages, montrées seulement quand la fenêtre n'est pas devant.
-notifications = []
+# Les API de Windows des toasts ne se compilent qu'avec elle.
+notifications = ["windows/Data_Xml_Dom", "windows/UI_Notifications"]
 # Raccourcis clavier globaux : déclarés par l'appli, modifiables et désactivables, un conflit signalé, jamais forcé.
 raccourcis = []
 # Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC), et le
@@ -78,9 +79,7 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
-  "Data_Xml_Dom",
   "Foundation",
-  "UI_Notifications",
   "Win32_UI_WindowsAndMessaging",
 ] }
 winreg = "0.56.0"
