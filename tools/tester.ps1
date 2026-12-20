@@ -156,8 +156,14 @@ try {
     $iSignature = $release.IndexOf('signpath/github-action-submit-signing-request@')
     $iZip = $release.IndexOf('./tools/empaqueter.ps1')
     Verifier ($iSignature -gt 0 -and $iSignature -lt $iZip) "release.yml signe l'exe avant le zip, l'empreinte et l'attestation"
-    Verifier ([regex]::Matches($release, "if: github\.event_name == 'push' && vars\.SIGNPATH_ACTIF == 'true'").Count -eq 3) "les trois étapes de signature : seulement sur un tag, et coupées sans SIGNPATH_ACTIF"
+    Verifier ([regex]::Matches($release, "if: github\.event_name == 'push' && vars\.SIGNPATH_ACTIF == 'true'").Count -eq 2) "l'exe à signer et le job de signature : seulement sur un tag, et coupés sans SIGNPATH_ACTIF"
     Verifier ($release.Contains('.work/sortie/Aria-Essai.exe')) "release.yml signe l'exe de l'appli"
+    # Le job « signature » n'exécute aucun code du dépôt, et c'est le seul qui reçoit le jeton SignPath (#67).
+    $jobSignature = [regex]::Match($release, '(?ms)^  signature:\r?\n(.*?)(?=^  \w[\w-]*:\r?\n|\z)').Groups[1].Value
+    Verifier ($jobSignature -and -not $jobSignature.Contains('actions/checkout') -and -not $jobSignature.Contains('./tools/') -and -not $jobSignature.Contains('./build.ps1')) "le job de signature n'exécute aucun code du dépôt"
+    Verifier ($jobSignature.Contains('secrets.SIGNPATH_JETON_API') -and ([regex]::Matches($release, 'secrets\.SIGNPATH_JETON_API')).Count -eq 1) "le jeton SignPath ne va qu'au job de signature"
+    Verifier ($jobSignature -match '(?m)^\s+environment: signature\r?$') "le jeton SignPath vit dans l'environnement « signature »"
+    Verifier ($release -match "(?m)^\s+needs: empaquetage\r?$" -and $release -match "needs\.signature\.result == 'skipped'") "l'empaquetage attend la signature, ou son absence, avant la publication"
     Verifier ($release.Contains('.work/release/en-plus/*') -and $release -match '(?m)^\s+release/en-plus/\*\r?$' -and $release.Contains('@fichiers')) "release.yml garde, atteste et joint les fichiers en plus"
     Verifier ((Texte $c 'docs\POLITIQUE-SIGNATURE.md').Contains("L'exe d'Aria Essai est signé")) "la politique de signature porte le nom de l'appli"
     Verifier ((Texte $c '.github\workflows\codeql.yml').Contains('language: essai')) "le langage de la stack est dans codeql.yml"
