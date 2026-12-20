@@ -5,6 +5,7 @@ import {
   dessinerPassage,
   dureePassage,
   imageADessiner,
+  INSTANT_FIXE,
   modeFond,
   placer,
   tirage,
@@ -27,14 +28,37 @@ describe('modeFond', () => {
   it('est coupé si le réglage le désactive', () => {
     expect(modeFond(fond({ actif: false }), true, true)).toBe('coupe');
   });
-  it('est coupé si Windows demande moins d’animations', () => {
-    expect(modeFond(fond(), true, false)).toBe('coupe');
+  it('est une image fixe si Windows demande moins d’animations', () => {
+    expect(modeFond(fond(), true, false)).toBe('fixe');
+  });
+  it('reste une image fixe fenêtre cachée : rien ne tourne à suspendre', () => {
+    expect(modeFond(fond(), false, false)).toBe('fixe');
+  });
+  it('est coupé par le réglage, même quand Windows demande moins d’animations', () => {
+    expect(modeFond(fond({ actif: false }), true, false)).toBe('coupe');
   });
   it('est en pause quand la fenêtre est cachée', () => {
     expect(modeFond(fond(), false, true)).toBe('pause');
   });
   it('tourne sinon', () => {
     expect(modeFond(fond(), true, true)).toBe('actif');
+  });
+});
+
+describe('INSTANT_FIXE', () => {
+  it('montre chaque élément dans la zone, quel que soit son retard', () => {
+    const zone = { largeur: 1000, hauteur: 600, ratio: 1 };
+    for (const retard of [0, 0.15, 0.3]) {
+      const element: ElementTire = {
+        hasard: { ligne: 0.5, retard, angle: 0, sens: 1, valeurs: [0, 0, 0] },
+        taille: 2,
+        cyan: true,
+      };
+      const place = placer(element, INSTANT_FIXE, zone);
+      expect(place).not.toBeNull();
+      expect(place?.x).toBeGreaterThan(0);
+      expect(place?.x).toBeLessThan(zone.largeur);
+    }
   });
 });
 

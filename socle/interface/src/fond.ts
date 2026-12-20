@@ -6,17 +6,27 @@ import type { ReglagesFond, Vitesse } from './api';
 export const ELEMENTS_MIN = 1;
 export const ELEMENTS_MAX = 12;
 
-/** Coupé : rien n'est dessiné. En pause : il reprend quand la fenêtre revient. Actif : il tourne. */
-export type ModeFond = 'coupe' | 'pause' | 'actif';
+/**
+ * Coupé : rien n'est dessiné. Fixe : une seule image, décor et éléments immobiles. En pause : il reprend quand la
+ * fenêtre revient. Actif : il tourne.
+ */
+export type ModeFond = 'coupe' | 'fixe' | 'pause' | 'actif';
 
 /**
- * Coupé si le réglage fond.actif est faux ou si Windows demande moins d'animations (prefers-reduced-motion) ;
- * en pause si la fenêtre est cachée ou réduite ; sinon, il tourne.
+ * Coupé si le réglage fond.actif est faux ; image fixe si Windows demande moins d'animations (prefers-reduced-motion),
+ * fenêtre visible ou non, puisque rien ne tourne ; en pause si la fenêtre est cachée ou réduite ; sinon, il tourne.
  */
 export function modeFond(reglages: ReglagesFond, fenetreVisible: boolean, animationsSysteme: boolean): ModeFond {
-  if (!reglages.actif || !animationsSysteme) return 'coupe';
+  if (!reglages.actif) return 'coupe';
+  if (!animationsSysteme) return 'fixe';
   return fenetreVisible ? 'actif' : 'pause';
 }
+
+/**
+ * L'instant du passage que montre l'image fixe : les éléments, partis avec un retard de 0 à 0,3, sont alors entre la
+ * moitié et les deux tiers de leur traversée, tous visibles dans la zone.
+ */
+export const INSTANT_FIXE = 0.65;
 
 /** Le fond ne se redessine pas plus souvent : un décor n'a pas besoin de plus, et chaque image coûte. */
 export const IMAGES_PAR_SECONDE = 30;

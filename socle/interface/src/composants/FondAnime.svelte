@@ -1,6 +1,6 @@
 <!--
   Fond animé : la zone principale seulement, jamais sous le menu latéral ; les panneaux, opaques, passent dessus.
-  Les règles (coupé, en pause, durée, nombre d'éléments, tirages, trajet) sont dans fond.ts, les mêmes pour tous les
+  Les règles (coupé, image fixe, en pause, durée, nombre d'éléments, tirages, trajet) sont dans fond.ts, les mêmes pour tous les
   motifs. Ce composant tient la boucle d'animation et appelle le motif pour chaque élément : celui de l'appli (prop
   `motif`), qui dit ce qu'elle fait, ou à défaut des points qui traversent la zone.
 -->
@@ -10,6 +10,7 @@
     dessinerPassage,
     dureePassage,
     imageADessiner,
+    INSTANT_FIXE,
     modeFond,
     motifParDefaut,
     tirage,
@@ -60,7 +61,7 @@
     const canvas = toile;
     const contexte = canvas?.getContext('2d');
     if (!canvas || !contexte) return;
-    if (mode !== 'actif') {
+    if (mode === 'coupe' || mode === 'pause') {
       contexte.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
@@ -76,6 +77,44 @@
 
     const nouveauPassage = (): ElementTire[] => Array.from({ length: tirage(fond) }, () => tirerElement());
 
+    // Le canvas à la taille de la zone, en pixels de l'écran ; rend la zone.
+    const ajuster = () => {
+      const ratio = window.devicePixelRatio || 1;
+      const largeur = Math.round(canvas.clientWidth * ratio);
+      const hauteur = Math.round(canvas.clientHeight * ratio);
+      if (canvas.width !== largeur || canvas.height !== hauteur) {
+        canvas.width = largeur;
+        canvas.height = hauteur;
+      }
+      return { largeur, hauteur, ratio };
+    };
+
+    // Un motif qui échoue échouerait à chaque image : le fond s'arrête et le dit une fois. Rend faux dans ce cas.
+    const peindre = (elementsDuPassage: readonly ElementTire[], t: number): boolean => {
+      const zone = ajuster();
+      contexte.clearRect(0, 0, zone.largeur, zone.hauteur);
+      try {
+        dessinerPassage(contexte, elementsDuPassage, t, zone, couleurs, dessinerElement);
+        return true;
+      } catch (e) {
+        console.error("Fond animé : le motif a échoué, le fond s'arrête.", e);
+        contexte.clearRect(0, 0, zone.largeur, zone.hauteur);
+        return false;
+      }
+    };
+
+    // Windows demande moins d'animations : une seule image, décor et éléments immobiles, redessinée seulement quand
+    // la zone change de taille. Aucune boucle ne tourne.
+    if (mode === 'fixe') {
+      const immobiles = nouveauPassage();
+      let enEchec = !peindre(immobiles, INSTANT_FIXE);
+      const observateur = new ResizeObserver(() => {
+        if (!enEchec) enEchec = !peindre(immobiles, INSTANT_FIXE);
+      });
+      observateur.observe(canvas);
+      return () => observateur.disconnect();
+    }
+
     let elements = nouveauPassage();
     let debut = performance.now();
     let image = 0;
@@ -88,28 +127,13 @@
         return;
       }
       derniere = maintenant;
-      const ratio = window.devicePixelRatio || 1;
-      const largeur = Math.round(canvas.clientWidth * ratio);
-      const hauteur = Math.round(canvas.clientHeight * ratio);
-      if (canvas.width !== largeur || canvas.height !== hauteur) {
-        canvas.width = largeur;
-        canvas.height = hauteur;
-      }
       let t = (maintenant - debut) / duree;
       if (t >= 1) {
         elements = nouveauPassage();
         debut = maintenant;
         t = 0;
       }
-      contexte.clearRect(0, 0, largeur, hauteur);
-      try {
-        dessinerPassage(contexte, elements, t, { largeur, hauteur, ratio }, couleurs, dessinerElement);
-      } catch (e) {
-        // Un motif qui échoue échouerait à chaque image : le fond s'arrête et le dit une fois.
-        console.error("Fond animé : le motif a échoué, le fond s'arrête.", e);
-        contexte.clearRect(0, 0, largeur, hauteur);
-        return;
-      }
+      if (!peindre(elements, t)) return;
       image = requestAnimationFrame(dessiner);
     };
 
