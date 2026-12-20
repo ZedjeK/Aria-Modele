@@ -31,3 +31,6 @@ pris au lancement, il prend un port libre et l'annonce dans `%USERPROFILE%\.Aria
 Ports retirés le 18 novembre 2026 : 3000 (simple exemple dans les tests de Pilote, pas un port de l'appli) et 8000 pour
 Pilote (une constante de longueur de texte, pas un port). Retiré le 9 décembre 2026 : 8350, Aria Etabli, passée sur
 `rust-tauri`, n'a plus d'interface web.
+
+Aria Pilote a été renommée Aria Atrium (relevé du 20 décembre 2026). Les lignes « Aria Pilote » viennent de sa version
+Python et n'ont pas été relues dans le code d'Atrium : elles restent réservées tant que ce relevé n'est pas fait.
