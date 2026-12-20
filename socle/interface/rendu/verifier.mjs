@@ -14,9 +14,10 @@
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
-// Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé), sinon Chrome ; la variable
-// ARIA_NAVIGATEUR donne le chemin d'un autre exécutable. Code de sortie : 0 si tout passe, 1 sinon.
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+// Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
+// EdgeCore\<version>), sinon Chrome ; la variable ARIA_NAVIGATEUR donne le chemin d'un autre exécutable. Code de
+// sortie : 0 si tout passe, 1 sinon.
+import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
@@ -244,9 +245,35 @@ function servir() {
   return new Promise((ok) => serveur.listen(0, '127.0.0.1', () => ok(serveur)));
 }
 
+/**
+ * Edge installé sous EdgeCore\<version> (certains Windows 11), là où le canal « msedge » de Playwright ne le cherche
+ * pas : la version la plus haute qui a son exe, ou rien.
+ */
+function edgeCore() {
+  for (const programmes of [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]) {
+    if (!programmes) continue;
+    const dossier = join(programmes, 'Microsoft', 'EdgeCore');
+    if (!existsSync(dossier)) continue;
+    const versions = readdirSync(dossier)
+      .filter((nom) => /^\d+(\.\d+){1,3}$/.test(nom) && existsSync(join(dossier, nom, 'msedge.exe')))
+      .sort((a, b) => {
+        const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)];
+        for (let i = 0; i < Math.max(x.length, y.length); i++) {
+          const ecart = (y[i] ?? 0) - (x[i] ?? 0);
+          if (ecart !== 0) return ecart;
+        }
+        return 0;
+      });
+    if (versions.length > 0) return join(dossier, versions[0], 'msedge.exe');
+  }
+  return undefined;
+}
+
 function lancerNavigateur() {
   const options = { headless: true };
+  const edgeDeCoeur = process.platform === 'win32' ? edgeCore() : undefined;
   if (process.env.ARIA_NAVIGATEUR) options.executablePath = process.env.ARIA_NAVIGATEUR;
+  else if (edgeDeCoeur) options.executablePath = edgeDeCoeur;
   else options.channel = process.platform === 'win32' ? 'msedge' : 'chrome';
   return chromium.launch(options);
 }
