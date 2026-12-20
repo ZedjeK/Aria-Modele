@@ -15,5 +15,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "src/**/*.d.ts", "vite.config.ts", "rendu/rendu.ts", "rendu/**/*.svelte"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "src/**/*.d.ts", "vite.config.ts", "rendu/rendu.ts", "rendu/**/*.svelte"],
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }]
 }
