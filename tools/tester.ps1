@@ -804,6 +804,36 @@ try {
         Verifier ((Find-Navigateur (@('') + $programmes)) -eq $edge) 'un dossier de programmes vide est ignoré'
     }
 
+    # La planche des petites tailles (#296) : placements, fenêtre jamais minuscule, découpage au pixel près.
+    $fonctionsPlanche = @('Get-Placement', 'Get-Decoupe' | ForEach-Object {
+            $nomPlanche = $_
+            $arbreIcone.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nomPlanche }, $true)
+        } | Where-Object { $_ })
+    Verifier ($fonctionsPlanche.Count -eq 2) 'icone.ps1 rend les petites tailles sur une planche'
+    if ($fonctionsPlanche.Count -eq 2) {
+        foreach ($f in $fonctionsPlanche) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $plan = Get-Placement @(16, 24, 32, 48, 64) 8 256
+        Verifier ((@($plan.Places | ForEach-Object { $_.X }) -join ',') -ceq '0,24,56,96,152') 'planche : les côtés se suivent, à 8 pixels d''écart'
+        Verifier ($plan.Largeur -eq 256 -and $plan.Hauteur -eq 256) 'planche : jamais moins de 256 pixels de côté, même pour de petites tailles'
+        $large = Get-Placement @(200, 100) 8 64
+        Verifier ($large.Largeur -eq 308 -and $large.Hauteur -eq 200) 'planche : plus grande que le minimum quand les côtés le demandent'
+        Add-Type -AssemblyName System.Drawing
+        $source = New-Object Drawing.Bitmap 40, 20, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $source.SetPixel(26, 3, [Drawing.Color]::FromArgb(255, 200, 10, 30))
+        $source.SetPixel(24, 0, [Drawing.Color]::FromArgb(40, 0, 255, 0))
+        $source.SetPixel(23, 0, [Drawing.Color]::FromArgb(255, 255, 255, 255))
+        $flux = New-Object IO.MemoryStream
+        $source.Save($flux, [Drawing.Imaging.ImageFormat]::Png)
+        $source.Dispose()
+        $morceau = Get-Decoupe $flux.ToArray() 24 0 8 8
+        $lu = New-Object Drawing.Bitmap (New-Object IO.MemoryStream (, $morceau))
+        Verifier ($lu.Width -eq 8 -and $lu.Height -eq 8) 'découpe : le morceau a la taille demandée'
+        Verifier ($lu.GetPixel(2, 3).ToArgb() -eq [Drawing.Color]::FromArgb(255, 200, 10, 30).ToArgb()) 'découpe : un pixel opaque est recopié tel quel, à sa place'
+        Verifier ($lu.GetPixel(0, 0).A -eq 40 -and $lu.GetPixel(0, 0).G -eq 255) 'découpe : la transparence partielle est gardée'
+        Verifier ($lu.GetPixel(7, 7).A -eq 0) 'découpe : le reste est transparent, rien de la colonne voisine n''y entre'
+        $lu.Dispose()
+    }
+
     Write-Host "`n15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR"
     $arbreProtection = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\proteger-depot.ps1'), [ref]$null, [ref]$null)
     $fonctionPr = $arbreProtection.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Corps-OuverturePr' }, $true)
