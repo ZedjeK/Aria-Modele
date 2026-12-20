@@ -635,8 +635,8 @@ motif.decor = ({ contexte, largeur, hauteur, ratio, couleurs }) => {
 };
 ```
 
-Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs et leur décor : coupé si `fond.actif` est faux ou si
-Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
+Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs et leur décor : coupé si `fond.actif` est faux, une
+image fixe (décor et éléments immobiles, sans boucle) si Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
 `visibilite` et la commande `socle_fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
 au plus (`IMAGES_PAR_SECONDE`), durée d'un passage selon `fond.vitesse`, nombre
 d'éléments entre `fond.minimum` et `fond.maximum`. Un motif qui lève une erreur arrête le fond, qui le dit une fois dans
