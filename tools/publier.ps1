@@ -30,6 +30,10 @@ Avec -Secrets, l'exe du zip est aussi lancé dans un profil jetable (tools\essai
 (1.4.0-essai.2, décision 0014) part toujours en préversion ; -Prerelease y envoie aussi une version normale, pour
 la tester sans prévenir les utilisateurs.
 
+Avec -AttendreChecks (et -Publier), le script attend d'abord, au plus -AttenteMinutes, les checks du commit du tag que
+le ruleset n'exige pas mais qui peuvent finir après lui : « squelettes » s'il y a ce workflow, et les analyses CodeQL
+s'il y a codeql.yml. Il refuse de publier si l'un échoue, ou manque à la fin de l'attente.
+
 Dans le dépôt modèle, la version est celle du socle (socle/coeur/Cargo.toml) et les notes sont la section du journal
 (docs/MODELE-JOURNAL.md). Dans une appli : tools\version.ps1 et tools\verifier-release.ps1.
 
@@ -38,6 +42,9 @@ Dans le dépôt modèle, la version est celle du socle (socle/coeur/Cargo.toml) 
 
 .EXAMPLE
 .\tools\publier.ps1 -Version 1.4.0 -Publier -Secrets civitai, huggingface
+
+.EXAMPLE
+.\tools\publier.ps1 -Version 2.18.0 -Publier -AttendreChecks
 #>
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess)]
@@ -53,9 +60,12 @@ param(
     # Publie en préversion : jamais « latest », aucune mise à jour proposée aux utilisateurs.
     [switch]$Prerelease,
 
-    # Temps maximal d'attente des runs déclenchés par le tag.
+    # Temps maximal d'attente des runs déclenchés par le tag, et des checks attendus par -AttendreChecks.
     [ValidateRange(5, 120)]
     [int]$AttenteMinutes = 30,
+
+    # Avec -Publier : attend « squelettes » et les analyses CodeQL du commit du tag, et refuse de publier sans eux.
+    [switch]$AttendreChecks,
 
     # Avec -Publier : lance l'exe du zip dans un profil jetable avant de publier. Les noms des secrets de l'appli, @()
     # si elle n'en a aucun (voir tools\essai-profil.ps1, qui les remplace par de fausses clés). Ne vaut pas pour une
@@ -71,6 +81,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # Les fonctions héritent de cette préférence ; -WhatIf garde la main, et -Confirm demandé explicitement aussi.
 if ($Oui -and -not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
+
+if ($AttendreChecks -and -not $Publier) { throw '-AttendreChecks ne vaut qu''avec -Publier : avant le tag, le check « tests » est déjà exigé.' }
 
 $racine = Split-Path -Parent $PSScriptRoot
 $tag = "v$Version"
@@ -344,6 +356,71 @@ function Verifier-ListeJointe([string[]]$livres, [string]$zipAppli, [string[]]$e
     Verifier ($inconnus.Count -eq 0) ("aucun fichier joint sans être déclaré $($inconnus -join ', ')").TrimEnd()
 }
 
+# Juge les checks d'un commit (objets de l'API check-runs : name, status, conclusion, id), sans rien lire ni écrire.
+# Attendus : « squelettes » si $avecSquelettes, au moins une analyse CodeQL (« analyse (…) ») si $avecCodeql, et le
+# check « CodeQL » des résultats s'il est là. Rend Fini (tout est là et terminé), Echecs et Manquants.
+function Juger-ChecksDuTag([object[]]$checks, [bool]$avecSquelettes, [bool]$avecCodeql) {
+    # Un check relancé a plusieurs passages : seul le plus récent (id le plus grand) compte.
+    $derniers = @{}
+    foreach ($check in @($checks)) {
+        $nom = "$($check.name)"
+        if (-not $derniers.ContainsKey($nom) -or [long]$check.id -gt [long]$derniers[$nom].id) { $derniers[$nom] = $check }
+    }
+    $retenus = New-Object Collections.Generic.List[object]
+    $manquants = New-Object Collections.Generic.List[string]
+    if ($avecSquelettes) {
+        if ($derniers.ContainsKey('squelettes')) { $retenus.Add($derniers['squelettes']) } else { $manquants.Add('squelettes') }
+    }
+    if ($avecCodeql) {
+        $analyses = @($derniers.Keys | Where-Object { $_ -like 'analyse (*' } | Sort-Object)
+        if ($analyses.Count -eq 0) { $manquants.Add('analyse CodeQL') }
+        foreach ($nom in $analyses) { $retenus.Add($derniers[$nom]) }
+        if ($derniers.ContainsKey('CodeQL')) { $retenus.Add($derniers['CodeQL']) }
+    }
+    $echecs = New-Object Collections.Generic.List[string]
+    $enCours = 0
+    foreach ($check in $retenus) {
+        if ("$($check.status)" -ne 'completed') { $enCours++; continue }
+        # Le check « CodeQL » des résultats finit « neutral » quand il n'a rien à dire ; les analyses, elles, réussissent.
+        $permises = if ("$($check.name)" -eq 'CodeQL') { @('success', 'neutral') } else { @('success') }
+        if ($permises -notcontains "$($check.conclusion)") { $echecs.Add("$($check.name) : $($check.conclusion)") }
+    }
+    return [pscustomobject]@{
+        Fini      = ($manquants.Count -eq 0 -and $enCours -eq 0)
+        Echecs    = $echecs.ToArray()
+        Manquants = $manquants.ToArray()
+        Retenus   = $retenus.ToArray()
+    }
+}
+
+# Attend les checks du commit du tag que le ruleset n'exige pas, au plus $attente minutes, et arrête tout sans eux.
+function Attendre-ChecksDuTag([string]$depot, [int]$attente) {
+    $sha = (Lancer gh @('api', "repos/$depot/commits/$tag", '--jq', '.sha'))[0]
+    $avecSquelettes = Test-Path -LiteralPath (Join-Path $racine '.github\workflows\squelettes.yml') -PathType Leaf
+    $avecCodeql = Test-Path -LiteralPath (Join-Path $racine '.github\workflows\codeql.yml') -PathType Leaf
+    if (-not $avecSquelettes -and -not $avecCodeql) {
+        Verifier $true "aucun check à attendre en plus de « tests » sur $sha (ni squelettes.yml ni codeql.yml)"
+        return
+    }
+    Write-Host "Checks du commit du tag ($sha), au plus $attente min"
+    $limite = (Get-Date).AddMinutes($attente)
+    while ($true) {
+        $checks = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') |
+                ForEach-Object { $_ | ConvertFrom-Json })
+        $jugement = Juger-ChecksDuTag $checks $avecSquelettes $avecCodeql
+        if ($jugement.Echecs.Count -gt 0) {
+            throw "Check en échec sur $sha : $($jugement.Echecs -join ', '). Rien n'est publié : correctif par une PR, puis le numéro suivant."
+        }
+        if ($jugement.Fini) { break }
+        if ((Get-Date) -gt $limite) {
+            $attendus = @($jugement.Manquants) + @($jugement.Retenus | Where-Object { "$($_.status)" -ne 'completed' } | ForEach-Object { "$($_.name)" })
+            throw "Checks pas finis après $attente min : $($attendus -join ', '). Rien n'est publié ; relance quand ils le sont."
+        }
+        Start-Sleep -Seconds 20
+    }
+    foreach ($check in $jugement.Retenus) { Verifier $true "$($check.name) : $($check.conclusion) sur $sha" }
+}
+
 function Publier-Release {
     [CmdletBinding(SupportsShouldProcess)]
     param([string]$depot, [bool]$forcerPreversion, [bool]$lancerExe)
@@ -351,6 +428,7 @@ function Publier-Release {
     $release = Lire-Release $depot
     Verifier ($null -ne $release) "release $tag trouvée"
     Verifier ([bool]$release.draft) 'elle est encore en brouillon'
+    if ($AttendreChecks) { Attendre-ChecksDuTag $depot $AttenteMinutes }
     $noms = @($release.assets | ForEach-Object { $_.name })
     $livres = @($noms | Where-Object { $_ -notlike '*.sha256' })
     Verifier ($livres.Count -gt 0) "fichiers joints : $($noms -join ', ')"

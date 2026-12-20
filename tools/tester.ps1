@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-sept scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -32,7 +32,9 @@ Dix-sept scénarios, les six premiers, le neuvième et le onzième chacun dans s
   15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage ;
   16. monter-socle.ps1 monte toutes les crates du workspace qui prennent le socle, d'une seule version, et lit la
       version de Node.js de l'appli ;
-  17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais.
+  17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
+  18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
+      chacun, absents, en cours ou en échec.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -922,6 +924,41 @@ try {
         Verifier ((Juger-Montee @()).Etat -ceq 'libre') 'aucun run : libre, rien à relancer'
         $texteDebloquer = [IO.File]::ReadAllText($scriptDebloquer)
         Verifier ($texteDebloquer.Contains("Lancer-Gh @('pr', 'close'") -and -not $texteDebloquer.Contains("'merge'")) 'le script ferme et rouvre, sans jamais fusionner'
+    }
+
+    Write-Host "`n18. publier.ps1 -AttendreChecks juge les checks du commit du tag"
+    $fonctionChecks = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Juger-ChecksDuTag' }, $true)
+    Verifier ($null -ne $fonctionChecks) 'publier.ps1 a une fonction Juger-ChecksDuTag'
+    if ($null -ne $fonctionChecks) {
+        . ([scriptblock]::Create($fonctionChecks.Extent.Text))
+        # Un check tel que le rend l'API check-runs.
+        function Nouveau-Check([string]$nom, [string]$etat, [string]$conclusion, [long]$id) {
+            [pscustomobject]@{ name = $nom; status = $etat; conclusion = $conclusion; id = $id }
+        }
+        $tousVerts = @(
+            (Nouveau-Check 'tests' 'completed' 'success' 1),
+            (Nouveau-Check 'squelettes' 'completed' 'success' 2),
+            (Nouveau-Check 'analyse (rust, none)' 'completed' 'success' 3),
+            (Nouveau-Check 'analyse (actions, none)' 'completed' 'success' 4),
+            (Nouveau-Check 'CodeQL' 'completed' 'neutral' 5))
+        $j = Juger-ChecksDuTag $tousVerts $true $true
+        Verifier ($j.Fini -and $j.Echecs.Count -eq 0 -and $j.Retenus.Count -eq 4) 'tout vert : fini, sans échec, « tests » mis à part'
+        $j = Juger-ChecksDuTag @($tousVerts | Where-Object { $_.name -ne 'squelettes' }) $true $true
+        Verifier (-not $j.Fini -and ($j.Manquants -join ',') -ceq 'squelettes') 'squelettes absent : pas fini, et nommé'
+        $j = Juger-ChecksDuTag @($tousVerts | Where-Object { $_.name -notlike 'analyse*' }) $true $true
+        Verifier (-not $j.Fini -and ($j.Manquants -join ',') -ceq 'analyse CodeQL') 'aucune analyse CodeQL : pas fini'
+        $j = Juger-ChecksDuTag (@($tousVerts) + @(Nouveau-Check 'squelettes' 'in_progress' '' 9)) $true $true
+        Verifier (-not $j.Fini -and $j.Echecs.Count -eq 0) 'squelettes relancé et en cours : on attend le plus récent'
+        $j = Juger-ChecksDuTag (@($tousVerts) + @(Nouveau-Check 'analyse (rust, none)' 'completed' 'failure' 9)) $true $true
+        Verifier ($j.Echecs.Count -eq 1 -and $j.Echecs[0] -like 'analyse (rust, none)*failure') 'une analyse en échec est un échec'
+        $j = Juger-ChecksDuTag (@($tousVerts) + @(Nouveau-Check 'CodeQL' 'completed' 'failure' 9)) $true $true
+        Verifier ($j.Echecs.Count -eq 1) 'des alertes CodeQL bloquantes sont un échec'
+        $j = Juger-ChecksDuTag (@($tousVerts) + @(Nouveau-Check 'squelettes' 'completed' 'neutral' 9)) $true $true
+        Verifier ($j.Echecs.Count -eq 1) 'squelettes « neutral » n''est pas une réussite'
+        $j = Juger-ChecksDuTag @(Nouveau-Check 'tests' 'completed' 'success' 1) $false $false
+        Verifier ($j.Fini -and $j.Retenus.Count -eq 0) 'sans squelettes.yml ni codeql.yml : rien à attendre'
+        $texte = [IO.File]::ReadAllText($publier)
+        Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
     }
 }
 finally {
