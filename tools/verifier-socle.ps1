@@ -7,13 +7,15 @@ Le socle, ce sont les fichiers que toute appli garde identiques à ceux du dép�
 tools\socle.txt. Quand le modèle avance (une protection de plus, un contrôle de release de plus), rien ne le dit aux
 applis déjà créées : ce script le dit.
 
-Il lit la liste et les fichiers du modèle sur GitHub, à la pointe de sa branche par défaut : un clone local du modèle
-peut lui-même être en retard. Il ne modifie rien, ni dans le dossier vérifié ni sur GitHub.
+Il lit la liste et les fichiers du modèle sur GitHub, au tag que l'appli épingle (celui d'aria-coeur dans ses
+Cargo.toml) : ce que le modèle a changé depuis cette version n'est pas un retard, « Monter le socle » l'apportera. Une
+appli qui n'épingle aucun tag est comparée à la branche par défaut du modèle, et le script le dit. Il ne modifie rien,
+ni dans le dossier vérifié ni sur GitHub.
 
-    .\tools\verifier-socle.ps1                          compare ce dépôt au modèle, lu sur GitHub
+    .\tools\verifier-socle.ps1                          compare ce dépôt au modèle, au tag que l'appli épingle
     .\tools\verifier-socle.ps1 -Modele <dossier>        compare à un dossier (hors ligne, ou une branche du modèle)
     .\tools\verifier-socle.ps1 -Dossier ..\Aria-Atlas   vérifie un autre dossier que celui de ce script
-    .\tools\verifier-socle.ps1 -Ref v1.4.0             compare à une branche ou à un tag du modèle sur GitHub
+    .\tools\verifier-socle.ps1 -Ref main               compare à une branche ou à un autre tag du modèle sur GitHub
 
 Les fins de ligne ne comptent pas : un fichier est « identique » quand son texte l'est.
 Code de retour : 0 si tout est identique, 1 s'il y a un écart.
@@ -26,7 +28,7 @@ param(
     [string]$Dossier,
     # Le modèle : un dossier, ou un dépôt GitHub « proprietaire/nom ». Par défaut : le dépôt modèle des applis Aria.
     [string]$Modele,
-    # Sur GitHub seulement : la branche ou le tag du modèle à lire. Par défaut : sa branche par défaut.
+    # Sur GitHub seulement : la branche ou le tag du modèle à lire. Par défaut : le tag que l'appli épingle.
     [string]$Ref
 )
 
@@ -54,6 +56,20 @@ elseif (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
 # mal formé ne doit jamais faire lire un fichier hors du dossier vérifié.
 function Chemin-Sur([string]$chemin) {
     return $chemin -match '\A[\w.-]+(/[\w.-]+)*\z' -and $chemin -notmatch '(\A|/)\.\.?(/|\z)'
+}
+
+# Le tag du modèle que l'appli épingle (vX.Y.Z), lu par monter-socle.ps1 dans les Cargo.toml que git suit. $null, avec
+# la raison en avertissement, si aucun ne se lit : pas encore sur le socle, ou deux crates à deux versions.
+function Lire-TagEpingle([string]$dossier, [string]$lecteur) {
+    if (-not (Test-Path -LiteralPath $lecteur -PathType Leaf)) {
+        Write-Warning 'tools\monter-socle.ps1 manque : le tag épinglé ne se lit pas, comparaison à la branche par défaut du modèle.'
+        return $null
+    }
+    try { return "v$(& $lecteur -Action Lire -Depot $dossier)" }
+    catch {
+        Write-Warning "Aucun tag épinglé ($($_.Exception.Message)) Comparaison à la branche par défaut du modèle."
+        return $null
+    }
 }
 
 # Les octets d'un fichier du modèle, ou $null s'il n'y est pas.
@@ -87,6 +103,7 @@ function Texte([byte[]]$octets) {
 
 $origine = $Modele
 if (-not $modeleLocal) {
+    if (-not $Ref) { $Ref = Lire-TagEpingle $racine (Join-Path $PSScriptRoot 'monter-socle.ps1') }
     $origine = "$Modele (GitHub)"
     if ($Ref) { $origine = "$Modele (GitHub, $Ref)" }
 }
