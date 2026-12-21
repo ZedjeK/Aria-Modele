@@ -93,7 +93,8 @@ sans les tests ; en cas de doute, `.\build.ps1` tranche.
 La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y.Z` lui est égal.
 
 `.\tools\preparer-version.ps1 -Version X.Y.Z` prépare les fichiers de l'étape 1 (`-Montrer` les liste sans rien
-écrire) ; il reste à relire les notes et à supprimer le commentaire du modèle.
+écrire) ; il reste à relire les notes et à supprimer le commentaire du modèle. Pour une version d'essai
+(`X.Y.Z-essai.N`), il ne touche pas au CHANGELOG : les lignes restent dans « Non publié » jusqu'à la version publiée.
 
 1. Une pull request monte la version et ajoute les notes `docs/releases/vX.Y.Z.md` (à partir de
    `.github/release-notes.md`), complètes, avec « décompresse d'abord le zip » ; s'il y a un `Cargo.lock`,
