@@ -9,6 +9,7 @@ Deux appels séparés, chacun confirmé avant d'écrire quoi que ce soit : il fa
 Entrée seule annule.
 
     .\tools\publier.ps1 -Version 1.4.0              contrôles, tag annoté, suivi du run, brouillon affiché
+    .\tools\publier.ps1 -Version 1.4.0 -Suivre      reprend le suivi d'un tag déjà poussé, sans rien écrire
     .\tools\publier.ps1 -Version 1.4.0 -Publier     contrôle du brouillon et de ses fichiers, publication, relecture
     .\tools\publier.ps1 -Version 1.4.0 -WhatIf      les contrôles seuls, rien n'est écrit
     .\tools\publier.ps1 -Version 1.4.0 -Oui         sans la question de confirmation (console non interactive)
@@ -17,6 +18,10 @@ Avant le tag, tout est bloquant : dépôt GitHub lisible par gh, branche par dé
 GitHub, version du dépôt égale à -Version, notes de version complètes, tag absent en local et sur GitHub, check
 « tests » réussi sur le commit. Les cases « Avant le tag » de docs/RECETTE.md sont rappelées : le script ne peut pas
 les vérifier, c'est à toi. Le tag est posé sur ce commit, écrit en entier ; il n'est jamais déplacé ni supprimé.
+
+Une lecture de GitHub qui échoue sans refus de sa part (coupure, délai, erreur 5xx) est refaite trois fois, de plus en
+plus espacée. Un geste qui écrit (tag, push, publication) n'est jamais refait seul. Suivi coupé après le push : relance
+avec -Suivre.
 
 Avant la publication : brouillon trouvé, chaque fichier joint accompagné de son .sha256, empreinte recalculée sur le
 fichier téléchargé, attestation de provenance vérifiée (gh attestation verify). Dans une appli, les fichiers joints sont
@@ -57,6 +62,9 @@ param(
     # Publie le brouillon de cette version au lieu de poser le tag.
     [switch]$Publier,
 
+    # Reprend le suivi des runs d'un tag déjà poussé, puis affiche le brouillon. N'écrit rien.
+    [switch]$Suivre,
+
     # Publie en préversion : jamais « latest », aucune mise à jour proposée aux utilisateurs.
     [switch]$Prerelease,
 
@@ -83,25 +91,40 @@ $ErrorActionPreference = 'Stop'
 if ($Oui -and -not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
 
 if ($AttendreChecks -and -not $Publier) { throw '-AttendreChecks ne vaut qu''avec -Publier : avant le tag, le check « tests » est déjà exigé.' }
+if ($Suivre -and $Publier) { throw '-Suivre et -Publier ne vont pas ensemble : suis d''abord le tag, relis le brouillon, puis publie.' }
 
 $racine = Split-Path -Parent $PSScriptRoot
 $tag = "v$Version"
 $essai = $Version -match '-essai\.'
+# Les pauses, en secondes, entre deux essais d'une même lecture.
+$delaisLecture = 2, 5, 15
 
 # Lance un programme natif (git, gh) ; renvoie ses lignes de sortie, ou lève une erreur avec ce qu'il a dit. Sous
 # Windows PowerShell 5.1, une sortie d'erreur redirigée arrêterait le script : on lit son code de retour à la place.
-function Lancer([string]$programme, [string[]]$arguments, [switch]$PeutEchouer) {
-    $ErrorActionPreference = 'Continue'
-    $tout = @(& $programme @arguments 2>&1)
-    $code = $LASTEXITCODE
-    $ErrorActionPreference = 'Stop'
-    $sortie = @($tout | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
-    if ($code -ne 0) {
+#   -PeutEchouer : $null à tout échec, pour une lecture locale où l'échec est une réponse.
+#   -Lecture     : refaite après une pause tant que GitHub n'a pas répondu par un refus. Jamais pour un geste qui écrit.
+#   -SiAbsent    : avec -Lecture, $null si GitHub répond 404, et seulement là : une coupure n'est pas une absence.
+function Lancer([string]$programme, [string[]]$arguments, [switch]$PeutEchouer, [switch]$Lecture, [switch]$SiAbsent) {
+    $pauses = @(if ($Lecture) { $delaisLecture })
+    for ($essaiNo = 0; ; $essaiNo++) {
+        $ErrorActionPreference = 'Continue'
+        $tout = @(& $programme @arguments 2>&1)
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -eq 0) {
+            return , @($tout | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+        }
         if ($PeutEchouer) { return $null }
-        $erreurs = @($tout | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
-        throw "$programme $($arguments -join ' ') a échoué (code $code) : $($erreurs -join ' ')"
+        $erreurs = @($tout | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join ' '
+        if ($SiAbsent -and $erreurs -match 'HTTP 404') { return $null }
+        # Un refus (4xx) ne changera pas au prochain essai, sauf un délai dépassé (408) ou trop de demandes (429).
+        $refus = $erreurs -match 'HTTP 4(?!08|29)\d\d'
+        if ($refus -or $essaiNo -ge $pauses.Count) {
+            throw "$programme $($arguments -join ' ') a échoué (code $code) : $erreurs"
+        }
+        Write-Host "  GitHub ne répond pas ($programme $($arguments[0])), nouvel essai dans $($pauses[$essaiNo]) s…"
+        Start-Sleep -Seconds $pauses[$essaiNo]
     }
-    return , $sortie
 }
 
 function Verifier([bool]$condition, [string]$quoi) {
@@ -140,7 +163,7 @@ function Verifier-NoteDeVersion {
 # La release de ce tag, brouillon compris (un brouillon ne se lit pas par releases/tags/<tag>).
 function Lire-Release([string]$depot) {
     # Le tri se fait ici, pas dans --jq : Windows PowerShell 5.1 perd les guillemets doubles passés à un programme natif.
-    $lignes = Lancer gh @('api', "repos/$depot/releases?per_page=30", '--jq', '.[] | @json')
+    $lignes = Lancer gh @('api', "repos/$depot/releases?per_page=30", '--jq', '.[] | @json') -Lecture
     $trouvees = @($lignes | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.tag_name -eq $tag })
     if ($trouvees.Count -eq 0) { return $null }
     return $trouvees[0]
@@ -176,24 +199,37 @@ function Confirmer-Version([string]$geste) {
     return $false
 }
 
+# Le commit du tag sur GitHub, ou $null si le tag n'y est pas.
+function Lire-CommitDuTag([string]$depot) {
+    $lu = Lancer gh @('api', "repos/$depot/git/ref/tags/$tag", '--jq', '.object | @json') -Lecture -SiAbsent
+    if ($null -eq $lu) { return $null }
+    $objet = $lu[0] | ConvertFrom-Json
+    # Un tag annoté désigne un objet « tag », qui désigne le commit.
+    if ($objet.type -eq 'tag') { return (Lancer gh @('api', "repos/$depot/git/tags/$($objet.sha)", '--jq', '.object.sha') -Lecture)[0] }
+    return $objet.sha
+}
+
 function Poser-Tag {
     [CmdletBinding(SupportsShouldProcess)]
     param([string]$depot, [int]$attente)
     Write-Host "Contrôles avant le tag $tag"
-    $branche = (Lancer gh @('api', "repos/$depot", '--jq', '.default_branch'))[0]
+    $branche = (Lancer gh @('api', "repos/$depot", '--jq', '.default_branch') -Lecture)[0]
     $courante = (Lancer git @('rev-parse', '--abbrev-ref', 'HEAD'))[0]
     Verifier ($courante -eq $branche) "branche courante : $courante (attendue : $branche)"
     Verifier ((Lancer git @('status', '--porcelain')).Count -eq 0) 'aucune modification en cours'
-    $null = Lancer git @('fetch', '--quiet', 'origin', $branche)
+    $null = Lancer git @('fetch', '--quiet', 'origin', $branche) -Lecture
     $sha = (Lancer git @('rev-parse', 'HEAD'))[0]
     $distant = (Lancer git @('rev-parse', "origin/$branche"))[0]
     Verifier ($sha -eq $distant) "$branche local identique à GitHub ($sha)"
     $versionLue = Lire-Version
     Verifier ($versionLue -eq $Version) "version du dépôt : $versionLue"
     Verifier-NoteDeVersion
+    if ($null -ne (Lire-CommitDuTag $depot)) {
+        throw "Arrêt : le tag $tag est déjà sur GitHub. Pour reprendre son suivi : .\tools\publier.ps1 -Version $Version -Suivre"
+    }
+    Verifier $true "tag $tag absent de GitHub"
     Verifier ($null -eq (Lancer git @('rev-parse', '--quiet', '--verify', "refs/tags/$tag") -PeutEchouer)) "tag $tag absent en local"
-    Verifier ($null -eq (Lancer gh @('api', "repos/$depot/git/ref/tags/$tag") -PeutEchouer)) "tag $tag absent de GitHub"
-    $tests = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') |
+    $tests = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') -Lecture |
             ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.name -eq 'tests' } | ForEach-Object { "$($_.conclusion)" })
     Verifier ($tests.Count -gt 0 -and @($tests | Where-Object { $_ -ne 'success' }).Count -eq 0) "check « tests » réussi sur $sha"
 
@@ -203,14 +239,25 @@ function Poser-Tag {
     if (-not (Confirmer-Version "Poser et pousser le tag $tag sur $sha de $depot")) { return }
 
     $null = Lancer git @('tag', '-a', $tag, '-m', "Version $Version", $sha)
-    $null = Lancer git @('push', 'origin', "refs/tags/$tag")
-    Write-Host "Tag $tag poussé sur $sha. Suivi des runs (au plus $attente min)."
+    try { $null = Lancer git @('push', 'origin', "refs/tags/$tag") }
+    catch {
+        # Une coupure pendant le push ne dit pas si GitHub a reçu le tag : on le lit, on ne repousse pas à l'aveugle.
+        throw ("$($_.Exception.Message) Le tag $tag est posé en local ; GitHub l'a peut-être reçu. Relance avec -Suivre, qui le lit. " +
+            "S'il n'y est pas : git push origin refs/tags/$tag, puis -Suivre.")
+    }
+    Write-Host "Tag $tag poussé sur $sha. Si le suivi se coupe : .\tools\publier.ps1 -Version $Version -Suivre"
+    Suivre-Tag $depot $sha $attente
+}
+
+# Suit les runs du tag jusqu'au dernier, puis affiche le brouillon. Lecture seule.
+function Suivre-Tag([string]$depot, [string]$sha, [int]$attente) {
+    Write-Host "Suivi des runs de $tag (au plus $attente min)."
 
     # Les runs du tag : ceux dont head_branch est le tag, sur son commit (les runs de la branche ont le même SHA).
     $limite = (Get-Date).AddMinutes($attente)
     $premier = $null
     while ($true) {
-        $runs = @(Lancer gh @('api', "repos/$depot/actions/runs?head_sha=$sha&event=push&per_page=50", '--jq', '.workflow_runs[] | @json') |
+        $runs = @(Lancer gh @('api', "repos/$depot/actions/runs?head_sha=$sha&event=push&per_page=50", '--jq', '.workflow_runs[] | @json') -Lecture |
                 ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.head_branch -eq $tag })
         if ($runs.Count -gt 0 -and $null -eq $premier) { $premier = Get-Date }
         $enCours = @($runs | Where-Object { $_.status -ne 'completed' })
@@ -229,8 +276,10 @@ function Poser-Tag {
 
     $release = Lire-Release $depot
     if ($null -eq $release) { throw "Aucune release trouvée pour $tag après des runs réussis." }
-    Write-Host "Brouillon : $($release.html_url)"
+    # Avec -Suivre, la release a pu être publiée entre-temps.
+    Write-Host "$(if ($release.draft) { 'Brouillon' } else { 'Déjà publiée' }) : $($release.html_url)"
     foreach ($fichier in $release.assets) { Write-Host ("  {0}  {1:N0} octets" -f $fichier.name, $fichier.size) }
+    if (-not $release.draft) { return }
     Write-Host "Relis-le, puis : .\tools\publier.ps1 -Version $Version -Publier"
 }
 
@@ -395,7 +444,8 @@ function Juger-ChecksDuTag([object[]]$checks, [bool]$avecSquelettes, [bool]$avec
 
 # Attend les checks du commit du tag que le ruleset n'exige pas, au plus $attente minutes, et arrête tout sans eux.
 function Attendre-ChecksDuTag([string]$depot, [int]$attente) {
-    $sha = (Lancer gh @('api', "repos/$depot/commits/$tag", '--jq', '.sha'))[0]
+    $sha = Lire-CommitDuTag $depot
+    if ($null -eq $sha) { throw "Arrêt : le tag $tag n'est pas sur GitHub." }
     $avecSquelettes = Test-Path -LiteralPath (Join-Path $racine '.github\workflows\squelettes.yml') -PathType Leaf
     $avecCodeql = Test-Path -LiteralPath (Join-Path $racine '.github\workflows\codeql.yml') -PathType Leaf
     if (-not $avecSquelettes -and -not $avecCodeql) {
@@ -405,7 +455,7 @@ function Attendre-ChecksDuTag([string]$depot, [int]$attente) {
     Write-Host "Checks du commit du tag ($sha), au plus $attente min"
     $limite = (Get-Date).AddMinutes($attente)
     while ($true) {
-        $checks = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') |
+        $checks = @(Lancer gh @('api', "repos/$depot/commits/$sha/check-runs?per_page=100", '--jq', '.check_runs[] | @json') -Lecture |
                 ForEach-Object { $_ | ConvertFrom-Json })
         $jugement = Juger-ChecksDuTag $checks $avecSquelettes $avecCodeql
         if ($jugement.Echecs.Count -gt 0) {
@@ -446,13 +496,14 @@ function Publier-Release {
     $dossier = Join-Path $racine ".work\publier\$tag"
     if (Test-Path -LiteralPath $dossier) { Remove-Item -LiteralPath $dossier -Recurse -Force -WhatIf:$false }
     $null = New-Item -ItemType Directory -Path $dossier -Force -WhatIf:$false
-    $null = Lancer gh @('release', 'download', $tag, '--repo', $depot, '--dir', $dossier)
+    # --clobber : un nouvel essai réécrit les fichiers d'un téléchargement coupé, dans ce dossier vidé juste avant.
+    $null = Lancer gh @('release', 'download', $tag, '--repo', $depot, '--dir', $dossier, '--clobber') -Lecture
     foreach ($nom in $livres) {
         Verifier ($noms -contains "$nom.sha256") "$nom a son .sha256"
         $attendu = ([IO.File]::ReadAllText((Join-Path $dossier "$nom.sha256")).Trim() -split '\s+')[0]
         $calcule = (Get-FileHash -LiteralPath (Join-Path $dossier $nom) -Algorithm SHA256).Hash
         Verifier ($calcule -eq $attendu) "empreinte de $nom recalculée : $($calcule.ToLowerInvariant())"
-        $null = Lancer gh @('attestation', 'verify', (Join-Path $dossier $nom), '--repo', $depot)
+        $null = Lancer gh @('attestation', 'verify', (Join-Path $dossier $nom), '--repo', $depot) -Lecture
         Verifier $true "attestation de provenance de $nom"
         # Seul le zip de l'appli s'inspecte : un autre zip joint en plus a son empreinte et son attestation.
         if ($nom -eq $zipAppli) {
@@ -474,10 +525,16 @@ function Publier-Release {
     $delais = 5, 10, 15, 30
     foreach ($delai in $delais) {
         Start-Sleep -Seconds $delai
-        $publiee = Lire-Release $depot
-        $derniere = if ($preversion) { $null } else { (Lancer gh @('api', "repos/$depot/releases/latest", '--jq', '.tag_name') -PeutEchouer) }
-        # @() : sorti d'un « if », un tableau d'un seul nom redevient une chaîne, et [0] n'en rendrait que la première lettre.
-        $latestOk = $preversion -or @($derniere)[0] -eq $tag
+        $publiee = $null
+        $latestOk = $false
+        # La publication est partie : une lecture ratée laisse sa chance à la suivante, et le message final dit quoi faire.
+        try {
+            $publiee = Lire-Release $depot
+            $derniere = if ($preversion) { $null } else { (Lancer gh @('api', "repos/$depot/releases/latest", '--jq', '.tag_name') -Lecture -SiAbsent) }
+            # @() : sorti d'un « if », un tableau d'un seul nom redevient une chaîne, et [0] n'en rendrait que la première lettre.
+            $latestOk = $preversion -or @($derniere)[0] -eq $tag
+        }
+        catch { Write-Warning $_.Exception.Message }
         if ($null -ne $publiee -and -not $publiee.draft -and $latestOk) { break }
         Write-Host '  GitHub ne la montre pas encore publiée, nouvelle lecture…'
     }
@@ -490,9 +547,15 @@ function Publier-Release {
 
 Push-Location -LiteralPath $racine
 try {
-    $depot = (Lancer gh @('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'))[0]
+    $depot = (Lancer gh @('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner') -Lecture)[0]
     Write-Host "Dépôt : $depot ($racine)"
-    if ($Publier) { Publier-Release $depot $Prerelease.IsPresent $PSBoundParameters.ContainsKey('Secrets') } else { Poser-Tag $depot $AttenteMinutes }
+    if ($Publier) { Publier-Release $depot $Prerelease.IsPresent $PSBoundParameters.ContainsKey('Secrets') }
+    elseif ($Suivre) {
+        $sha = Lire-CommitDuTag $depot
+        if ($null -eq $sha) { throw "Arrêt : le tag $tag n'est pas sur GitHub, il n'y a rien à suivre." }
+        Suivre-Tag $depot $sha $AttenteMinutes
+    }
+    else { Poser-Tag $depot $AttenteMinutes }
 }
 finally {
     Pop-Location

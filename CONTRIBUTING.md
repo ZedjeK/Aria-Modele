@@ -106,6 +106,9 @@ La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y
    version publiée hors prerelease.
 5. Puis passage en version courante.
 
+`.\tools\publier.ps1 -Version X.Y.Z` pose le tag après ses contrôles et suit les runs ; si le réseau coupe le suivi,
+`-Suivre` le reprend sans toucher au tag.
+
 `.\tools\publier.ps1 -Version X.Y.Z -Publier` contrôle le brouillon avant de publier : empreintes, attestation, contenu
 du zip et manifeste de l'exe ; avec `-Secrets`, il lance aussi l'exe dans un profil jetable. Ajoute `-WhatIf` pour les
 contrôles seuls. Une appli qui livre exprès un fichier hors de `fichiers.txt` (ou dans un sous-dossier) le déclare dans
