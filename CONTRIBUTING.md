@@ -64,8 +64,10 @@ sans les tests ; en cas de doute, `.\build.ps1` tranche.
 ## Une pull request par sujet
 
 - Jamais de commit direct sur `main` : une branche courte depuis `main` à jour, puis une pull request.
-- Une pull request ne traite qu'un sujet ; un bug trouvé en chemin devient une issue.
-- Branches : `feat/…`, `fix/…`, `docs/…`, `ci/…`, `deps/…`, `securite/…`, `release/…`.
+- Une pull request ne traite qu'un sujet ; un bug trouvé en chemin devient une issue. Un projet (un lot de points
+  validé d'avance) compte pour un sujet : une branche `projet/<sujet>`, une seule pull request à la fin, avec le label
+  du changement le plus fort.
+- Branches : `feat/…`, `fix/…`, `docs/…`, `ci/…`, `deps/…`, `securite/…`, `release/…`, `projet/…`.
 - Titre « Sujet : détail » ; le corps dit quoi, pourquoi, la preuve (tests lancés, sortie utile) et ce qui n'a pas pu
   être vérifié. Une issue réglée se lie par `Closes #n`.
 - Un label par pull request, qui la range dans les notes de version :
