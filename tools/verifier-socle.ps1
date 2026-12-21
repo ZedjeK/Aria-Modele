@@ -84,15 +84,20 @@ function Lire-Modele([string]$chemin) {
     $ErrorActionPreference = 'Continue'
     $adresse = "repos/$Modele/contents/$chemin"
     if ($Ref) { $adresse += "?ref=$([uri]::EscapeDataString($Ref))" }
-    $tout = @(gh api $adresse --jq .content 2>&1)
-    $code = $LASTEXITCODE
-    $erreurs = @($tout | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
-    $sortie = @($tout | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] })
-    if ($code -ne 0) {
-        if (($erreurs -join ' ') -match 'HTTP 404') { return $null }
-        throw "Lecture impossible : $chemin dans $Modele ($($erreurs -join ' '))"
+    # Une coupure ou une erreur 5xx se relit, de plus en plus espacée ; un refus (4xx, sauf 408 et 429) ne changera pas.
+    foreach ($pause in 2, 5, 15, 0) {
+        $tout = @(gh api $adresse --jq .content 2>&1)
+        $code = $LASTEXITCODE
+        if ($code -eq 0) {
+            return , [Convert]::FromBase64String((@($tout | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join ''))
+        }
+        $erreurs = @($tout | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join ' '
+        if ($erreurs -match 'HTTP 404') { return $null }
+        if ($pause -eq 0 -or $erreurs -match 'HTTP 4(?!08|29)\d\d') { break }
+        Write-Host "  GitHub ne répond pas ($chemin), nouvel essai dans $pause s…"
+        Start-Sleep -Seconds $pause
     }
-    return , [Convert]::FromBase64String(($sortie -join ''))
+    throw "Lecture impossible : $chemin dans $Modele ($erreurs)"
 }
 
 # Le texte d'un fichier, fins de ligne ramenées à LF. Le BOM, s'il y en a un, fait partie du texte : un script

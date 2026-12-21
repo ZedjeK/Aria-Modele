@@ -22,7 +22,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée, et
      la référence est le tag qu'épingle l'appli ;
-  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ;
+  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
+      une écriture, et seule une réponse 404 vaut une absence ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
@@ -660,6 +661,80 @@ try {
     $texte = [IO.File]::ReadAllText($publier)
     Verifier ($texte -notmatch "ConfirmImpact") 'aucune confirmation de PowerShell, dont le choix par défaut est « Oui »'
     Verifier (([regex]::Matches($texte, 'Confirmer-Version "')).Count -eq 2) 'le tag et la publication la demandent'
+
+    # Un faux gh : il échoue avec les messages donnés, dans l'ordre, puis répond.
+    $fonctionLancer = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lancer' }, $true)
+    . ([scriptblock]::Create($fonctionLancer.Extent.Text))
+    $faux = @{ Echecs = @(); Appels = 0 }
+    function Repondre-Faux {
+        $faux.Appels++
+        if ($faux.Appels -le $faux.Echecs.Count) {
+            Write-Error $faux.Echecs[$faux.Appels - 1]
+            $global:LASTEXITCODE = 1
+            return
+        }
+        $global:LASTEXITCODE = 0
+        'réponse'
+    }
+    # Une lecture jouée : « réponse », « absent » ou « erreur », et le nombre d'appels.
+    function Jouer([string[]]$echecsVoulus, [hashtable]$options) {
+        $faux.Echecs = $echecsVoulus
+        $faux.Appels = 0
+        try { $lu = Lancer Repondre-Faux @('api') @options 6>$null }
+        catch { return "erreur $($faux.Appels)" }
+        if ($null -eq $lu) { return "absent $($faux.Appels)" }
+        return "$($lu[0]) $($faux.Appels)"
+    }
+    Set-Variable -Name delaisLecture -Value (0, 0, 0)
+    $coupure = 'net/http: TLS handshake timeout'
+    Verifier ((Jouer @($coupure, 'gh: Bad Gateway (HTTP 502)') @{ Lecture = $true }) -ceq 'réponse 3') 'une lecture coupée deux fois est refaite, puis aboutit'
+    Verifier ((Jouer @(@($coupure) * 9) @{ Lecture = $true }) -ceq 'erreur 4') 'elle s''arrête après quatre essais'
+    Verifier ((Jouer @($coupure) @{}) -ceq 'erreur 1') 'un geste qui écrit n''est jamais refait'
+    Verifier ((Jouer @('gh: Forbidden (HTTP 403)') @{ Lecture = $true }) -ceq 'erreur 1') 'un refus de GitHub n''est pas refait'
+    Verifier ((Jouer @('gh: Too Many Requests (HTTP 429)') @{ Lecture = $true }) -ceq 'réponse 2') 'trop de demandes (429) se refait'
+    Verifier ((Jouer @('gh: Not Found (HTTP 404)') @{ Lecture = $true; SiAbsent = $true }) -ceq 'absent 1') 'une réponse 404 vaut une absence'
+    Verifier ((Jouer @(@($coupure) * 9) @{ Lecture = $true; SiAbsent = $true }) -ceq 'erreur 4') 'une coupure ne vaut jamais une absence'
+    # Chaque appel de Lancer qui écrit est nommé ici : aucun ne porte -Lecture.
+    $appels = @($arbre.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Lancer' }, $true) | ForEach-Object { $_.Extent.Text })
+    $ecritures = @($appels | Where-Object { $_ -match "'tag', '-a'|'push'" -or $_ -match 'gh \$options' })
+    Verifier ($ecritures.Count -eq 3 -and @($ecritures | Where-Object { $_ -match '-Lecture' }).Count -eq 0) 'tag, push et publication partent une seule fois'
+    Verifier (@($appels | Where-Object { $_ -match '^Lancer gh @' -and $_ -notmatch '-Lecture' }).Count -eq 0) 'toutes les lectures de GitHub se refont'
+    # Sous Windows PowerShell 5.1, la sortie d'erreur redirigée d'un programme arrêterait les tests.
+    & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -ExecutionPolicy Bypass -File $publier -Version 1.4.0 -Suivre -Publier 2>&1 | Out-Null }
+    Verifier ($LASTEXITCODE -ne 0) '-Suivre et -Publier ensemble sont refusés'
+
+    # verifier-socle.ps1 lit le modèle fichier par fichier : même règle, avec un faux gh.
+    $arbreSocle = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\verifier-socle.ps1'), [ref]$null, [ref]$null)
+    $fonctionModele = $arbreSocle.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lire-Modele' }, $true)
+    & {
+        . ([scriptblock]::Create($fonctionModele.Extent.Text))
+        Set-Variable -Name modeleLocal -Value $false
+        Set-Variable -Name Modele -Value 'essai/essai'
+        Set-Variable -Name Ref -Value ''
+        Set-Item -Path function:Start-Sleep -Value { param([int]$Seconds) $faux.Pauses += $Seconds }
+        function gh {
+            $faux.Appels++
+            if ($faux.Appels -le $faux.Echecs.Count) {
+                Write-Error $faux.Echecs[$faux.Appels - 1]
+                $global:LASTEXITCODE = 1
+                return
+            }
+            $global:LASTEXITCODE = 0
+            [Convert]::ToBase64String([byte[]](65, 66))
+        }
+        function Relire([string[]]$echecsVoulus) {
+            $faux.Echecs = $echecsVoulus
+            $faux.Appels = 0
+            $faux.Pauses = 0
+            try { $lu = Lire-Modele 'a.txt' 6>$null } catch { return "erreur $($faux.Appels)" }
+            if ($null -eq $lu) { return "absent $($faux.Appels)" }
+            return "$($lu -join ',') $($faux.Appels)"
+        }
+        Verifier ((Relire @($coupure)) -ceq '65,66 2' -and $faux.Pauses -eq 2) 'verifier-socle.ps1 : une lecture coupée est refaite après une pause'
+        Verifier ((Relire @(@($coupure) * 9)) -ceq 'erreur 4') 'verifier-socle.ps1 : quatre essais, puis l''erreur'
+        Verifier ((Relire @('gh: Not Found (HTTP 404)')) -ceq 'absent 1') 'verifier-socle.ps1 : 404 vaut une absence, sans nouvel essai'
+        Verifier ((Relire @('gh: Forbidden (HTTP 403)')) -ceq 'erreur 1') 'verifier-socle.ps1 : un refus n''est pas refait'
+    }
 
     Write-Host "`n11. preparer-version.ps1 prépare une version"
     $c = Nouvelle-Copie
