@@ -170,6 +170,9 @@ try {
     Verifier ($jobSignature -match '(?m)^\s+environment: signature\r?$') "le jeton SignPath vit dans l'environnement « signature »"
     Verifier ($release -match "(?m)^\s+needs: empaquetage\r?$" -and $release -match "needs\.signature\.result == 'skipped'") "l'empaquetage attend la signature, ou son absence, avant la publication"
     Verifier ($release.Contains('.work/release/en-plus/*') -and $release -match '(?m)^\s+release/en-plus/\*\r?$' -and $release.Contains('@fichiers')) "release.yml garde, atteste et joint les fichiers en plus"
+    # « publication » dépend d'un job qui peut être sauté (signature) : sans fonction d'état, GitHub la saute avec lui (#406).
+    $jobPublication = [regex]::Match($release, '(?ms)^  publication:\r?\n(.*?)(?=^  \w[\w-]*:\r?\n|\z)').Groups[1].Value
+    Verifier ($jobPublication -match '!cancelled\(\)' -and $jobPublication -match "needs\.empaquetage\.result == 'success'") "la publication tourne aussi quand la signature est coupée"
     Verifier ((Texte $c 'docs\POLITIQUE-SIGNATURE.md').Contains("L'exe d'Aria Essai est signé")) "la politique de signature porte le nom de l'appli"
     Verifier ((Texte $c '.github\workflows\codeql.yml').Contains('language: essai')) "le langage de la stack est dans codeql.yml"
     Verifier ((Texte $c 'LICENCES-TIERS.txt').Contains("Composant d'essai")) "les composants de la stack sont dans LICENCES-TIERS.txt"
