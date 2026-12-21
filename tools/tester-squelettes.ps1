@@ -162,6 +162,16 @@ $interfaceSocle = Join-Path $racine 'socle\interface'
 $versionPaquet = (Get-Content -LiteralPath (Join-Path $interfaceSocle 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 Verifier ($versionCrate -and $versionCrate -eq $versionPaquet) "socle : la crate ($versionCrate) et le paquet de l'interface ($versionPaquet) ont la même version"
 if (-not $Stack -or $Stack -eq 'rust-tauri') {
+    # Dependabot recopie le manifeste du socle sans son build.rs pour monter les crates du squelette : il doit se lire seul.
+    $manifesteSeul = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-manifeste-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path (Join-Path $manifesteSeul 'src') -Force | Out-Null
+    try {
+        Copy-Item -LiteralPath (Join-Path $socle 'Cargo.toml') -Destination $manifesteSeul
+        [IO.File]::WriteAllText((Join-Path $manifesteSeul 'src\lib.rs'), '')
+        $cheminSeul = Join-Path $manifesteSeul 'Cargo.toml'
+        Verifier (Reussit { cargo metadata --no-deps --offline --quiet --format-version 1 --manifest-path $cheminSeul | Out-Null }) 'socle : Cargo.toml se lit sans build.rs à côté (Dependabot)'
+    }
+    finally { Remove-Item -LiteralPath $manifesteSeul -Recurse -Force -ErrorAction SilentlyContinue }
     Push-Location -LiteralPath $socle
     try {
         Verifier (Reussit { cargo fmt --check }) 'socle : mise en forme (rustfmt)'
