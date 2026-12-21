@@ -20,7 +20,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
-  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée ;
+  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée, et
+     la référence est le tag qu'épingle l'appli ;
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ;
@@ -555,6 +556,40 @@ try {
     Remove-Item -LiteralPath (Join-Path $c '.github\release.yml') -Force
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-Host
     Verifier ($LASTEXITCODE -eq 1) "un fichier du socle absent de l'appli est signalé"
+
+    # Sans -Ref, la référence est le tag qu'épingle l'appli, pas la pointe du modèle.
+    $arbreVerif = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\verifier-socle.ps1'), [ref]$null, [ref]$null)
+    $fonctionTag = $arbreVerif.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lire-TagEpingle' }, $true)
+    Verifier ($null -ne $fonctionTag) 'verifier-socle.ps1 lit le tag épinglé'
+    if ($null -ne $fonctionTag) {
+        . ([scriptblock]::Create($fonctionTag.Extent.Text))
+        $lecteur = Join-Path $racine 'tools\monter-socle.ps1'
+        $epingle = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-epingle-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $copies.Add($epingle)
+        $null = New-Item -ItemType Directory -Path (Join-Path $epingle 'appli') -Force
+        $manifeste = Join-Path $epingle 'appli\Cargo.toml'
+        [IO.File]::WriteAllText($manifeste, "[dependencies]`naria-coeur = { git = `"https://example.invalid/modele`", tag = `"v2.17.0`", features = [`"fenetre`"] }`n")
+        git -C $epingle init --quiet
+        git -C $epingle -c core.autocrlf=false add -A
+        Verifier ((Lire-TagEpingle $epingle $lecteur) -ceq 'v2.17.0') "le tag d'aria-coeur de l'appli est la référence"
+        [IO.File]::WriteAllText($manifeste, "[dependencies]`nserde = `"1`"`n")
+        Verifier ($null -eq (Lire-TagEpingle $epingle $lecteur 3>$null)) "une appli sans socle n'a pas de tag"
+        $avis = @(Lire-TagEpingle $epingle $lecteur 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+        Verifier ($avis.Count -eq 1 -and "$($avis[0])" -like '*branche par défaut*') 'et le script dit à quoi il compare alors'
+        Verifier ($null -eq (Lire-TagEpingle $epingle (Join-Path $epingle 'absent.ps1') 3>$null)) 'sans monter-socle.ps1, aucun tag, et pas d''arrêt'
+        Verifier ([IO.File]::ReadAllText((Join-Path $racine 'tools\verifier-socle.ps1')).Contains('if (-not $Ref) { $Ref = Lire-TagEpingle')) 'une référence donnée par -Ref l''emporte'
+    }
+
+    # L'état de la flotte compare des empreintes git au tag de chaque appli.
+    $arbreFlotte = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\etat-flotte.ps1'), [ref]$null, [ref]$null)
+    $fonctionRetard = $arbreFlotte.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Compter-Retard' }, $true)
+    Verifier ($null -ne $fonctionRetard) 'etat-flotte.ps1 compte les fichiers en retard'
+    if ($null -ne $fonctionRetard) {
+        . ([scriptblock]::Create($fonctionRetard.Extent.Text))
+        $attendu = @{ 'a.ps1' = '1'; 'b.md' = '2'; 'c.txt' = '3' }
+        Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '2'; 'c.txt' = '3'; 'autre' = '9' }) -eq 0) 'mêmes empreintes : aucun retard, un fichier de l''appli en plus ne compte pas'
+        Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '8' }) -eq 2) 'un fichier différent et un fichier absent : deux en retard'
+    }
 
     Write-Host "10. nettoyer.ps1 ne supprime que ce qui se reconstruit"
     # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
