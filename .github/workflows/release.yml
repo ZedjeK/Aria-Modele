@@ -246,7 +246,10 @@ jobs:
 
   publication:
     needs: empaquetage
-    if: github.event_name == 'push' # jamais sur un essai à blanc
+    # Jamais sur un essai à blanc. « !cancelled() » est obligatoire : sans fonction d'état, GitHub ajoute success(), qui
+    # saute ce job dès que « signature » est sautée plus haut (SIGNPATH_ACTIF absent), et aucun brouillon n'est créé.
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.empaquetage.result == 'success'
     runs-on: windows-latest
     # Les fichiers en plus (un moteur, des modèles) peuvent peser des centaines de mégaoctets.
     timeout-minutes: 30
