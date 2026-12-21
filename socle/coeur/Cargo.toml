@@ -13,6 +13,9 @@ publish = false
 # Publie la liste de ses commandes au build.rs de l'appli (variable DEP_ARIA_COEUR_COMMANDES) : l'appli les autorise
 # sans les recopier.
 links = "aria-coeur"
+# Écrit en clair, et non laissé à la détection de cargo : Dependabot lit ce manifeste sans build.rs à côté, et cargo
+# refuserait alors `links`.
+build = "build.rs"
 
 [features]
 default = []
