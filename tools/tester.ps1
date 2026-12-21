@@ -551,6 +551,9 @@ try {
     $verif = Join-Path $c 'tools\verifier-socle.ps1'
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-Host
     Verifier ($LASTEXITCODE -eq 0) "une appli fraîchement créée a tout le socle du modèle"
+    # Les décisions propres à l'appli ont leur dossier, que la montée du socle ne remplace pas.
+    Verifier (Test-Path -LiteralPath (Join-Path $c 'docs\decisions-appli\LISEZ-MOI.md') -PathType Leaf) "une appli fraîchement créée a docs\decisions-appli\LISEZ-MOI.md"
+    Verifier (@($socle | Where-Object { $_ -like 'docs/decisions-appli/*' }).Count -eq 0) "docs/decisions-appli/ n'est pas dans le socle commun"
     [IO.File]::AppendAllText((Join-Path $c '.github\release.yml'), "`n# une ligne ajoutée dans l'appli`n")
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-Host
     Verifier ($LASTEXITCODE -eq 1) "un fichier du socle modifié dans l'appli est signalé"
