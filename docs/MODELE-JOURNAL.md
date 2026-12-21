@@ -6,6 +6,83 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.19.0
+
+Une version d'outillage, sans changement dans la crate ni dans le paquet. « Monter le socle » reprend désormais aussi
+les fichiers du socle commun, `release.yml` crée bien son brouillon quand la signature est coupée, et les scripts
+tiennent face à une coupure réseau. La PR « Monter le socle » ne suffit pas cette fois : chaque appli fait un dernier
+rattrapage à la main, décrit ci-dessous, et n'aura plus à le refaire.
+
+- **Montée du socle** (#405, décision 0021) : la PR « Monter le socle » reprend `tools/socle.txt` et chaque fichier qu'il
+  nomme, tels qu'au tag de la version montée. Les workflows n'en font pas partie : ils restent à reporter à la main.
+- **Release** (#407, vu sur Aria-Atrium) : sans `SIGNPATH_ACTIF`, le `release.yml` de la 2.18.0 finissait en succès sans
+  créer de brouillon, et le numéro de version était perdu. Le job `publication` ne dépend plus de `signature`.
+- **Comparaison au modèle** (#412, demandé par Aria-Atrium) : `verifier-socle.ps1` compare l'appli au tag du socle qu'elle
+  épingle, et non plus à `main`, souvent en avance. `-Ref main` garde l'ancienne comparaison. `etat-flotte.ps1`, du modèle
+  seul, compte de même, et montre à part la version épinglée et la dernière publiée.
+- **Coupures réseau** (#413, demandé par Aria-Atrium) : `publier.ps1` et `verifier-socle.ps1` refont une lecture de GitHub
+  coupée, trois fois au plus. Le tag, le push et la publication ne sont jamais refaits seuls. `publier.ps1 -Suivre`
+  reprend le suivi d'un tag déjà poussé, et une panne ne passe plus pour un tag absent.
+- **Protections du dépôt** (#404) : `proteger-depot.ps1 -Oui` applique le plan sans question, sauf l'étape qui donne à
+  Actions le droit d'ouvrir et d'approuver des PR : elle élargit un droit, et attend un lancement avec la question.
+- **Dependabot** (#414, d'après Aria-Atrium) : la crate `windows` ne monte plus sans `webview2-com`, qui la tire par Tauri.
+  Montée seule, elle fait vivre deux versions aux types incompatibles.
+- **Versions d'essai** (#415, d'après Aria-Atrium) : le contrat dit où vont leurs lignes du CHANGELOG. Elles restent dans
+  « Non publié » jusqu'à la version publiée.
+- **Icône** (#403) : `icone.ps1` rend les tailles de 16 à 64 px sur une seule planche. Edge calait souvent sur une toute
+  petite fenêtre.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #403 | Icône : les petites tailles se rendent sur une planche, jamais dans une fenêtre minuscule |
+| #404 | Protection du dépôt : -Oui applique le plan sans question, sauf ce qui élargit un droit |
+| #405 | Monter le socle : la PR reprend aussi les fichiers du socle commun |
+| #407 | Release : la publication n'est plus sautée quand la signature est coupée |
+| #412 | Socle commun : l'appli est comparée au tag qu'elle épingle, pas à la pointe du modèle |
+| #415 | Contrat : les lignes d'une version d'essai restent dans « Non publié » |
+| #414 | Dependabot : la crate windows ne monte plus sans webview2-com |
+| #413 | Outils : une coupure réseau n'arrête plus la publication ni la comparaison du socle |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » monte la crate et le paquet, au contenu inchangé. Si elle reste `blocked` alors que
+ses checks lancés par le workflow sont verts, `.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et
+la rouvre sous ton nom.
+
+**Socle commun, dernier rattrapage à la main** : aucune appli n'a encore l'étape « Fichiers du socle commun » dans son
+workflow de montée. Une fois la PR de montée vers la 2.19.0 fusionnée, dans une PR à part :
+
+1. Depuis un clone du dépôt modèle à jour, liste les fichiers à reprendre ; la même commande sans `-Montrer` les pose
+   dans l'index de l'appli :
+
+   ```powershell
+   .\tools\monter-socle.ps1 -Action Fichiers -Vers 2.19.0 -Depot "<dossier de l'appli>" -Montrer
+   ```
+
+2. Reporte `.github/workflows/monter-socle.yml` d'après celui du modèle, sans le bloc entre `MODELE:debut` et
+   `MODELE:fin`.
+3. `.\tools\verifier-socle.ps1`, dans l'appli, ne doit plus signaler aucun écart.
+
+Les montées suivantes reprendront ces fichiers seules.
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+- `.github/workflows/release.yml` : prends celui de la **2.19.0, jamais celui de la 2.18.0**. Une appli qui a déjà les jobs
+  `signature` et `empaquetage` reprend la condition `if:` du job `publication` ; Aria-Atrium l'a déjà fait. Une appli
+  encore sur l'ancienne chaîne passe directement à celle-ci, avec les consignes de la section v2.18.0.
+- `.github/dependabot.yml` : dans le bloc `cargo`, ajoute la règle `ignore` de la crate `windows`, telle qu'elle est dans
+  `stacks/rust-tauri/_socle/dependabot.txt`. Aria-Atrium l'a déjà. Une PR qui monte `windows` seule se ferme.
+
+**Fichiers du squelette, à reprendre s'ils n'ont pas été changés dans l'appli** : `tools/icone.ps1`.
+
+**Gestes à la main** : une appli qui ajoutait un bloc du CHANGELOG par version d'essai laisse ces lignes dans
+« Non publié ».
+
+**Recette** : l'étape « Fichiers du socle commun » n'a pas encore tourné dans une vraie appli. À relire de près sur la
+première PR de montée qui suivra le rattrapage.
+
 ## v2.18.0
 
 Une version d'outillage et de durcissement, sans rien qui casse. Le fond animé montre une image fixe quand Windows
