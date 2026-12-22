@@ -317,7 +317,8 @@ impl Appli {
     }
 
     /// Reprend une fois les données d'une ancienne version de l'appli, rangées dans `ancien` (voir
-    /// [`reprise::une_fois`]) : au premier lancement de l'appli installée, avant sa fenêtre.
+    /// [`reprise::une_fois`]) : au premier lancement de l'appli installée, avant sa fenêtre. Coupée en route, elle n'est
+    /// pas recommencée : une boîte le dit, et la copie de l'ancien dossier reste.
     #[must_use]
     pub fn reprendre(
         mut self,
@@ -1026,21 +1027,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // les mêmes données.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter) {
         let dossier = app.state::<Etat>().dossier.clone();
-        if let Err(e) = reprise::une_fois_sans(&dossier, &ancien, reprendre_sans, reprendre) {
-            journal::consigner(
-                &dossier,
-                "reprise",
-                &format!("reportée au prochain lancement : {e}"),
-            );
-            // Lancée à l'ouverture de session, l'appli ne coupe pas la session par une boîte de dialogue.
-            if !silencieux {
-                erreur_fatale::avertir(&format!(
-                    "{} n'a pas pu reprendre les données de l'ancienne version : {e}\n\n\
-                     L'appli s'ouvre sans elles. Ferme ce qui utilise l'ancien dossier, puis relance l'appli : la \
-                     reprise sera retentée.",
-                    identite::nom()
-                ));
-            }
+        let message = reprise::au_lancement(&dossier, &ancien, reprendre_sans, reprendre);
+        // Lancée à l'ouverture de session, l'appli ne coupe pas la session par une boîte de dialogue.
+        if let Some(message) = message.filter(|_| !silencieux) {
+            erreur_fatale::avertir(&message);
         }
     }
     app.run(|app, evenement| {
