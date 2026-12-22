@@ -595,6 +595,35 @@ Quand ces dossiers dépendent de ce que l'appli contient (un dossier de modèles
 à l'ouverture du dialogue, à la désinstallation et au moment d'effacer, y compris par la copie de fin : elle lit le
 dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé.
 
+### Travailler seulement quand la fenêtre se voit
+
+Fenêtre cachée, ce qui ne sert qu'à l'affichage s'arrête (contrat, « Sobriété »). `document.hidden` ne suffit pas : il
+reste faux quand la fenêtre est réduite ou rangée dans l'icône. Le socle suit l'état réel pour toutes les pages, et le
+connaît dès le départ, même pour une appli lancée à l'ouverture de session, fenêtre cachée.
+
+Une lecture qui se répète passe par `repeterVisible` : elle part tout de suite, s'arrête fenêtre cachée, repart dès que
+la fenêtre revient, et ne tourne jamais deux fois en même temps.
+
+```svelte
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { repeterVisible } from 'aria-interface';
+
+  let carte = $state<Carte | null>(null);
+
+  // Une seconde entre la fin d'une lecture et la suivante ; la répétition s'arrête avec la page.
+  onMount(() =>
+    repeterVisible(async () => {
+      carte = await lireCarte();
+    }, 1000),
+  );
+</script>
+```
+
+Une lecture qui échoue va au journal et n'arrête pas les suivantes. Pour autre chose qu'une répétition,
+`visibilite.visible` se lit comme un état, dans le gabarit, un `$derived` ou un `$effect`. Les deux suivent la fenêtre
+principale : une autre fenêtre de l'appli ne s'en sert pas.
+
 ### Motif du fond animé
 
 Le fond animé dit ce que fait l'appli (contrat, « Fond animé ») : l'appli donne son motif à `Fenetre` par la prop

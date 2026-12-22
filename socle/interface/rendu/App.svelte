@@ -17,6 +17,7 @@
   import ZoneDepot from '../src/composants/ZoneDepot.svelte';
   import type { Famille, Outils, ReglagesAppli } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
+  import { repeterVisible } from '../src/visibilite.svelte';
   import logo from './logo.svg';
 
   const familles: Famille[] = [
@@ -51,6 +52,15 @@
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
     ...(avecTache ? [{ nom: 'Modèle', detail: 'chargement', ton: 'actif' } satisfies Pastille] : []),
   ];
+
+  // Une lecture qui se répète, posée dans un effet et qui change un état, comme dans une page : verifier.mjs les compte.
+  let lectures = $state(0);
+  $effect(() =>
+    repeterVisible(() => {
+      lectures += 1;
+      document.body.dataset.lectures = String(lectures);
+    }, 200),
+  );
 
   // Une tâche longue en cours, comme le chargement d'un gros modèle : sa pastille s'ajoute aux autres.
   onMount(() => {

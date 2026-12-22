@@ -26,3 +26,4 @@ export { default as SousOnglets } from './composants/SousOnglets.svelte';
 export { default as TacheEnCours } from './composants/TacheEnCours.svelte';
 export { default as ZoneDepot } from './composants/ZoneDepot.svelte';
 export { taches, tachesEnCours } from './taches.svelte';
+export { repeterVisible, visibilite } from './visibilite.svelte';
