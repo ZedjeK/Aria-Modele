@@ -117,8 +117,16 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
 - **Types de fichiers** : `Appli::new(…).types_de_fichiers(&[TypeFichier { extension: "md", description: "Document
   Markdown" }])`. Les Paramètres proposent de les associer, case par case ; rien n'est associé sans la case cochée.
 - **Fenêtres de Windows** : `choisirFichiers`, `choisirDossier`, `choisirEnregistrement` dans l'interface.
-- **Dépôt** : le composant `ZoneDepot` ; les fichiers ouverts depuis l'Explorateur arrivent par `fichiersOuverts()`
-  au lancement, puis par l'événement `fichiers-ouverts`.
+- **Dépôt** : le composant `ZoneDepot`.
+- **Ouverture depuis l'Explorateur** : `fichiersOuverts()` donne les fichiers reçus avant que la page soit prête, même
+  plusieurs ouverts ensemble ; les suivants arrivent par l'événement `fichiers-ouverts`, à partir de cette première
+  lecture seulement. Écoute d'abord, lis ensuite : aucun n'est perdu, ni donné deux fois.
+
+  ```ts
+  await ecouterFichiers('fichiers-ouverts', ouvrir);
+  ouvrir(await fichiersOuverts());
+  ```
+
 - **Chemins accordés** : une commande de l'appli qui touche un fichier de l'utilisateur vérifie
   `fenetre::fichiers::accorde(&app, &chemin)` et réécrit par `fichiers::reecrire`, qui copie d'abord l'ancien
   contenu dans `sauvegardes\`. Le chemin est vérifié tel qu'il est écrit (pas de `..`), puis sur le disque, jonctions
