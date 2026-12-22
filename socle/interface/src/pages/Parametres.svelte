@@ -29,7 +29,7 @@
     Reglages,
   } from '../api';
   import { placeRestes } from '../ancienne';
-  import { combinaisonDe } from '../raccourcis';
+  import { combinaisonDe, refusAppui } from '../raccourcis';
   import { nombresProposes } from '../recents';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
   import DialogueRangerAncienne from '../dialogues/RangerAncienne.svelte';
@@ -165,15 +165,23 @@
     }
   }
 
-  /** Pendant la capture : Échap annule, une combinaison complète est enregistrée. */
+  /** Le raccourci garde sa combinaison, et le refus d'un appui s'efface. */
+  function annulerCapture() {
+    enCapture = null;
+    signaler('');
+  }
+
+  /** Pendant la capture : Échap annule, une combinaison complète est enregistrée, un appui refusé dit pourquoi. */
   function capturer(r: EtatRaccourci, evenement: KeyboardEvent) {
     evenement.preventDefault();
     if (evenement.code === 'Escape') {
-      enCapture = null;
+      annulerCapture();
       return;
     }
     const combinaison = combinaisonDe(evenement);
+    const refus = refusAppui(evenement);
     if (combinaison) void changerRaccourci(r, combinaison);
+    else if (refus) signaler(refus, true);
   }
 
   async function changerAssociation(type: EtatAssociation, active: boolean) {
@@ -338,7 +346,7 @@
               autofocus
               value="Appuie sur la combinaison (Échap : annuler)"
               onkeydown={(e) => capturer(r, e)}
-              onblur={() => (enCapture = null)}
+              onblur={annulerCapture}
             />
           {:else}
             <span class="code" class:coupe={!r.combinaison}>{r.combinaison || 'coupé'}</span>
@@ -390,7 +398,7 @@
 
 <Panneau titre="Fond animé">
   <Case bind:cochee={reglages.fond.actif} onchange={enregistrer}>
-    Afficher le fond animé (jamais si Windows demande moins d'animations)
+    Afficher le fond animé (une image fixe si Windows demande moins d'animations)
   </Case>
 
   <p class="etiquette">Vitesse</p>

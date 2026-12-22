@@ -72,7 +72,11 @@
   button:focus-visible {
     background: color-mix(in srgb, var(--cyan) 10%, transparent);
     color: var(--texte);
-    outline: none;
+  }
+
+  /* Vers l'intérieur : ces boutons touchent le bord de la fenêtre. */
+  button:focus-visible {
+    outline-offset: -2px;
   }
 
   button.fermer:hover,

@@ -1,9 +1,12 @@
 <!--
   Une tâche longue dans le panneau qui l'a lancée : son nom, ce qui se fait, une barre de progression (indéterminée
-  tant que la durée est inconnue) et « Annuler » en contour discret. Finie, elle montre son bilan.
+  tant que la durée est inconnue) et « Annuler » en contour discret. Finie, elle montre son bilan. Un lecteur d'écran
+  en annonce le début et la fin, pas chaque pas.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { annulerTache, messageErreur, type Avancement } from '../api';
+  import { annonceTache } from '../taches.svelte';
   import Bouton from './Bouton.svelte';
 
   interface Props {
@@ -13,6 +16,13 @@
 
   let { tache, signaler }: Props = $props();
   let demandee = $state(false);
+  /** Une zone annoncée ne dit que ses changements : posée vide, elle reçoit le début juste après. */
+  let posee = $state(false);
+
+  onMount(() => {
+    const minuterie = setTimeout(() => (posee = true), 100);
+    return () => clearTimeout(minuterie);
+  });
 
   async function annuler() {
     demandee = true;
@@ -26,7 +36,8 @@
   const pourcent = $derived(tache.progression === null ? null : Math.round(tache.progression * 100));
 </script>
 
-<div class="tache" class:echec={tache.etape === 'echec'} role="status" aria-live="polite">
+<div class="tache" class:echec={tache.etape === 'echec'}>
+  <p class="annonce" role="status">{posee ? annonceTache(tache) : ''}</p>
   <div class="tete">
     <span class="libelle">{tache.libelle}</span>
     <span class="detail">
@@ -59,10 +70,22 @@
 
 <style>
   .tache {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     margin-top: 12px;
+  }
+
+  /* Lue, pas montrée. */
+  .annonce {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .tete {

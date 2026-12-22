@@ -22,6 +22,13 @@ export function suivreTaches(): void {
   });
 }
 
+/** Ce qu'un lecteur d'écran entend d'une tâche : son début, puis sa fin avec son bilan. Ses pas n'y changent rien. */
+export function annonceTache({ libelle, detail, etape }: Avancement): string {
+  if (etape === 'en-cours') return `${libelle} : en cours.`;
+  if (etape === 'annulee') return `${libelle} : annulé.`;
+  return `${libelle} : ${etape === 'echec' ? 'échec' : 'fini'}. ${detail}`;
+}
+
 /** Les tâches en cours, la plus ancienne d'abord. */
 export function tachesEnCours(liste: Record<number, Avancement>): Avancement[] {
   return Object.values(liste)

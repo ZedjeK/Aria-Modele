@@ -33,7 +33,9 @@ const paires: [texte: string, fond: string][] = [
   ['rouge', 'panneau'],
   ['ambre', 'panneau'],
   ['orange', 'panneau'],
-  // Le texte du bouton principal, sur l'orange ; celui d'une carte choisie, sur le cyan.
+  // Le contour de focus, sur la barre de titre.
+  ['ambre', 'fond'],
+  // Le texte du bouton principal et son contour de focus, sur l'orange ; le texte d'une carte choisie, sur le cyan.
   ['fond', 'orange'],
   ['fond', 'cyan'],
 ];

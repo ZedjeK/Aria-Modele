@@ -14,8 +14,12 @@
 // - au clavier, les flèches, Début et Fin passent d'un sous-onglet à l'autre, et Tab n'en visite qu'un ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
+// - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
+// - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
+// - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
+// - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
@@ -274,6 +278,92 @@ function mesurerEtat() {
   return devant && etat.contains(devant) ? [] : ["ligne d'état cachée sous le contenu de la page"];
 }
 
+/** Au clavier : le contour de focus du bouton orange et de ceux de la fenêtre se détache de ce qu'il entoure. */
+async function mesurerContours(page) {
+  // Une touche d'abord : le navigateur ne montre le focus qu'au clavier.
+  await page.keyboard.press('Tab');
+  return page.evaluate(() => {
+    const lumiere = (couleur) => {
+      const canaux = couleur.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255);
+      const [r, v, b] = canaux.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * v + 0.0722 * b;
+    };
+    const contraste = (a, b) => {
+      const [clair, sombre] = [lumiere(a), lumiere(b)].sort((x, y) => y - x);
+      return (clair + 0.05) / (sombre + 0.05);
+    };
+    const problemes = [];
+    const juger = (nom, contour, fond) => {
+      if (!contour) problemes.push(`« ${nom} » : pas de contour de focus`);
+      else if (contraste(contour, fond) < 4.5) {
+        problemes.push(`« ${nom} » : contour de focus à ${contraste(contour, fond).toFixed(2)} pour 1`);
+      }
+    };
+    for (const bouton of document.querySelectorAll('.page .bouton.principal')) {
+      bouton.focus();
+      const dessin = getComputedStyle(bouton, '::before');
+      juger(bouton.textContent.trim(), /rgba?\([^)]*\)/.exec(dessin.boxShadow)?.[0], dessin.backgroundColor);
+    }
+    for (const bouton of document.querySelectorAll('.barre .boutons button')) {
+      bouton.focus();
+      const dessin = getComputedStyle(bouton);
+      const contour = dessin.outlineStyle === 'none' ? undefined : dessin.outlineColor;
+      juger(bouton.title, contour, getComputedStyle(document.body).backgroundColor);
+    }
+    document.activeElement?.blur();
+    return problemes;
+  });
+}
+
+/** Une tâche longue avance puis finit : ce que sa zone annoncée dit à chaque fois. */
+async function mesurerAnnonces(page) {
+  const tache = { id: 1, libelle: 'Chargement du modèle', detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf' };
+  const dire = async (progression, etape, detail = tache.detail) => {
+    await page.evaluate(
+      (payload) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tache', payload }),
+      { ...tache, progression, etape, detail },
+    );
+    await page.waitForTimeout(150);
+    return page.evaluate(() => {
+      const zone = document.querySelector('.tache[role="status"], .tache [role="status"]');
+      return (zone?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    });
+  };
+  const problemes = [];
+  const [debut, pas] = [await dire(0.25, 'en-cours'), await dire(0.5, 'en-cours')];
+  if (!debut.includes(tache.libelle)) problemes.push(`début non annoncé : « ${debut} »`);
+  if (pas !== debut) problemes.push(`relue à chaque pas : « ${debut} », puis « ${pas} »`);
+  const fin = await dire(1, 'finie', 'Modèle chargé');
+  if (fin === pas || !fin.includes('Modèle chargé')) problemes.push(`fin non annoncée : « ${fin} »`);
+  // La tâche reprend, pour les pages suivantes.
+  await dire(0.24, 'en-cours');
+  return problemes;
+}
+
+/** La fenêtre réduite juste sous le menu déroulant : sa liste se voit en entier, sans couvrir le bouton. */
+async function mesurerListe(page, largeur, hauteur) {
+  const bouton = page.getByRole('button', { name: 'Exporter', exact: true });
+  const cadre = await bouton.boundingBox();
+  // Un changement de taille ferme la liste : on attend qu'il soit passé avant de l'ouvrir.
+  const reduite = page.evaluate(() => new Promise((ok) => addEventListener('resize', () => ok(null), { once: true })));
+  await page.setViewportSize({ width: largeur, height: Math.round(cadre.y + cadre.height + 40) });
+  await reduite;
+  await bouton.press('Enter');
+  await page.waitForTimeout(150);
+  const problemes = await page.evaluate(() => {
+    const liste = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+    const devant = document.querySelector('[aria-haspopup="menu"]').getBoundingClientRect();
+    if (!liste) return ['la liste ne s’ouvre pas'];
+    if (liste.top < 0 || liste.bottom > innerHeight) {
+      return [`liste coupée : de ${Math.round(liste.top)} à ${Math.round(liste.bottom)} px, dans une fenêtre de ${innerHeight}`];
+    }
+    return liste.bottom > devant.top && liste.top < devant.bottom ? ['la liste couvre son bouton'] : [];
+  });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: largeur, height: hauteur });
+  return problemes;
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -325,6 +415,13 @@ const serveur = await servir();
 const adresse = `http://127.0.0.1:${serveur.address().port}/`;
 const navigateur = await lancerNavigateur();
 let echecs = 0;
+/** Écrit le résultat d'un contrôle, et compte ses problèmes. */
+function noter(etiquette, problemes) {
+  if (problemes.length === 0) console.log(`  OK     ${etiquette}`);
+  for (const p of problemes) console.log(`  ÉCHEC  ${etiquette} : ${p}`);
+  echecs += problemes.length;
+}
+
 try {
   // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
   // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
@@ -420,6 +517,16 @@ try {
           echecs += longue.length;
           for (const p of longue) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, erreur longue : ${p}`);
         }
+        // Une touche seule, pendant la capture d'un raccourci : la ligne d'état dit ce qui manque.
+        await page.getByRole('button', { name: 'Changer', exact: true }).first().click();
+        await page.keyboard.press('k');
+        await page.waitForTimeout(200);
+        const refus = await page.evaluate(() => document.querySelector('.page > .etat')?.textContent.trim() ?? '');
+        noter(
+          `${variante}${largeur} × ${hauteur}, raccourci refusé`,
+          refus.includes('Ctrl, Alt ou Win') ? await page.evaluate(mesurerEtat) : [`rien ne dit ce qui manque : « ${refus.slice(0, 60)} »`],
+        );
+        await page.keyboard.press('Escape');
         // Puis tout en bas, et le Journal : il s'ouvre en haut.
         await page.evaluate(() => document.querySelector('.page').scrollTo(0, 1e6));
         await page.getByRole('button', { name: 'Journal', exact: true }).first().click();
@@ -430,6 +537,11 @@ try {
           echecs += 1;
           console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, page ouverte à ${defile} px du haut`);
         }
+      }
+      if (nom === 'accueil') {
+        noter(`${variante}${largeur} × ${hauteur}, contour de focus`, await mesurerContours(page));
+        noter(`${variante}${largeur} × ${hauteur}, menu déroulant en bas`, await mesurerListe(page, largeur, hauteur));
+        if (variante === 'tache-') noter(`${variante}${largeur} × ${hauteur}, tâche annoncée`, await mesurerAnnonces(page));
       }
     }
     await page.close();
