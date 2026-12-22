@@ -328,7 +328,8 @@ Appli::new(contexte, commandes).demarrage_attendu();
 ```
 
 Le menu de l'icône a une ossature fixe (« Ouvrir », « État », « Paramètres », « Démarrer avec Windows »,
-« Quitter »). L'appli y ajoute ses propres lignes :
+« Quitter »). Il se parcourt aussi au clavier : flèches, Début, Fin, Entrée, et Échap pour le ranger. L'appli y ajoute ses
+propres lignes :
 
 ```rust
 use aria_coeur::fenetre::icone::EntreeMenu;
