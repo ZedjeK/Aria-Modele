@@ -13,6 +13,8 @@
 //!
 //! let reponse = http::client(Duration::from_secs(30)).get("https://api.exemple.fr/etat").call();
 //! ```
+//!
+//! Un service de ce PC, en HTTP sur `127.0.0.1` (un moteur local), part de [`configuration_locale`].
 
 use std::time::Duration;
 
@@ -45,6 +47,18 @@ pub fn configuration() -> ConfigBuilder<AgentScope> {
         )
 }
 
+/// La configuration de départ pour un service de ce PC, en HTTP sur la boucle locale (un moteur local sur `127.0.0.1`) :
+/// celle de [`configuration`], HTTPS levé, sans proxy et sans suivre de redirection. Le proxy de Windows ne sert qu'à
+/// sortir du PC : une demande à la boucle locale va droit au service, avec ce qu'elle porte.
+pub fn configuration_locale() -> ConfigBuilder<AgentScope> {
+    en_direct(configuration())
+}
+
+/// Ce que change un service de la boucle locale, sur la configuration donnée.
+fn en_direct(configuration: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
+    configuration.https_only(false).proxy(None).max_redirects(0)
+}
+
 /// Un client prêt à servir, dont chaque requête est bornée à `delai`, de la connexion à la fin de la réponse.
 pub fn client(delai: Duration) -> Agent {
     configuration().timeout_global(Some(delai)).build().into()
@@ -52,10 +66,81 @@ pub fn client(delai: Duration) -> Agent {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
     use std::net::{Ipv4Addr, TcpListener};
-    use std::thread;
+    use std::thread::{self, JoinHandle};
 
     use super::*;
+
+    /// Un port de la boucle locale, sans personne qui réponde.
+    fn ecouter() -> (TcpListener, u16) {
+        let ecouteur = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = ecouteur.local_addr().unwrap().port();
+        (ecouteur, port)
+    }
+
+    /// Répond une fois à qui vient, et rend la première ligne de sa demande.
+    fn repondre_une_fois(ecouteur: TcpListener, reponse: String) -> JoinHandle<String> {
+        thread::spawn(move || {
+            let (mut flux, _) = ecouteur.accept().unwrap();
+            let mut lignes = BufReader::new(flux.try_clone().unwrap())
+                .lines()
+                .map(Result::unwrap);
+            let premiere = lignes.next().unwrap_or_default();
+            // La fin des en-têtes : une ligne vide.
+            while lignes.next().is_some_and(|ligne| !ligne.is_empty()) {}
+            flux.write_all(reponse.as_bytes()).unwrap();
+            premiere
+        })
+    }
+
+    /// Personne ne s'est présenté à ce port.
+    fn personne(ecouteur: &TcpListener) -> bool {
+        ecouteur.set_nonblocking(true).unwrap();
+        ecouteur.accept().is_err()
+    }
+
+    #[test]
+    fn un_service_local_est_appele_sans_passer_par_le_proxy() {
+        let (proxy, port_proxy) = ecouter();
+        let (service, port) = ecouter();
+        let servi = repondre_une_fois(
+            service,
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_owned(),
+        );
+        // Un poste réglé avec un proxy : celui de Windows, ou celui des variables d'environnement.
+        let poste = configuration().proxy(Some(
+            ureq::Proxy::new(&format!("http://127.0.0.1:{port_proxy}")).unwrap(),
+        ));
+        let agent: Agent = en_direct(poste)
+            .timeout_global(Some(Duration::from_secs(3)))
+            .build()
+            .into();
+        let reponse = agent.get(format!("http://127.0.0.1:{port}/v1/models")).call();
+        assert_eq!(reponse.unwrap().body_mut().read_to_string().unwrap(), "ok");
+        assert_eq!(servi.join().unwrap(), "GET /v1/models HTTP/1.1");
+        assert!(personne(&proxy));
+    }
+
+    #[test]
+    fn un_service_local_ne_renvoie_pas_la_demande_ailleurs() {
+        let (ailleurs, port_ailleurs) = ecouter();
+        let (service, port) = ecouter();
+        let servi = repondre_une_fois(
+            service,
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port_ailleurs}/\r\nContent-Length: 0\r\n\r\n"
+            ),
+        );
+        let agent: Agent = configuration_locale()
+            .timeout_global(Some(Duration::from_secs(3)))
+            .build()
+            .into();
+        let reponse = agent.get(format!("http://127.0.0.1:{port}/")).call();
+        assert_eq!(reponse.unwrap().status(), 302);
+        servi.join().unwrap();
+        assert!(personne(&ailleurs));
+    }
 
     #[test]
     fn une_requete_https_rend_une_erreur_et_ne_panique_pas() {
