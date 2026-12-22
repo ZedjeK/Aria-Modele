@@ -14,8 +14,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
-     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; le version.ps1 de la stack rust-tauri
-     lit une version d'essai ;
+     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; il ne renvoie jamais vers un outil de
+     licences absent ; le version.ps1 de la stack rust-tauri lit une version d'essai ;
   7. les actions recopiées dans les _socle\outils*.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
@@ -25,7 +25,7 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
       une écriture, et seule une réponse 404 vaut une absence ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
-      n'est écrit avec -Montrer ni sur un dépôt modifié ;
+      n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
@@ -432,9 +432,13 @@ try {
     # Avec un Cargo.lock, la liste des crates Rust de LICENCES-TIERS.txt doit porter son empreinte (fins de ligne LF).
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes)
     $verrou = Join-Path $c 'Cargo.lock'
+    # Cette appli n'a pas tools\licences-rust.ps1, comme celles qui génèrent leur liste avec un autre outil (#292) : elle
+    # est refusée de même, sans être renvoyée vers un script absent.
     [IO.File]::WriteAllText($verrou, "# essai`r`nversion = 4`r`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock sans liste des crates Rust : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste absente, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
     $sha = [Security.Cryptography.SHA256]::Create()
     $empreinte = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("# essai`nversion = 4`n")) | ForEach-Object { $_.ToString('x2') })
     $sha.Dispose()
@@ -447,8 +451,14 @@ try {
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
     Verifier ($LASTEXITCODE -eq 0) "la même empreinte avec des fins de ligne LF : accepté"
     [IO.File]::WriteAllText($verrou, "# essai`nversion = 4`n[[package]]`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock modifié après la liste : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste périmée, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
+    # Avec le script de la stack, le même refus le nomme.
+    [IO.File]::WriteAllText((Join-Path $c 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'relance \.\\tools\\licences-rust\.ps1') "liste périmée, avec tools\licences-rust.ps1 : refusé, et le refus le nomme"
 
     Write-Host "7. Les actions des blocs de stack gardent le SHA des workflows"
     # Dependabot ne lit que .github\workflows : un SHA recopié dans un bloc d'outils resterait en arrière.
@@ -766,8 +776,17 @@ try {
     git -C $a init --quiet
     git -C $a add -A
     git -C $a -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m essai
-    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $a 'tools\preparer-version.ps1') -Version 0.2.0 | Out-Host
+    # Cette appli a un Cargo.lock, mais pas tools\licences-rust.ps1 : la liste des crates reste à régénérer, et c'est dit
+    # (#292). Un avertissement est coupé à la largeur de la console : les blancs sont ramenés à un seul.
+    $preparerAppli = Join-Path $a 'tools\preparer-version.ps1'
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 -Montrer | Out-String
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 0 -and -not (git -C $a status --porcelain)) "appli : -Montrer n'écrit rien"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : -Montrer dit que la liste des licences reste à régénérer"
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -eq 0) "appli : la préparation se termine sans erreur"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : la préparation le dit aussi"
     $verrou = Texte $a 'Cargo.lock'
     Verifier ((Texte $a 'Cargo.toml') -match 'version = "0\.2\.0"') "appli : Cargo.toml porte la version"
     Verifier ($verrou -match 'name = "aria-appli"\nversion = "0\.2\.0"' -and $verrou -match 'name = "autre"\nversion = "0\.1\.0"') "appli : seules les crates de l'appli changent dans Cargo.lock"
@@ -775,6 +794,10 @@ try {
     $notes = Texte $a 'docs\releases\v0.2.0.md'
     Verifier ($notes.Contains('- Une nouveauté accentuée.') -and -not $notes.Contains('{VERSION}')) "appli : les notes reprennent le CHANGELOG"
     Verifier ($notes.Contains('<!--')) "appli : le commentaire du modèle reste, la relecture est exigée"
+    # Avec le script de la stack, la liste des licences est parmi les fichiers qui changent.
+    [IO.File]::WriteAllText((Join-Path $a 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 -Montrer | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'LICENCES-TIERS\.txt \(tools\\licences-rust\.ps1\)' -and $sortie -notmatch 'commande de licences') "appli avec tools\licences-rust.ps1 : la liste des licences est prévue, sans avertissement"
 
     Write-Host "`n12. publier.ps1 contrôle le contenu du zip"
     $fonction = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-Zip' }, $true)
