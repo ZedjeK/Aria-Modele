@@ -2,11 +2,12 @@
 //! vidéo qu'elle occupe dans le dossier commun, et peut savoir si une autre appli en occupe déjà. Une déclaration
 //! disparaît quand l'appli la lâche, ou quand son processus n'existe plus.
 
-use std::fs;
+use std::io;
 
 use serde::{Deserialize, Serialize};
 
 use crate::commun::Commun;
+use crate::donnees::{ecrire_entier, lire_registre};
 
 /// Une appli qui occupe de la mémoire vidéo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,20 +32,20 @@ struct Entree {
     cree_le: Option<u64>,
 }
 
-fn lire(commun: &Commun) -> Vec<Entree> {
-    fs::read_to_string(commun.carte_graphique())
-        .ok()
-        .and_then(|texte| serde_json::from_str(&texte).ok())
-        .unwrap_or_default()
+/// Les déclarations ; aucune si la liste manque ou est abîmée. Tenue par un autre programme, elle n'est pas vide : c'est
+/// une erreur.
+fn lire(commun: &Commun) -> io::Result<Vec<Entree>> {
+    lire_registre(&commun.carte_graphique(), None)
 }
 
 /// Lit, change et réécrit la liste sous le même verrou : lue avant, elle perdrait l'entrée qu'une autre appli y ajoute.
 fn modifier(commun: &Commun, appli: &str, changer: impl FnOnce(&mut Vec<Entree>)) -> Result<(), String> {
     let _verrou = commun.verrouiller(appli)?;
-    let mut entrees = lire(commun);
+    let liste = commun.carte_graphique();
+    let mut entrees = lire(commun).map_err(|e| format!("lecture de {} : {e}", liste.display()))?;
     changer(&mut entrees);
     let texte = serde_json::to_string_pretty(&entrees).map_err(|e| e.to_string())?;
-    crate::donnees::ecrire_entier(&commun.carte_graphique(), texte.as_bytes()).map_err(|e| e.to_string())
+    ecrire_entier(&liste, texte.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Le processus de cette entrée tourne-t-il encore ? Un autre programme qui a repris son numéro ne compte pas.
@@ -109,6 +110,7 @@ fn declarer_pour(
 /// Les autres applis qui occupent la mémoire vidéo en ce moment : à dire à l'utilisateur avant de charger un modèle.
 pub fn autres(commun: &Commun, appli: &str) -> Vec<Occupation> {
     lire(commun)
+        .unwrap_or_default()
         .into_iter()
         .filter(|e| e.appli != appli && tourne(e))
         .map(|e| Occupation {
@@ -182,6 +184,7 @@ mod systeme {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::Barrier;
     use std::thread;
     use std::time::Duration;
@@ -200,7 +203,7 @@ mod tests {
     }
 
     fn annoncees(commun: &Commun) -> Vec<String> {
-        lire(commun).into_iter().map(|e| e.appli).collect()
+        lire(commun).unwrap().into_iter().map(|e| e.appli).collect()
     }
 
     #[test]
@@ -229,6 +232,20 @@ mod tests {
         assert_eq!(annoncees(&commun), ["Aria-MD"]);
     }
 
+    /// Un antivirus tient la liste : elle n'est pas vide, et les autres applis y restent.
+    #[cfg(windows)]
+    #[test]
+    fn une_liste_tenue_par_un_autre_programme_garde_les_autres_applis() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        let _studio = declarer_essai(&commun, "Aria-Studio", 11, 9000);
+        let avant = fs::read(commun.carte_graphique()).unwrap();
+        let tenue = crate::donnees::tenir(&commun.carte_graphique()).unwrap();
+        assert!(declarer(&commun, "Aria-Atrium", 4000).is_err());
+        drop(tenue);
+        assert_eq!(fs::read(commun.carte_graphique()).unwrap(), avant);
+    }
+
     #[test]
     fn des_declarations_en_meme_temps_se_gardent_toutes() {
         const APPLIS: u32 = 8;
@@ -246,7 +263,7 @@ mod tests {
                 .collect();
             fils.into_iter().map(|f| f.join().unwrap()).collect()
         });
-        let mut vues: Vec<u32> = lire(commun).iter().map(|e| e.processus).collect();
+        let mut vues: Vec<u32> = lire(commun).unwrap().iter().map(|e| e.processus).collect();
         vues.sort_unstable();
         assert_eq!(vues, (1000..1000 + APPLIS).collect::<Vec<_>>());
         // Lâchées ensemble, aucune ne reste annoncée.
@@ -255,7 +272,7 @@ mod tests {
                 s.spawn(move || drop(declaration));
             }
         });
-        assert_eq!(lire(commun), []);
+        assert_eq!(lire(commun).unwrap(), []);
     }
 
     #[test]
@@ -270,7 +287,7 @@ mod tests {
         });
         drop(declaration);
         ecriture.join().unwrap();
-        assert_eq!(lire(&commun), []);
+        assert_eq!(lire(&commun).unwrap(), []);
     }
 
     /// Un numéro de processus se réutilise : celui d'une appli plantée peut désigner aujourd'hui un autre programme.
@@ -288,6 +305,7 @@ mod tests {
         let _studio = declarer(&commun, "Aria-Studio", 6000).unwrap();
         assert!(
             lire(&commun)
+                .unwrap()
                 .iter()
                 .all(|e| e.cree_le.is_some_and(|date| date > 1))
         );
