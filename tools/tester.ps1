@@ -5,11 +5,12 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
-  3. un arbre de travail modifié est refusé, sans rien modifier ;
+  3. un arbre de travail modifié est refusé, sans rien modifier, et de même quand cargo ou npm manque ; un arrêt
+     après le premier changement dit comment tout annuler ;
   4. une promesse qui casserait un tableau ou un script est refusée ; la plus longue permise passe, et le Rust des
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
@@ -37,7 +38,9 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
       version de Node.js de l'appli, et reprend les fichiers du socle commun au tag de la version ;
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
-      chacun, absents, en cours ou en échec.
+      chacun, absents, en cours ou en échec ;
+  23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
+      socle qui la sépare.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -312,12 +315,45 @@ try {
         Verifier (($code -eq 0) -eq $cas.Ok) $cas.Nom
     }
 
-    Write-Host "3. Un arbre de travail modifié est refusé"
+    Write-Host "3. Un arbre de travail modifié est refusé, un outil absent aussi"
     $c = Nouvelle-Copie
     Add-Content -LiteralPath (Join-Path $c 'CHANGELOG.md') -Value 'modification non validée'
     $code = Lancer-Init $c 8123
     Verifier ($code -ne 0) "init.ps1 s'arrête en erreur"
     Verifier (Test-Path (Join-Path $c 'stacks')) "rien n'a été modifié : stacks\ est toujours là"
+
+    # Les outils de la stack sont cherchés avant le premier changement, pas quand le dépôt est à moitié transformé.
+    $c = Nouvelle-Copie
+    foreach ($relatif in 'appli\Cargo.toml', 'interface\package.json') {
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent (Join-Path $c "stacks\essai\$relatif")) -Force
+        [IO.File]::WriteAllText((Join-Path $c "stacks\essai\$relatif"), "un manifeste qui ne prend pas le socle`n")
+    }
+    git -C $c add -A
+    git -C $c -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m manifestes
+    $outils = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-outils-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $outils | Out-Null
+    $copies.Add($outils)
+    # Le modèle lui-même tient lieu de socle : le tag publié n'est pas cherché, l'essai ne sort pas du poste.
+    $lancer = {
+        @(& $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'init.ps1') -Nom Essai -Stack essai `
+                -Promesse 'Une appli.' -Symbole 'une clé' -DemarrageAuto non -Port 8123 -Socle $racine) -join ' '
+    }
+    $cheminOrigine = $env:PATH
+    $env:PATH = "$outils;$(Split-Path -Parent (Get-Command git).Source);$env:SystemRoot\System32"
+    try {
+        foreach ($outil in 'cargo', 'npm') {
+            $sortie = & $lancer
+            Verifier ($LASTEXITCODE -ne 0 -and $sortie -match "$outil est introuvable") "$outil absent : init.ps1 s'arrête et le nomme"
+            Verifier ((Test-Path (Join-Path $c 'stacks')) -and $sortie -notmatch 'git clean') "rien n'a été modifié : stacks\ est toujours là, rien à annuler"
+            [IO.File]::WriteAllText((Join-Path $outils "$outil.cmd"), "@exit /b 0`r`n")
+        }
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'ne prend pas le socle') "un arrêt après le premier changement dit sa cause"
+        Verifier ($sortie -match 'git restore \.' -and $sortie -match 'git clean -fd') "un arrêt après le premier changement dit comment tout annuler"
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'git clean -fd') "relancé sur un dépôt à moitié transformé, init.ps1 dit comment tout annuler"
+    }
+    finally { $env:PATH = $cheminOrigine }
 
     Write-Host "4. Une promesse qui casserait un tableau ou un script est refusée, une promesse longue passe"
     $c = Nouvelle-Copie
@@ -1223,6 +1259,21 @@ try {
         Verifier ($j.Fini -and $j.Retenus.Count -eq 0) 'sans squelettes.yml ni codeql.yml : rien à attendre'
         $texte = [IO.File]::ReadAllText($publier)
         Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
+    }
+
+    Write-Host "`n23. essai-profil.ps1 à côté de l'appli ouverte"
+    $arbreProfil = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-profil.ps1'), [ref]$null, [ref]$null)
+    $fonctionAPart = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Est-APart' }, $true)
+    Verifier ($null -ne $fonctionAPart) 'essai-profil.ps1 a une fonction Est-APart'
+    if ($null -ne $fonctionAPart) {
+        . ([scriptblock]::Create($fonctionAPart.Extent.Text))
+        # Une ligne du journal de l'appli, telle que ConvertFrom-Json la rend.
+        function Nouvelle-Ligne([string]$bilan) { [pscustomobject]@{ date = '2026-12-22 10:00:00'; type = 'lancement'; bilan = $bilan } }
+        Verifier (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0 (socle 2.20.0)'))) 'socle 2.20.0 : une instance à part'
+        Verifier (Est-APart @((Nouvelle-Ligne 'préparation'), (Nouvelle-Ligne 'Aria Essai 1.0.0-essai.2 (socle 10.0.1)'))) 'un numéro à deux chiffres se compare en nombre'
+        Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0 (socle 2.19.0)')))) 'socle 2.19.0 : il a rendu la main à l''appli ouverte'
+        Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0')))) 'aucun socle nommé : le doute vaut non'
+        Verifier (-not (Est-APart @())) 'journal vide ou absent : le doute vaut non'
     }
 }
 finally {

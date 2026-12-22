@@ -1,22 +1,25 @@
 <!--
-  Les derniers fichiers ouverts (Appli::fichiers_recents), posés sur la page : un clic rouvre le fichier. Un fichier
-  qui n'existe plus reste dans la liste, grisé, sans se rouvrir. L'appli fournit ce qui ouvre un fichier (`ouvrir`) :
-  le socle l'a d'abord rendu accessible (rouvrirRecent).
+  Les derniers fichiers ouverts (Appli::fichiers_recents), ou les derniers dossiers avec `liste="dossiers"`
+  (Appli::dossiers_recents), posés sur la page : un clic rouvre l'élément. Ce qui n'existe plus reste dans la liste,
+  grisé, sans se rouvrir. L'appli fournit ce qui l'ouvre (`ouvrir`) : le socle l'a d'abord rendu accessible
+  (rouvrirRecent).
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { lireRecents, messageErreur, rouvrirRecent, type FichierRecent } from '../api';
+  import { lireRecents, messageErreur, rouvrirRecent, type FichierRecent, type ListeRecents } from '../api';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
   import Panneau from '../composants/Panneau.svelte';
 
   interface Props {
-    /** Ouvre le fichier choisi, comme après la fenêtre « Ouvrir » ; le dialogue est déjà fermé. */
+    /** Ouvre ce qui est choisi, comme après la fenêtre « Ouvrir » ; le dialogue est déjà fermé. */
     ouvrir: (chemin: string) => void;
     fermer: () => void;
+    /** La liste à montrer : les fichiers, sauf demande. */
+    liste?: ListeRecents;
   }
 
-  let { ouvrir, fermer }: Props = $props();
+  let { ouvrir, fermer, liste = 'fichiers' }: Props = $props();
   let recents = $state.raw<FichierRecent[] | null>(null);
   let etat = $state('Lecture de la liste…');
   let erreur = $state(false);
@@ -24,7 +27,7 @@
   onMount(() => {
     void (async () => {
       try {
-        recents = (await lireRecents()) ?? [];
+        recents = (await lireRecents(liste)) ?? [];
         etat = '';
       } catch (e) {
         etat = messageErreur(e);
@@ -35,7 +38,7 @@
 
   async function choisir(fichier: FichierRecent) {
     try {
-      await rouvrirRecent(fichier.chemin);
+      await rouvrirRecent(fichier.chemin, liste);
       fermer();
       ouvrir(fichier.chemin);
     } catch (e) {
@@ -45,12 +48,12 @@
   }
 </script>
 
-<Dialogue titre="Fichiers récents" {fermer}>
+<Dialogue titre={liste === 'dossiers' ? 'Dossiers récents' : 'Fichiers récents'} {fermer}>
   <Panneau titre="Les derniers ouverts">
     {#if recents === null}
       <p class="aide">…</p>
     {:else if recents.length === 0}
-      <p class="aide">Aucun fichier récent : ceux que tu ouvres viendront ici.</p>
+      <p class="aide">Aucun {liste === 'dossiers' ? 'dossier' : 'fichier'} récent : ceux que tu ouvres viendront ici.</p>
     {:else}
       <ul>
         {#each recents as fichier (fichier.chemin)}

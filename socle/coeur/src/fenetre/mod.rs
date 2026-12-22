@@ -26,6 +26,7 @@ pub mod erreur_fatale;
 pub mod fichiers;
 pub mod icone;
 pub mod installation;
+mod instance;
 #[cfg(feature = "liens")]
 pub mod liens;
 mod liste;
@@ -112,6 +113,8 @@ pub struct Appli {
     types_fichiers: &'static [crate::fichiers::TypeFichier],
     #[cfg(feature = "fichiers")]
     fichiers_recents: bool,
+    #[cfg(feature = "fichiers")]
+    dossiers_recents: u32,
     #[cfg(feature = "raccourcis")]
     raccourcis: &'static [crate::raccourcis::RaccourciDeclare],
     #[cfg(feature = "raccourcis")]
@@ -159,6 +162,8 @@ impl Appli {
             types_fichiers: &[],
             #[cfg(feature = "fichiers")]
             fichiers_recents: false,
+            #[cfg(feature = "fichiers")]
+            dossiers_recents: 0,
             #[cfg(feature = "raccourcis")]
             raccourcis: &[],
             #[cfg(feature = "raccourcis")]
@@ -257,6 +262,17 @@ impl Appli {
     #[must_use]
     pub fn fichiers_recents(mut self) -> Self {
         self.fichiers_recents = true;
+        self
+    }
+
+    /// L'appli garde aussi la liste des derniers dossiers ouverts (fonction `fichiers`), dans le même `recents.json` :
+    /// `nombre` au plus, entre 1 et 100. Elle y met un dossier après l'avoir ouvert (`noterRecent(chemin, 'dossiers')`
+    /// dans l'interface, `fichiers::noter_dossier_recent` en Rust). Sans cet appel, aucune liste n'est tenue ; les deux
+    /// listes se déclarent chacune à part.
+    #[cfg(feature = "fichiers")]
+    #[must_use]
+    pub fn dossiers_recents(mut self, nombre: u32) -> Self {
+        self.dossiers_recents = nombre.clamp(1, crate::recents::MAXIMUM);
         self
     }
 
@@ -717,7 +733,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     let cache_webview = dossier.cache_webview();
     let Appli {
-        contexte,
+        mut contexte,
         commandes,
         preparation,
         reprise: a_reprendre,
@@ -738,6 +754,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         types_fichiers,
         #[cfg(feature = "fichiers")]
         fichiers_recents,
+        #[cfg(feature = "fichiers")]
+        dossiers_recents,
         #[cfg(feature = "raccourcis")]
             raccourcis: raccourcis_declares,
         #[cfg(feature = "raccourcis")]
@@ -760,6 +778,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     desinstallation::verifier_retraits(&retraits)?;
     #[cfg(feature = "liens")]
     crate::liens::verifier_hotes(hotes_liens)?;
+    // Avant le greffon d'instance unique, qui y lit le nom de son verrou.
+    let identifiant = instance::identifiant(&contexte.config().identifier, &dossier);
+    contexte.config_mut().identifier = identifiant;
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
@@ -830,11 +851,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     #[cfg(feature = "fichiers")]
     {
-        constructeur = constructeur.manage(fichiers::Fichiers::new(
-            types_fichiers,
-            &arguments,
-            fichiers_recents,
-        ));
+        constructeur = constructeur.manage(
+            fichiers::Fichiers::new(types_fichiers, &arguments, fichiers_recents)
+                .avec_dossiers_recents(dossiers_recents),
+        );
     }
     #[cfg(feature = "raccourcis")]
     {

@@ -9,9 +9,11 @@ Transforme ce dépôt modèle en appli Aria, puis se supprime.
     .\init.ps1 -Nom Atlas -Stack rust-tauri -Promesse "..." -Symbole "une boussole" -DemarrageAuto non -Port 8123
 
 Le script choisit la stack, remplit le nom et la promesse, fusionne les blocs propres à la stack, lance les tests,
-puis se supprime. Il ne fait aucun git add, aucun commit, aucun push et aucun appel à GitHub.
+puis se supprime. Il ne fait aucun git add, aucun commit, aucun push, et n'écrit rien sur GitHub.
 
-Il refuse de tourner si l'arbre de travail n'est pas propre. Pour tout annuler ensuite :
+Il refuse de tourner si l'arbre de travail n'est pas propre, si cargo ou npm manque alors que la stack en a besoin, ou
+si le socle à épingler n'est pas encore publié : tout cela se vérifie avant le premier changement. Pour tout annuler
+ensuite :
 
     git restore .
     git clean -fd
@@ -42,8 +44,14 @@ $ErrorActionPreference = 'Stop'
 $racine = $PSScriptRoot
 Set-Location -LiteralPath $racine
 
+# Vrai dès que le dépôt commence à changer : un arrêt dit alors comment revenir au départ.
+$transforme = $false
+
 function Arreter([string]$message) {
     Write-Host "Arrêt : $message" -ForegroundColor Red
+    if ($transforme) {
+        Write-Host "Le dépôt a commencé à changer. Pour repartir de zéro : git restore . puis git clean -fd" -ForegroundColor Red
+    }
     exit 1
 }
 
@@ -78,7 +86,7 @@ function Ecrire-Texte([string]$chemin, [string]$texte, [bool]$bom) {
 
 $dossierStacks = Join-Path $racine 'stacks'
 if (-not (Test-Path -LiteralPath $dossierStacks -PathType Container)) {
-    Arreter "le dossier stacks\ n'existe plus : ce dépôt a déjà été initialisé."
+    Arreter "le dossier stacks\ n'existe plus : init.ps1 a déjà transformé ce dépôt, ou s'est arrêté en route. Pour repartir de zéro : git restore . puis git clean -fd"
 }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Arreter "git est introuvable."
@@ -172,8 +180,30 @@ if ($Socle) {
     }
 }
 
+# Ce que demandent les étapes 5 et 6, vérifié avant le premier changement : un outil ou un tag absent les arrêterait sur
+# un dépôt à moitié transformé.
+foreach ($besoin in @(
+        @{ Fichier = 'appli\Cargo.toml'; Outil = 'cargo'; Origine = 'Rust : https://rustup.rs' },
+        @{ Fichier = 'interface\package.json'; Outil = 'npm'; Origine = 'Node.js : https://nodejs.org' }
+    )) {
+    if (-not (Test-Path -LiteralPath (Join-Path $source $besoin.Fichier))) { continue }
+    if (-not (Get-Command $besoin.Outil -ErrorAction SilentlyContinue)) {
+        Arreter "$($besoin.Outil) est introuvable, et la stack « $Stack » en a besoin ($($besoin.Origine)). Installe-le, ouvre une nouvelle console, puis relance."
+    }
+}
+if (-not $cheminSocle -and (Test-Path -LiteralPath (Join-Path $source 'appli\Cargo.toml'))) {
+    # Sous PowerShell 5.1, la sortie d'erreur de git arrêterait le script : on lit son code de retour, 2 pour un tag absent.
+    $ErrorActionPreference = 'Continue'
+    git ls-remote --quiet --exit-code --tags -- "$depotModele.git" "refs/tags/v$versionSocle" 2>&1 | Out-Null
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -eq 2) { Arreter "le socle v$versionSocle de ce clone n'est pas encore publié. Relance une fois sa release sortie." }
+    if ($code -ne 0) { Arreter "le dépôt modèle ne répond pas ($depotModele). Vérifie ta connexion, puis relance." }
+}
+
 # ----- 1. La stack choisie passe à la racine -----
 
+$transforme = $true
 $reglages = Get-Content -LiteralPath (Join-Path $source '_socle\stack.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $nomStack = $Stack
 if ($reglages.PSObject.Properties['nom']) { $nomStack = [string]$reglages.nom }
@@ -343,7 +373,7 @@ if (Test-Path -LiteralPath $paquetsInterface) {
 Write-Host "Tests de la stack « $nomStack »..."
 & (Join-Path $racine 'tools\tester.ps1')
 if ($LASTEXITCODE -ne 0) {
-    Arreter "les tests ont échoué. init.ps1 n'a pas été supprimé : corrige, ou annule avec « git restore . » puis « git clean -fd »."
+    Arreter "les tests ont échoué. init.ps1 n'a pas été supprimé : corrige, ou annule."
 }
 
 # ----- 7. Le script se supprime et dit la suite -----

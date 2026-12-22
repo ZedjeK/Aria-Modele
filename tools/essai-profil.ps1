@@ -16,7 +16,11 @@ sans secret le dit : -Secrets @().
 
 L'exe est copié seul dans le profil d'essai : sans son `fichiers.txt` à côté, il ne propose pas de s'installer. Il se
 ferme par `--quitter` à la fin de l'attente (ou quand tu le fermes, avec -Secondes 0), puis le profil est supprimé,
-sauf avec -Garder. Le script refuse de se lancer si l'appli tourne déjà : la demande irait à la vraie.
+sauf avec -Garder.
+
+L'appli peut rester ouverte pendant l'essai : depuis le socle 2.20.0, l'instance unique suit le dossier de données, et
+l'exe d'essai tourne à côté d'elle. Un exe au socle plus ancien rend la main à l'appli ouverte et s'arrête : le script
+le lit dans le journal du profil, échoue en le disant, et ne lui envoie pas `--quitter`, qui irait à la vraie.
 
 Ne vaut pas pour une appli élevée (décision 0017), dont les données ne suivent pas le profil.
 
@@ -53,8 +57,24 @@ if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "Exe introuvable 
 $exeComplet = (Resolve-Path -LiteralPath $Exe).Path
 if (-not $Nom) { $Nom = [IO.Path]::GetFileNameWithoutExtension($exeComplet) }
 if ($Nom -notmatch '\AAria-[A-Za-z0-9]+\z') { throw "Nom d'appli non reconnu : « $Nom ». Passe -Nom Aria-<Nom>." }
-$processusOuverts = @(Get-Process -Name $Nom, ([IO.Path]::GetFileNameWithoutExtension($exeComplet)) -ErrorAction SilentlyContinue)
-if ($processusOuverts.Count -gt 0) { throw "$Nom tourne déjà : quitte-la avant l'essai, sinon la demande irait à elle." }
+$dejaOuverte = @(Get-Process -Name $Nom, ([IO.Path]::GetFileNameWithoutExtension($exeComplet)) -ErrorAction SilentlyContinue).Count -gt 0
+
+# Les lignes du journal de ce profil ; aucune s'il manque.
+function Lire-Journal([string]$chemin) {
+    if (-not (Test-Path -LiteralPath $chemin -PathType Leaf)) { return }
+    # En 5.1, ConvertFrom-Json rend le tableau en un seul objet : on l'affecte, puis on le déroule.
+    $lu = [IO.File]::ReadAllText($chemin, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $lu
+}
+
+# L'exe d'essai a-t-il sa propre instance, à côté de l'appli ouverte ? Sa ligne de lancement dit son socle :
+# « Aria Nom 1.2.3 (socle 2.20.0) ». Sans cette ligne, le doute vaut non.
+function Est-APart([object[]]$lignes) {
+    foreach ($ligne in $lignes) {
+        if ("$($ligne.bilan)" -match '\(socle (\d+\.\d+\.\d+)\)') { return [version]$Matches[1] -ge [version]'2.20.0' }
+    }
+    return $false
+}
 
 $racine = Split-Path -Parent $PSScriptRoot
 $travail = Join-Path (Join-Path $racine '.work') 'essai-profil'
@@ -84,6 +104,7 @@ foreach ($secret in $Secrets) {
     [IO.File]::WriteAllBytes((Join-Path $dossierSecrets "$secret.dpapi"), $chiffre)
 }
 
+$journal = Join-Path $donnees 'journal.json'
 $avantProfil = $env:USERPROFILE
 $avantMaison = $env:HOME
 $echec = $null
@@ -91,6 +112,7 @@ try {
     $env:USERPROFILE = $profil
     $env:HOME = $profil
     Write-Host "Profil d'essai : $profil"
+    if ($dejaOuverte) { Write-Host "$Nom est déjà ouverte : l'essai tourne à côté d'elle, avec ses propres données." }
     $processus = Start-Process -FilePath $exeCopie -PassThru
     if ($Secondes -eq 0) {
         Write-Host "L'appli est ouverte : essaie-la, puis ferme-la avec « Quitter »."
@@ -99,7 +121,11 @@ try {
     else {
         Start-Sleep -Seconds $Secondes
     }
-    if ($processus.HasExited) {
+    if ($dejaOuverte -and -not (Est-APart @(Lire-Journal $journal))) {
+        $echec = "$Nom était déjà ouverte, et cet exe a un socle d'avant la 2.20.0 : il lui a rendu la main. Quitte-la, puis relance l'essai."
+        if (-not $processus.HasExited) { Stop-Process -Id $processus.Id -Force }
+    }
+    elseif ($processus.HasExited) {
         if ($Secondes -ne 0) {
             $echec = "L'appli s'est arrêtée seule (code $($processus.ExitCode)) avant la fin de l'attente."
         }
@@ -119,12 +145,8 @@ finally {
 }
 
 # Le journal dit ce qui s'est passé ; il ne contient jamais de secret.
-$journal = Join-Path $donnees 'journal.json'
-$lignes = @()
-if (Test-Path -LiteralPath $journal -PathType Leaf) {
-    # En 5.1, ConvertFrom-Json rend le tableau en un seul objet : on l'affecte, puis on le déroule.
-    $lu = [IO.File]::ReadAllText($journal, [Text.Encoding]::UTF8) | ConvertFrom-Json
-    $lignes = @($lu)
+$lignes = @(Lire-Journal $journal)
+if ($lignes.Count -gt 0) {
     Write-Host "Journal du profil d'essai ($($lignes.Count) lignes) :"
     foreach ($ligne in $lignes) { Write-Host ("  {0}  {1}  {2}" -f $ligne.date, $ligne.type, $ligne.bilan) }
 }

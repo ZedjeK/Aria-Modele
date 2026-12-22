@@ -24,6 +24,7 @@
     EtatEchanges,
     EtatRaccourci,
     FichierRecent,
+    ListeRecents,
     Identite,
     Reglages,
   } from '../api';
@@ -85,11 +86,13 @@
 
   /** Les fichiers récents ; null si l'appli n'en garde pas (Appli::fichiers_recents). */
   let recents = $state.raw<FichierRecent[] | null>(null);
+  /** Les dossiers récents ; null si l'appli n'en garde pas (Appli::dossiers_recents). */
+  let dossiersRecents = $state.raw<FichierRecent[] | null>(null);
 
   async function relireRecents() {
     if (!avecFichiers) return;
     try {
-      recents = await lireRecents();
+      [recents, dossiersRecents] = await Promise.all([lireRecents(), lireRecents('dossiers')]);
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -100,11 +103,12 @@
     enregistrer();
   }
 
-  async function vider() {
+  async function vider(liste: ListeRecents) {
     try {
-      await viderRecents();
-      recents = [];
-      signaler('Liste des fichiers récents vidée.');
+      await viderRecents(liste);
+      if (liste === 'dossiers') dossiersRecents = [];
+      else recents = [];
+      signaler(`Liste des ${liste} récents vidée.`);
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -280,10 +284,25 @@
       </select>
     </label>
     <div class="ligne">
-      <Bouton genre="discret" desactive={recents.length === 0} onclick={() => void vider()}>Vider la liste</Bouton>
+      <Bouton genre="discret" desactive={recents.length === 0} onclick={() => void vider('fichiers')}>
+        Vider la liste
+      </Bouton>
       <span class="aide">
         {Math.min(recents.length, reglages.fichiersRecents)} fichier(s) dans la liste. La vider ne touche pas aux fichiers
         eux-mêmes.
+      </span>
+    </div>
+  </Panneau>
+{/if}
+
+{#if dossiersRecents !== null}
+  <Panneau titre="Dossiers récents">
+    <div class="ligne">
+      <Bouton genre="discret" desactive={dossiersRecents.length === 0} onclick={() => void vider('dossiers')}>
+        Vider la liste
+      </Bouton>
+      <span class="aide">
+        {dossiersRecents.length} dossier(s) dans la liste. La vider ne touche pas aux dossiers eux-mêmes.
       </span>
     </div>
   </Panneau>
