@@ -6,17 +6,18 @@
 //! le vérifie) : l'interface ne peut pas y glisser un fichier qu'il n'a jamais ouvert. Rouvrir un élément d'une liste
 //! le rend de nouveau accessible, sans repasser par la fenêtre « Ouvrir ».
 //!
-//! Elles se lisent avec tolérance : un fichier absent ou illisible donne des listes vides, jamais une erreur. Les
+//! Elles se lisent avec tolérance : un fichier absent ou illisible donne des listes vides, jamais une erreur. Mais
+//! `recents.json` n'est pas réécrit s'il existe et ne se lit pas (tenu par un autre programme) : les deux listes y
+//! passeraient. Abîmé, il repart de zéro sans copie : « Vider la liste » ne doit pas en laisser une ailleurs. Les
 //! fonctions sans [`Liste`] portent sur les fichiers.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-use crate::donnees::ecrire_entier;
+use crate::donnees::{ecrire_entier, lire_registre};
 use crate::{Dossier, Erreur, installation};
 
 pub use crate::donnees::FICHIER_RECENTS;
@@ -91,17 +92,14 @@ pub fn lire(dossier: &Dossier) -> Vec<PathBuf> {
 /// Une des listes, le plus récent d'abord ; vide si `recents.json` manque ou ne se lit pas.
 #[must_use]
 pub fn lire_liste(dossier: &Dossier, liste: Liste) -> Vec<PathBuf> {
-    std::mem::take(lire_contenu(dossier).liste(liste))
+    std::mem::take(lire_contenu(dossier).unwrap_or_default().liste(liste))
 }
 
-fn lire_contenu(dossier: &Dossier) -> Contenu {
-    let mut contenu = fs::read(chemin_liste(dossier))
-        .ok()
-        .and_then(|octets| serde_json::from_slice::<Contenu>(&octets).ok())
-        .unwrap_or_default();
+fn lire_contenu(dossier: &Dossier) -> io::Result<Contenu> {
+    let mut contenu: Contenu = lire_registre(&chemin_liste(dossier), None)?;
     contenu.chemins.retain(|c| c.is_absolute());
     contenu.dossiers.retain(|c| c.is_absolute());
-    contenu
+    Ok(contenu)
 }
 
 /// Change une des listes sous le verrou ; l'autre reste telle quelle. `changer` dit s'il y a lieu d'écrire.
@@ -111,11 +109,11 @@ fn modifier(
     changer: impl FnOnce(&mut Vec<PathBuf>) -> bool,
 ) -> Result<(), Erreur> {
     let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut contenu = lire_contenu(dossier);
+    let chemin = chemin_liste(dossier);
+    let mut contenu = lire_contenu(dossier).map_err(|e| Erreur::fichier("lecture de", &chemin, e))?;
     if !changer(contenu.liste(liste)) {
         return Ok(());
     }
-    let chemin = chemin_liste(dossier);
     let texte = serde_json::to_vec_pretty(&contenu)
         .map_err(|e| Erreur::fichier("mise en forme de", &chemin, io::Error::from(e)))?;
     ecrire_entier(&chemin, &texte)
@@ -184,6 +182,8 @@ pub fn vider_liste(dossier: &Dossier, liste: Liste) -> Result<(), Erreur> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn dossier() -> (tempfile::TempDir, Dossier) {
@@ -283,6 +283,21 @@ mod tests {
         vider_liste(&dossier, Liste::Dossiers).unwrap();
         assert_eq!(lire(&dossier), vec![fichier]);
         assert!(lire_liste(&dossier, Liste::Dossiers).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn des_listes_tenues_par_un_autre_programme_ne_sont_pas_reecrites() {
+        let (_temp, dossier) = dossier();
+        let base = std::env::temp_dir();
+        noter(&dossier, &base.join("un.md"), 20).unwrap();
+        noter_dans(&dossier, Liste::Dossiers, &base.join("projet"), 20).unwrap();
+        let tenu = crate::donnees::tenir(&chemin_liste(&dossier)).unwrap();
+        let refus = noter(&dossier, &base.join("deux.md"), 20);
+        drop(tenu);
+        assert!(refus.is_err(), "l'appli sait que rien n'est noté");
+        assert_eq!(lire(&dossier), vec![base.join("un.md")]);
+        assert_eq!(lire_liste(&dossier, Liste::Dossiers), vec![base.join("projet")]);
     }
 
     #[test]

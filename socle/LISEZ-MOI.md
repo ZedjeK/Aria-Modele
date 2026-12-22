@@ -515,6 +515,14 @@ quelque chose de l'utilisateur (des mots, des phrases, des favoris, des chemins)
 `.diagnostic_sans_reglages_propres()`. Le diagnostic n'en donne alors que les noms, et masque les lignes « réglages » du
 journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles.
 
+### Un registre abîmé, ou tenu par un autre programme
+
+Le journal, l'origine des sauvegardes (`sauvegardes\index.json`) et les récents se réécrivent en entier à chaque ajout.
+Seul un fichier absent compte comme vide. Tenu par un autre programme (antivirus, synchronisation), le registre est relu
+pendant 200 ms au plus, puis laissé tel quel : la ligne du moment se perd, pas les autres. Abîmé, `index.json` est gardé
+une fois sous `index.illisible.json`, comme le journal ; les copies restent, sans leur origine. `sauvegardes::lister` ne
+rend que des copies, jamais ce que le socle pose dans `sauvegardes\` pour lui-même.
+
 ### Fenêtre vide
 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne

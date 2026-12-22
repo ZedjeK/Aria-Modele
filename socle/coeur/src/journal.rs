@@ -19,7 +19,8 @@ const FORME_DATE: &[BorrowedFormatItem<'static>] = format_description!(
     "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
 );
 
-/// Le nom sous lequel un journal illisible est gardé.
+/// Le nom sous lequel un journal illisible (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant
+/// que le journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version.
 const ILLISIBLE: &str = "journal.illisible.json";
 
 /// Le plus d'opérations gardées.
@@ -102,10 +103,16 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
-    if !faire_place(dossier) {
+    let journal = dossier.journal();
+    // L'appli doit encore convertir ce journal : tant qu'il n'est pas au format du socle, rien ne s'y écrit, et il ne va
+    // pas de côté.
+    if attend_sa_conversion(&journal) && !au_format(&journal) {
         return;
     }
-    let mut operations = lire(dossier);
+    // Un journal qui existe mais ne se lit pas n'est pas réécrit : cette ligne se perd, pas les autres.
+    let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&journal, Some(ILLISIBLE)) else {
+        return;
+    };
     operations.push(Operation {
         // La forme ne demande que des champs qu'une date a toujours : le formatage ne peut pas échouer.
         date: quand.format(FORME_DATE).unwrap_or_default(),
@@ -122,40 +129,23 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     }
 }
 
-/// Un journal qui ne se lit pas (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant que le
-/// journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version. Rend faux, sans
-/// y toucher, si l'appli doit encore le convertir : rien ne doit s'écrire.
-fn faire_place(dossier: &Dossier) -> bool {
-    let journal = dossier.journal();
-    let octets = match fs::read(&journal) {
-        Ok(octets) => octets,
-        // Pas encore de journal. Un autre échec (un programme le tient ouvert) ne dit pas ce qu'il contient.
-        Err(e) => return e.kind() == ErrorKind::NotFound || !attend_sa_conversion(&journal),
-    };
-    if serde_json::from_slice::<Vec<Operation>>(&octets).is_ok() {
-        return true;
+/// Une ligne peut-elle s'ajouter sans rien perdre ? Oui si le journal n'existe pas, ou s'il se lit au format du socle.
+fn au_format(journal: &Path) -> bool {
+    match fs::read(journal) {
+        Ok(octets) => serde_json::from_slice::<Vec<Operation>>(&octets).is_ok(),
+        Err(e) => e.kind() == ErrorKind::NotFound,
     }
-    if attend_sa_conversion(&journal) {
-        return false;
-    }
-    let cote = journal.with_file_name(ILLISIBLE);
-    if !cote.exists() {
-        // Fichier verrouillé ou dossier en lecture seule : l'écriture qui suit échouera de même.
-        let _ = fs::rename(&journal, cote);
-    }
-    true
 }
 
 /// Opérations enregistrées, de la plus ancienne à la plus récente ; aucune si le fichier est absent ou illisible.
 pub fn lire(dossier: &Dossier) -> Vec<Operation> {
-    fs::read_to_string(dossier.journal())
-        .ok()
-        .and_then(|texte| serde_json::from_str(&texte).ok())
-        .unwrap_or_default()
+    donnees::lire_registre(&dossier.journal(), None).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -244,6 +234,20 @@ mod tests {
         fs::write(dossier.journal(), "abîmé ensuite").unwrap();
         consigner(&dossier, "essai", "second");
         assert_eq!(fs::read_to_string(temp.path().join(ILLISIBLE)).unwrap(), ancien);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_journal_tenu_par_un_autre_programme_n_est_pas_reecrit() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        consigner(&dossier, "essai", "premier");
+        consigner(&dossier, "essai", "second");
+        let tenu = donnees::tenir(&dossier.journal()).unwrap();
+        consigner(&dossier, "essai", "perdu");
+        drop(tenu);
+        let bilans: Vec<String> = lire(&dossier).into_iter().map(|o| o.bilan).collect();
+        assert_eq!(bilans, ["premier", "second"]);
     }
 
     #[test]
