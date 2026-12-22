@@ -79,6 +79,8 @@ pub struct Etat {
     /// L'interface de la fenêtre principale s'est montée (commande `interface_montee`) : sans elle, la fenêtre est
     /// vide, et la surveillance le dit.
     pub interface_montee: AtomicBool,
+    /// La surveillance a dit la fenêtre vide : la fermer arrête alors l'appli, même celle qui sert en arrière-plan.
+    pub fenetre_vide: AtomicBool,
     /// Les erreurs de l'interface déjà notées au journal pendant ce lancement (`erreur_interface`), bornées.
     pub erreurs_interface: AtomicU32,
 }
@@ -831,6 +833,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             avertissement_ancienne,
             garder_a_l_effacement,
             interface_montee: AtomicBool::new(false),
+            fenetre_vide: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
         })
         .manage(icone::Presence::new(demarrage_attendu))
@@ -1118,6 +1121,13 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         let rangee = fenetre.clone();
         fenetre.on_window_event(move |evenement| {
             if let WindowEvent::CloseRequested { api, .. } = evenement {
+                // Sans interface, le menu de l'icône est vide lui aussi : « Quitter » n'est nulle part, et relancer l'exe
+                // ne ferait que ramener la même fenêtre. Une interface venue en retard rend sa place à l'icône.
+                let etat = rangee.state::<Etat>();
+                if etat.fenetre_vide.load(Ordering::SeqCst) && !etat.interface_montee.load(Ordering::SeqCst) {
+                    rangee.app_handle().exit(0);
+                    return;
+                }
                 api.prevent_close();
                 let _ = rangee.hide();
                 signaler_visibilite(&rangee);
@@ -1170,7 +1180,7 @@ const DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs(30);
 /// Une fenêtre vide ne se voit ni dans les tests ni dans la CI : une bibliothèque qui échoue au chargement (Aria
 /// Pilote : `freezePrototype` et une dépendance qui écrit sur un prototype) arrête toute l'interface, sans erreur côté
 /// Rust. Si l'interface ne s'est pas annoncée (`interface_montee`) après [`DELAI_INTERFACE`], une ligne « plantage »
-/// va au journal et une boîte de Windows le dit ; l'appli continue de tourner.
+/// va au journal et une boîte de Windows le dit ; l'appli continue de tourner, jusqu'à la fermeture de sa fenêtre.
 fn surveiller_interface(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -1184,12 +1194,28 @@ fn surveiller_interface(app: &AppHandle) {
             DELAI_INTERFACE.as_secs()
         );
         journal::consigner(&etat.dossier, crate::plantage::GENRE, &ligne);
-        erreur_fatale::afficher(&format!(
-            "Sa fenêtre est restée vide : {ligne}. Le journal le note (journal.json, dans {}). Ferme l'appli et \
-             relance-la ; si ça recommence, signale-le avec ce fichier.",
-            etat.dossier.racine().display()
-        ));
+        etat.fenetre_vide.store(true, Ordering::SeqCst);
+        let cachee = app
+            .get_webview_window(FENETRE)
+            .is_some_and(|fenetre| !fenetre.is_visible().unwrap_or(true));
+        erreur_fatale::afficher(&texte_fenetre_vide(&ligne, etat.dossier.racine(), cachee));
     });
+}
+
+/// Ce que dit la boîte d'une fenêtre restée vide. La croix est celle de l'interface : le texte dit comment fermer la
+/// fenêtre sans elle, et d'abord comment la montrer si elle est rangée dans l'icône de notification.
+fn texte_fenetre_vide(ligne: &str, dossier: &Path, cachee: bool) -> String {
+    let montrer = if cachee {
+        "clique sur son icône près de l'horloge, puis "
+    } else {
+        ""
+    };
+    format!(
+        "Sa fenêtre est restée vide : {ligne}. Le journal le note (journal.json, dans {}).\n\nPour l'arrêter, {montrer}fais \
+         un clic droit sur son bouton de la barre des tâches et choisis « Fermer la fenêtre ». Relance-la ensuite ; si ça \
+         recommence, signale-le avec ce fichier.",
+        dossier.display()
+    )
 }
 
 /// L'événement qui dit à l'interface si la fenêtre principale est affichée, ni réduite ni rangée dans l'icône : le
@@ -1225,6 +1251,35 @@ mod tests {
             .filter(|c| !c.is_empty())
             .map(str::to_owned)
             .collect()
+    }
+
+    /// La barre de titre est celle de l'interface : quand elle n'a pas chargé, le texte dit comment fermer la fenêtre
+    /// sans sa croix, et d'abord comment la montrer si elle est rangée dans l'icône.
+    #[test]
+    fn une_fenetre_vide_dit_comment_se_fermer() {
+        let dossier = Path::new(r"C:\Profil\.Aria-Essai");
+        let vue = texte_fenetre_vide("rien en 30 s", dossier, false);
+        for attendu in ["rien en 30 s", r"C:\Profil\.Aria-Essai", "barre des tâches"] {
+            assert!(vue.contains(attendu), "{attendu} : {vue}");
+        }
+        assert!(!vue.contains("horloge"), "{vue}");
+        let cachee = texte_fenetre_vide("rien en 30 s", dossier, true);
+        assert!(cachee.contains("près de l'horloge"), "{cachee}");
+    }
+
+    /// Une appli en arrière-plan se range dans son icône quand on ferme sa fenêtre. Sans interface, le menu de l'icône
+    /// est vide lui aussi : la fermeture doit alors l'arrêter, sinon elle ne se quitte plus. Une interface qui a fini
+    /// par se monter, sur un PC lent, garde le rangement.
+    #[test]
+    fn fermer_une_fenetre_vide_arrete_l_appli_en_arriere_plan() {
+        let source = include_str!("mod.rs");
+        let fermeture = source.find("WindowEvent::CloseRequested { api, .. }").unwrap();
+        let rangement = fermeture + source[fermeture..].find("api.prevent_close()").unwrap();
+        let avant = &source[fermeture..rangement];
+        assert!(
+            avant.contains("fenetre_vide") && avant.contains("!etat.interface_montee"),
+            "{avant}"
+        );
     }
 
     /// Un nom seul est d'abord cherché par Windows dans le dossier de l'exe de l'appli : l'Explorateur se lance par son
