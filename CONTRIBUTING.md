@@ -87,6 +87,9 @@ sans les tests ; en cas de doute, `.\build.ps1` tranche.
 
 - `main` est protégée : pull request obligatoire, check `tests` exigé, alertes CodeQL de sévérité élevée bloquantes.
 - Une pull request se fusionne en « squash », seulement sur une CI verte.
+- `.\tools\fusionner.ps1 -Pr N` le fait : il attend les checks, fusionne la tête que tu as acceptée et aucune autre,
+  puis remet le poste au propre. Il refuse une pull request que ses checks ne prouvent pas ; `-Montrer` donne le plan
+  seul.
 - Une modification fusionnée qui casse quelque chose se défait par une nouvelle pull request (`git revert`), jamais en
   réécrivant `main`.
 

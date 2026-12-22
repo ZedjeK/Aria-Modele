@@ -18,9 +18,9 @@
 > et une PR de montée par semaine le met à jour.
 >
 > Le modèle fournit aussi les outils communs de `tools/` : protéger le dépôt,
-> préparer une version, contrôler puis publier son brouillon, essayer un exe dans
-> un profil jetable. Ce qui change d'une version à l'autre est dans
-> [docs/MODELE-JOURNAL.md](docs/MODELE-JOURNAL.md).
+> fusionner une pull request, préparer une version, contrôler puis publier son
+> brouillon, essayer un exe dans un profil jetable. Ce qui change d'une version à
+> l'autre est dans [docs/MODELE-JOURNAL.md](docs/MODELE-JOURNAL.md).
 >
 > Le contrat des applis Aria, [docs/CONTRAT.md](docs/CONTRAT.md), fait foi : en
 > cas de doute, c'est lui qui tranche, pour le modèle comme pour chaque appli.

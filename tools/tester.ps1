@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -39,6 +39,8 @@ Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans s
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
       chacun, absents, en cours ou en échec ;
+  20. fusionner.ps1 ne fusionne qu'une PR que ses checks prouvent, une seule fois et sur la tête lue, puis range le
+      poste sans rien forcer ;
   23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
       socle qui la sépare.
 
@@ -1260,6 +1262,158 @@ try {
         $texte = [IO.File]::ReadAllText($publier)
         Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
     }
+
+    Write-Host "`n20. fusionner.ps1 ne fusionne qu'une PR prouvée, et ne force rien"
+    $fusionner = Join-Path $racine 'tools\fusionner.ps1'
+    $arbreFusion = [Management.Automation.Language.Parser]::ParseFile($fusionner, [ref]$null, [ref]$null)
+    $tete = 'a' * 40
+    # Une PR telle que gh la donne, prête à fusionner ; chaque cas change ce qu'il éprouve.
+    function Nouvelle-Pr([hashtable]$change = @{}) {
+        $valeurs = @{
+            title = 'Essai é'; url = 'https://github.com/essai/Aria-Essai/pull/7'; state = 'OPEN'; isDraft = $false; mergeable = 'MERGEABLE'
+            mergeStateStatus = 'CLEAN'; baseRefName = 'main'; headRefName = 'feat/x'; headRefOid = $tete; statusCheckRollup = @(Nouveau-Check 'tests')
+        }
+        foreach ($cle in $change.Keys) { $valeurs[$cle] = $change[$cle] }
+        return [pscustomobject]$valeurs
+    }
+    function Nouveau-Check([string]$nom, [string]$conclusion = 'SUCCESS', [string]$debut = '2026-12-22T10:00:00Z') {
+        # GitHub ne donne ni conclusion ni vraie date à un passage qui attend son tour.
+        if (-not $conclusion) { return [pscustomobject]@{ name = $nom; workflowName = 'Tests'; status = 'QUEUED'; conclusion = ''; startedAt = '0001-01-01T00:00:00Z' } }
+        return [pscustomobject]@{ name = $nom; workflowName = 'Tests'; status = 'COMPLETED'; conclusion = $conclusion; startedAt = $debut }
+    }
+    & {
+        foreach ($f in $arbreFusion.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $statut = [pscustomobject]@{ context = 'externe'; state = 'PENDING'; startedAt = '2026-12-22T10:00:00Z' }
+        foreach ($cas in @(
+                @('prête', 'une PR verte est prête', @{}, ''),
+                @('prête', 'un check relancé compte par son dernier passage', @{ statusCheckRollup = @((Nouveau-Check 'tests' 'SUCCESS' '2026-12-22T11:00:00Z'), (Nouveau-Check 'tests' 'FAILURE')) }, ''),
+                @('prête', 'un check ignoré que rien n''exige ne retient pas la PR', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' 'SKIPPED')) }, ''),
+                @('refus', 'une PR fermée est refusée', @{ state = 'CLOSED' }, 'fermée'),
+                @('refus', 'une PR déjà fusionnée est refusée', @{ state = 'MERGED' }, 'déjà fusionnée'),
+                @('refus', 'un brouillon est refusé', @{ isDraft = $true }, 'brouillon'),
+                @('refus', 'une PR en conflit est refusée', @{ mergeable = 'CONFLICTING'; mergeStateStatus = 'DIRTY' }, 'conflit'),
+                @('refus', 'un check en échec est refusé, même si rien ne l''exige', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' 'FAILURE')) }, 'en échec.*autre'),
+                @('refus', 'un check annulé est un échec', @{ statusCheckRollup = @(Nouveau-Check 'tests' 'CANCELLED') }, 'en échec.*tests'),
+                @('refus', 'un check exigé mais ignoré ne prouve rien', @{ statusCheckRollup = @(Nouveau-Check 'tests' 'SKIPPED') }, 'ignoré.*tests'),
+                @('refus', 'une branche en retard, quand le dépôt l''exige à jour, est refusée', @{ mergeStateStatus = 'BEHIND' }, 'retard'),
+                @('attente', 'un check en cours fait attendre', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' '')) }, 'autre'),
+                @('attente', 'un check exigé et absent fait attendre', @{ statusCheckRollup = @() }, 'tests'),
+                @('attente', 'un check relancé et pas encore fini fait attendre, malgré son passage vert', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'tests' '')) }, 'tests'),
+                @('attente', 'un statut de commit en attente fait attendre', @{ statusCheckRollup = @((Nouveau-Check 'tests'), $statut) }, 'externe'),
+                @('attente', 'une fusion que GitHub calcule encore fait attendre', @{ mergeable = 'UNKNOWN'; mergeStateStatus = 'UNKNOWN' }, 'calcule'),
+                @('bloquée', 'une règle du dépôt qui bloque est dite', @{ mergeStateStatus = 'BLOCKED' }, 'règle'))) {
+            $avis = Juger-Pr (Nouvelle-Pr $cas[2]) @('tests')
+            Verifier ($avis.Etat -ceq $cas[0] -and $avis.Raison -match $cas[3]) "$($cas[1])$(if ($avis.Raison) { " ($($avis.Raison))" })"
+        }
+        $avis = Juger-Pr (Nouvelle-Pr) @()
+        Verifier ($avis.Etat -ceq 'refus' -and $avis.Raison -match 'aucun check') 'sans check exigé, rien ne prouve la PR : refusée'
+
+        $regles = '[{"type":"deletion"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests"},{"context":"squelettes"}]}},{"type":"pull_request","parameters":{"allowed_merge_methods":["squash","rebase"]}}]' | ConvertFrom-Json
+        Verifier (((Lister-Exige $regles @('tests', 'ancien')) -join ' ') -ceq 'ancien squelettes tests') 'les checks exigés viennent des règles et de la protection classique'
+        $tout = [pscustomobject]@{ allow_squash_merge = $true; allow_merge_commit = $true; allow_rebase_merge = $true }
+        $sansSquash = [pscustomobject]@{ allow_squash_merge = $false; allow_merge_commit = $true; allow_rebase_merge = $true }
+        Verifier ((Choisir-Methode $tout @()) -ceq 'squash') 'le squash passe devant les autres méthodes'
+        Verifier ((Choisir-Methode $sansSquash $regles) -ceq 'rebase') 'sans squash, la seule méthode que les règles laissent'
+        Verifier ($null -eq (Choisir-Methode $sansSquash @())) 'sans squash et avec deux méthodes, le script ne choisit pas'
+
+        # Le rangement du poste, d'après la branche ouverte ici, celles des autres arbres et la tête de la branche locale.
+        foreach ($cas in @(
+                @('depuis la branche de la PR : retour sur main, à jour, branche supprimée', 'feat/x', @{}, $tete, 'switch main|pull --ff-only|branch -D -- feat/x', '\A\z'),
+                @('depuis main : à jour, branche supprimée', 'main', @{}, $tete, 'pull --ff-only|branch -D -- feat/x', '\A\z'),
+                @('sans branche locale, main seule est mise à jour', 'main', @{}, '', 'pull --ff-only', '\A\z'),
+                @('une branche locale qui n''a pas la tête fusionnée est gardée', 'feat/x', @{}, ('b' * 40), 'switch main|pull --ff-only', 'feat/x.*bbbbbbb'),
+                @('main ouverte ailleurs : rien n''est forcé, le reste est dit', 'feat/x', @{ main = 'C:\depot' }, $tete, '', 'C:\\depot.*pull --ff-only[\s\S]*feat/x'),
+                @('la branche ouverte dans un autre arbre est gardée', 'main', @{ 'feat/x' = 'C:\autre' }, $tete, 'pull --ff-only', 'C:\\autre'),
+                @('une autre branche ouverte ici n''est pas quittée', 'feat/y', @{}, $tete, 'branch -D -- feat/x', 'feat/y.*git switch main'),
+                @('une tête détachée ici non plus', '', @{}, '', '', 'tête détachée.*git switch main'))) {
+            $plan = Choisir-Rangement ([pscustomobject]@{ Ici = $cas[1]; Ailleurs = $cas[2]; Tete = $cas[3] }) 'main' 'feat/x' $tete
+            $gestes = @($plan.Gestes | ForEach-Object { $_ -join ' ' }) -join '|'
+            Verifier ($gestes -ceq $cas[4] -and ($plan.Reste -join "`n") -match $cas[5]) $cas[0]
+        }
+        $plan = Choisir-Rangement ([pscustomobject]@{ Ici = 'feat/y'; Ailleurs = @{}; Tete = $tete }) 'main' 'main' $tete
+        Verifier (@($plan.Gestes).Count -eq 0) 'une PR venue de la branche main d''un fork ne fait pas supprimer main'
+    }
+
+    # Le script entier, avec un faux gh et un faux git qui notent ce qui écrit. Attendre fait passer à l'état suivant.
+    $faux = @{}
+    Set-Item -Path function:Start-Sleep -Value { if ($faux.Suite.Count -gt 0) { $faux.Pr = $faux.Suite.Dequeue() } }
+    Set-Item -Path function:Read-Host -Value { if ($faux.Reponse) { $faux.Reponse } else { throw 'console absente' } }
+    Set-Item -Path function:gh -Value {
+        $global:LASTEXITCODE = 0
+        $demande = $args -join ' '
+        if ($faux.Fusion -eq 'sans réseau' -and $faux.Ecrits.Count -gt 0) { Write-Error 'no such host'; $global:LASTEXITCODE = 1 }
+        elseif ($demande -match '^repo view') { 'essai/Aria-Essai' }
+        elseif ($demande -match '^pr view 7 --repo essai/Aria-Essai ') { ConvertTo-Json $faux.Pr -Compress -Depth 5 }
+        elseif ($demande -match '^api \S+/rules/branches/main ') { '{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests"}]}}' }
+        elseif ($demande -match '^api \S+/branches/main ') { }
+        elseif ($demande -match '^api repos/essai/Aria-Essai ') { '{"default_branch":"main","allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false}' }
+        else {
+            $faux.Ecrits.Add("gh $demande")
+            if ($faux.Fusion -ne 'refusée') { $faux.Pr = Nouvelle-Pr @{ state = 'MERGED' } }
+            if ($faux.Fusion) { Write-Error 'connection reset'; $global:LASTEXITCODE = 1 }
+        }
+    }
+    Set-Item -Path function:git -Value {
+        $global:LASTEXITCODE = 0
+        $demande = $args -join ' '
+        if ($demande -match '^status') { $faux.EnAttente }
+        elseif ($demande -match '^remote get-url') { $faux.Origine }
+        elseif ($demande -match '^branch --show-current') { 'feat/x' }
+        elseif ($demande -match '^worktree list') { 'worktree C:/depot'; "HEAD $tete"; 'branch refs/heads/feat/x' }
+        elseif ($demande -match '^branch --list') { $tete }
+        else { $faux.Ecrits.Add("git $demande") }
+    }
+    # Joue le script : ce qu'il a affiché, puis son refus s'il y en a un.
+    function Jouer-Fusion([hashtable]$options, [hashtable]$etat = @{}) {
+        $faux.Clear()
+        $depart = @{ Pr = Nouvelle-Pr; Suite = @(); Ecrits = New-Object Collections.Generic.List[string]; EnAttente = @(); Origine = 'git@github.com:essai/Aria-Essai.git'; Fusion = ''; Reponse = '' }
+        foreach ($valeurs in $depart, $etat) { foreach ($cle in $valeurs.Keys) { $faux[$cle] = $valeurs[$cle] } }
+        $faux.Suite = New-Object Collections.Generic.Queue[object] (, [object[]]@($faux.Suite))
+        $lignes = New-Object Collections.Generic.List[string]
+        try { & $fusionner -Pr 7 @options *>&1 | ForEach-Object { $lignes.Add("$_") } }
+        catch { $lignes.Add("refus : $($_.Exception.Message)") }
+        return $lignes -join "`n"
+    }
+    $enCours = Nouvelle-Pr @{ statusCheckRollup = @(Nouveau-Check 'tests' ''); mergeStateStatus = 'BLOCKED' }
+    $fusion = "gh pr merge 7 --repo essai/Aria-Essai --squash --match-head-commit $tete"
+    $attendus = @($fusion, 'git switch main', 'git pull --ff-only', 'git branch -D -- feat/x')
+
+    $sortie = Jouer-Fusion @{ Montrer = $true }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'squash' -and $sortie -match 'git branch -D' -and $sortie -match 'rien n''a été') '-Montrer dit la méthode et le rangement, et n''écrit rien'
+    $sortie = Jouer-Fusion @{ Montrer = $true } @{ Pr = $enCours }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'tests' -and $sortie -notmatch 'refus') '-Montrer n''attend pas les checks, il dit lesquels manquent'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Pr = $enCours; Suite = @($enCours, $enCours, (Nouvelle-Pr)) }
+    Verifier (($faux.Ecrits -join "`n") -ceq ($attendus -join "`n")) 'après l''attente : une fusion, sur la tête lue, puis le poste au propre'
+    Verifier (@($sortie -split "`n" | Where-Object { $_ -match 'en attente' }).Count -eq 1) 'l''attente ne dit que ce qui change'
+    $null = Jouer-Fusion @{} @{ Reponse = 'n' }
+    Verifier ($faux.Ecrits.Count -eq 0) 'sans accord, rien n''est fusionné'
+    $null = Jouer-Fusion @{} @{ Reponse = 'o' }
+    Verifier ($faux.Ecrits.Count -eq 4) 'avec l''accord, la PR est fusionnée'
+    $sortie = Jouer-Fusion @{}
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'refus : .*-Oui') 'sans console, la question échoue et cite -Oui'
+
+    $aBouge = Nouvelle-Pr @{ headRefOid = 'c' * 40 }
+    $echoue = Nouvelle-Pr @{ statusCheckRollup = @(Nouveau-Check 'tests' 'FAILURE') }
+    $bloquee = Nouvelle-Pr @{ mergeStateStatus = 'BLOCKED' }
+    foreach ($cas in @(
+            @('une tête qui change pendant l''attente', @{ Pr = $enCours; Suite = @($enCours, $aBouge) }, 'tête a changé'),
+            @('un check qui échoue pendant l''attente', @{ Pr = $enCours; Suite = @($enCours, $echoue) }, 'en échec'),
+            @('une règle qui bloque encore après trois lectures', @{ Pr = $bloquee }, 'règle'),
+            @('des changements en attente', @{ EnAttente = @(' M suivi.txt') }, 'changements'),
+            @('un dépôt local qui n''est pas celui de la PR', @{ Origine = 'https://moi:jeton-prive@github.com/autre/Aria-Essai.git' }, 'autre/Aria-Essai'))) {
+        $sortie = Jouer-Fusion @{ Oui = $true } $cas[1]
+        Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match "refus : .*$($cas[2])") "$($cas[0]) : refus, rien n'est fusionné"
+    }
+    Verifier ($sortie -notmatch 'jeton-prive') 'l''adresse d''origin n''est jamais montrée : elle peut porter un jeton'
+    $sortie = Jouer-Fusion @{ Oui = $true; AttenteMinutes = 0 } @{ Pr = $enCours }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'refus : .*tests') 'le délai passé, il s''arrête et dit ce qui manque'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'coupée' }
+    Verifier (($faux.Ecrits -join "`n") -ceq ($attendus -join "`n")) 'une réponse perdue : la fusion n''est pas refaite, la PR est relue'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'refusée' }
+    Verifier (($faux.Ecrits -join "`n") -ceq $fusion -and $sortie -match 'refus : .*connection reset') 'une fusion refusée par GitHub : le poste ne change pas'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'sans réseau' }
+    Verifier (($faux.Ecrits -join "`n") -ceq $fusion -and $sortie -match 'refus : .*no such host.*avant de relancer') 'réseau perdu après la demande : elle n''est pas refaite, et il dit de regarder la PR'
+    foreach ($nom in 'Start-Sleep', 'Read-Host', 'gh', 'git') { Remove-Item -Path "function:$nom" }
 
     Write-Host "`n23. essai-profil.ps1 à côté de l'appli ouverte"
     $arbreProfil = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-profil.ps1'), [ref]$null, [ref]$null)
