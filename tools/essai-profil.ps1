@@ -14,6 +14,10 @@ d'abord de fausses clés, chiffrées comme le fait le socle (DPAPI, avec « Aria
 trouve déjà là. Après l'essai, il lit le journal du profil et échoue si une reprise du coffre y est notée. Une appli
 sans secret le dit : -Secrets @().
 
+L'essai échoue aussi quand l'appli a planté (une ligne « plantage » au journal : la boîte d'erreur garde le programme
+ouvert), quand sa fenêtre est restée vide (le socle le note au bout de 30 s, d'où 35 s d'attente), quand elle n'a pas
+écrit de journal, ou quand elle ne se ferme pas à la demande.
+
 L'exe est copié seul dans le profil d'essai : sans son `fichiers.txt` à côté, il ne propose pas de s'installer. Il se
 ferme par `--quitter` à la fin de l'attente (ou quand tu le fermes, avec -Secondes 0), puis le profil est supprimé,
 sauf avec -Garder.
@@ -24,11 +28,11 @@ le lit dans le journal du profil, échoue en le disant, et ne lui envoie pas `--
 
 Ne vaut pas pour une appli élevée (décision 0017), dont les données ne suivent pas le profil.
 
-    .\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom\Aria-Nom.exe -Secrets civitai, huggingface
-    .\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom\Aria-Nom.exe -Secrets @() -Secondes 40 -Garder
+    .\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom.exe -Secrets civitai, huggingface
+    .\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom.exe -Secrets @() -Secondes 60 -Garder
 
 .EXAMPLE
-.\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom\Aria-Nom.exe -Secrets @() -Secondes 0
+.\tools\essai-profil.ps1 -Exe .\.work\sortie\Aria-Nom.exe -Secrets @() -Secondes 0
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -43,9 +47,10 @@ param(
     [ValidatePattern('\AAria-[A-Za-z0-9]+\z')][string]$Nom,
     # Ce que le journal de l'appli écrit quand elle reprend une clé du coffre de Windows.
     [ValidateNotNullOrEmpty()][string]$MarqueReprise = 'reprise du coffre',
-    # Le temps laissé à l'appli pour démarrer, avant de la fermer et de lire son journal. 0 : le script attend que tu
-    # fermes l'appli toi-même (« Quitter »), pour l'essayer à la main.
-    [ValidateRange(0, 3600)][int]$Secondes = 20,
+    # Le temps laissé à l'appli pour démarrer, avant de la fermer et de lire son journal. En dessous de 30, une fenêtre
+    # restée vide ne se voit pas. 0 : le script attend que tu fermes l'appli toi-même (« Quitter »), pour l'essayer à
+    # la main.
+    [ValidateRange(0, 3600)][int]$Secondes = 35,
     # Garde le profil d'essai à la fin (il contient le journal et le cache de WebView2) ; sinon il est supprimé.
     [switch]$Garder
 )
@@ -74,6 +79,16 @@ function Est-APart([object[]]$lignes) {
         if ("$($ligne.bilan)" -match '\(socle (\d+\.\d+\.\d+)\)') { return [version]$Matches[1] -ge [version]'2.20.0' }
     }
     return $false
+}
+
+# Ce qui a manqué à l'essai, d'après le journal du profil ; $null s'il est réussi.
+function Juger-Essai([object[]]$lignes, [bool]$arretForce) {
+    foreach ($ligne in $lignes) {
+        if ("$($ligne.type)" -eq 'plantage') { return "L'appli a planté : $($ligne.bilan)" }
+    }
+    if (@($lignes).Count -eq 0) { return "Aucun journal : l'appli ne s'est pas lancée jusqu'au bout." }
+    if ($arretForce) { return "L'appli ne s'est pas fermée en 30 s à la demande : arrêt forcé." }
+    return $null
 }
 
 $racine = Split-Path -Parent $PSScriptRoot
@@ -108,6 +123,7 @@ $journal = Join-Path $donnees 'journal.json'
 $avantProfil = $env:USERPROFILE
 $avantMaison = $env:HOME
 $echec = $null
+$arretForce = $false
 try {
     $env:USERPROFILE = $profil
     $env:HOME = $profil
@@ -119,7 +135,8 @@ try {
         $processus.WaitForExit()
     }
     else {
-        Start-Sleep -Seconds $Secondes
+        # Une appli qui s'arrête seule finit l'attente.
+        $null = $processus.WaitForExit($Secondes * 1000)
     }
     if ($dejaOuverte -and -not (Est-APart @(Lire-Journal $journal))) {
         $echec = "$Nom était déjà ouverte, et cet exe a un socle d'avant la 2.20.0 : il lui a rendu la main. Quitte-la, puis relance l'essai."
@@ -134,7 +151,7 @@ try {
         # Une seconde instance transmet la demande à la première, qui se ferme comme par « Quitter ».
         & $exeCopie --quitter
         if (-not $processus.WaitForExit(30000)) {
-            Write-Warning "L'appli ne s'est pas fermée en 30 s : arrêt forcé."
+            $arretForce = $true
             Stop-Process -Id $processus.Id -Force
         }
     }
@@ -150,9 +167,9 @@ if ($lignes.Count -gt 0) {
     Write-Host "Journal du profil d'essai ($($lignes.Count) lignes) :"
     foreach ($ligne in $lignes) { Write-Host ("  {0}  {1}  {2}" -f $ligne.date, $ligne.type, $ligne.bilan) }
 }
-else {
-    Write-Warning "Aucun journal : l'appli ne s'est pas lancée jusqu'au bout."
-}
+# Un premier échec garde sa raison, sauf devant un plantage : il l'explique.
+$manque = Juger-Essai $lignes $arretForce
+if ($null -ne $manque -and ($null -eq $echec -or $manque -like "*planté*")) { $echec = $manque }
 
 $marque = "*$([Management.Automation.WildcardPattern]::Escape($MarqueReprise))*"
 $reprises = @($lignes | Where-Object { "$($_.bilan)" -like $marque -or "$($_.type)" -like $marque })
@@ -187,4 +204,4 @@ else {
     }
 }
 if ($null -ne $echec) { throw $echec }
-Write-Host 'Essai terminé : aucune clé reprise du coffre Windows.'
+Write-Host "Essai réussi : l'appli démarre et se ferme, aucune clé n'est reprise du coffre de Windows."

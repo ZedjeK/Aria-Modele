@@ -2,7 +2,6 @@
 //! l'appli au lancement (`definir`), avant tout autre appel au socle.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Ce que l'appli dit d'elle-même. Les noms dérivés (exe, dossier de données) se calculent depuis `nom`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,10 +36,12 @@ impl Retenue {
     }
 }
 
+/// L'identité de l'appli, remplie par [`definir`] seule.
 static IDENTITE: OnceLock<Retenue> = OnceLock::new();
 
-/// L'appli a-t-elle défini son identité (et non l'identité « Essai » des tests et des outils) ?
-static DEFINIE: AtomicBool = AtomicBool::new(false);
+/// L'identité « Essai », à part : la lire ne prend pas la place de celle de l'appli. Remplie, elle dit aussi que le
+/// socle a servi avant [`definir`] (voir [`verifier_definie_d_abord`]).
+static ESSAI: OnceLock<Retenue> = OnceLock::new();
 
 /// L'identité des tests et des outils, tant que l'appli n'a rien défini.
 const PAR_DEFAUT: Identite = Identite {
@@ -50,26 +51,55 @@ const PAR_DEFAUT: Identite = Identite {
     en_fond: false,
 };
 
-/// Retient l'identité de l'appli. Seul le premier appel compte : un nom ne change pas en cours de route.
+/// Retient l'identité de l'appli. Seul le premier appel compte : un nom ne change pas en cours de route. La définir
+/// de nouveau à l'identique ne change rien : une appli qui se sert du socle avant `fenetre::lancer` (le dossier de
+/// données, `installation::lancement`) l'appelle au tout début de `main`, puis lance avec la même identité ; dans les
+/// tests, chacun peut l'appeler, quel que soit l'ordre.
 ///
 /// # Errors
-/// Le nom ne suit pas la règle (une majuscule, puis 1 à 30 lettres ou chiffres), ou une identité est déjà retenue.
+/// Le nom ne suit pas la règle (une majuscule, puis 1 à 30 lettres ou chiffres), ou une autre identité est déjà
+/// définie : l'erreur dit laquelle.
 pub fn definir(identite: Identite) -> Result<(), String> {
     if !nom_valide(identite.nom) {
         return Err(format!("nom d'appli refusé : « {} »", identite.nom));
     }
-    IDENTITE
-        .set(Retenue::de(identite))
-        .map_err(|_| "l'identité de l'appli est déjà définie".to_owned())?;
-    DEFINIE.store(true, Ordering::Release);
-    Ok(())
+    let retenue = IDENTITE.get_or_init(|| Retenue::de(identite));
+    if retenue.identite == identite {
+        return Ok(());
+    }
+    Err(format!(
+        "une autre identité est déjà définie : {} {} (promesse : « {} » ; en arrière-plan : {}). Définis partout la \
+         même",
+        retenue.nom,
+        retenue.identite.version,
+        retenue.identite.promesse,
+        if retenue.identite.en_fond { "oui" } else { "non" }
+    ))
 }
 
 /// L'appli a-t-elle défini son identité par [`definir`] ? Faux tant qu'elle ne l'a pas fait, même si un appel au
-/// socle a déjà retenu l'identité « Essai » des tests et des outils. Les secrets en dépendent : leur chiffrement est
-/// lié au nom de l'exe (voir `secrets`).
+/// socle a déjà lu l'identité « Essai » des tests et des outils. Les secrets en dépendent : leur chiffrement est lié
+/// au nom de l'exe (voir `secrets`).
 pub fn est_definie() -> bool {
-    DEFINIE.load(Ordering::Acquire)
+    IDENTITE.get().is_some()
+}
+
+/// Le socle a-t-il attendu l'identité de l'appli pour servir ? `fenetre::lancer` le vérifie et refuse de démarrer
+/// sinon : ce qui a été calculé avant [`definir`] vaut pour « Essai », comme un dossier de données `.Aria-Essai`. Un
+/// exe qui travaille sans `fenetre::lancer` peut faire ce contrôle lui-même, après [`definir`].
+///
+/// # Errors
+/// L'identité « Essai » a été lue avant que l'appli définisse la sienne.
+pub fn verifier_definie_d_abord() -> Result<(), String> {
+    let Some(essai) = ESSAI.get() else {
+        return Ok(());
+    };
+    Err(format!(
+        "le socle a servi avant que l'appli définisse son identité : il a répondu pour « {} », et un dossier de données \
+         calculé alors ({}) n'est pas celui de l'appli. Appelle identite::definir au tout début de main, avant tout \
+         autre appel au socle",
+        essai.nom, essai.dossier
+    ))
 }
 
 /// Le nom suit-il la règle d'init.ps1 ?
@@ -80,8 +110,11 @@ fn nom_valide(nom: &str) -> bool {
         && lettres.all(|c| c.is_ascii_alphanumeric())
 }
 
+/// L'identité de l'appli, ou « Essai » tant qu'elle n'est pas définie.
 fn retenue() -> &'static Retenue {
-    IDENTITE.get_or_init(|| Retenue::de(PAR_DEFAUT))
+    IDENTITE
+        .get()
+        .unwrap_or_else(|| ESSAI.get_or_init(|| Retenue::de(PAR_DEFAUT)))
 }
 
 /// L'identité retenue.
@@ -183,12 +216,5 @@ mod tests {
         for nom in ["Ab", "Atlas", "Studio2", "Abcdefghijklmnopqrstuvwxyz12345"] {
             assert!(nom_valide(nom), "{nom}");
         }
-    }
-
-    #[test]
-    fn une_seconde_definition_est_refusee() {
-        // L'identité par défaut a déjà pu être retenue par un autre test : dans les deux cas, un second appel échoue.
-        let _ = definir(PAR_DEFAUT);
-        assert!(definir(PAR_DEFAUT).is_err());
     }
 }

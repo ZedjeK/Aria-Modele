@@ -47,7 +47,8 @@
   </div>
 
   <nav aria-label="Pages">
-    {#each familles as famille (famille.titre)}
+    <!-- Clé par rang : deux familles peuvent porter le même titre, celui de la famille du socle compris. -->
+    {#each familles as famille, i (i)}
       <p class="famille">{famille.titre}</p>
       {#each famille.pages as entree (entree.id)}
         <button
