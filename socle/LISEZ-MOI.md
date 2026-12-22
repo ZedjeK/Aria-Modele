@@ -423,8 +423,8 @@ L'appli monte sa vue par `demarrer(App)`.
 
 ### Menu déroulant
 
-Un bouton qui ouvre une courte liste de choix sous lui : un seul « Exporter » pour plusieurs formats, un dossier parmi
-les récents. Un choix pas encore possible reste visible, grisé.
+Un bouton qui ouvre une courte liste de choix sous lui, ou au-dessus près du bas de la fenêtre : un seul « Exporter »
+pour plusieurs formats, un dossier parmi les récents. Un choix pas encore possible reste visible, grisé.
 
 ```svelte
 <MenuDeroulant

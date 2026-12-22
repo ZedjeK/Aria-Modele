@@ -14,6 +14,7 @@
 // - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
+// - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
@@ -297,6 +298,30 @@ async function mesurerAnnonces(page) {
   return problemes;
 }
 
+/** La fenêtre réduite juste sous le menu déroulant : sa liste se voit en entier, sans couvrir le bouton. */
+async function mesurerListe(page, largeur, hauteur) {
+  const bouton = page.getByRole('button', { name: 'Exporter', exact: true });
+  const cadre = await bouton.boundingBox();
+  // Un changement de taille ferme la liste : on attend qu'il soit passé avant de l'ouvrir.
+  const reduite = page.evaluate(() => new Promise((ok) => addEventListener('resize', () => ok(null), { once: true })));
+  await page.setViewportSize({ width: largeur, height: Math.round(cadre.y + cadre.height + 40) });
+  await reduite;
+  await bouton.press('Enter');
+  await page.waitForTimeout(150);
+  const problemes = await page.evaluate(() => {
+    const liste = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+    const devant = document.querySelector('[aria-haspopup="menu"]').getBoundingClientRect();
+    if (!liste) return ['la liste ne s’ouvre pas'];
+    if (liste.top < 0 || liste.bottom > innerHeight) {
+      return [`liste coupée : de ${Math.round(liste.top)} à ${Math.round(liste.bottom)} px, dans une fenêtre de ${innerHeight}`];
+    }
+    return liste.bottom > devant.top && liste.top < devant.bottom ? ['la liste couvre son bouton'] : [];
+  });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: largeur, height: hauteur });
+  return problemes;
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -437,6 +462,7 @@ try {
       }
       if (nom === 'accueil') {
         noter(`${variante}${largeur} × ${hauteur}, contour de focus`, await mesurerContours(page));
+        noter(`${variante}${largeur} × ${hauteur}, menu déroulant en bas`, await mesurerListe(page, largeur, hauteur));
         if (variante === 'tache-') noter(`${variante}${largeur} × ${hauteur}, tâche annoncée`, await mesurerAnnonces(page));
       }
     }

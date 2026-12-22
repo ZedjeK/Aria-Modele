@@ -1,6 +1,7 @@
 <!--
   Un bouton qui ouvre une courte liste de choix sous lui (un seul bouton « Exporter » pour plusieurs formats, un
-  dossier parmi les récents). Forme du bouton en biais, contour cyan ; la liste est un panneau au liseré fin.
+  dossier parmi les récents). Forme du bouton en biais, contour cyan ; la liste est un panneau au liseré fin. Près du
+  bas de la fenêtre, elle s'ouvre au-dessus du bouton ; trop longue, elle défile.
 
   Au clavier, comme un menu de Windows : Entrée, Espace ou Flèche bas ouvrent sur le premier choix, Flèche haut sur le
   dernier ; les flèches, Début et Fin s'y déplacent en sautant les choix grisés ; Entrée choisit ; Échap ferme et rend
@@ -8,7 +9,7 @@
 -->
 <script lang="ts" generics="T extends string">
   import { tick } from 'svelte';
-  import { choixVoisin, type ChoixMenu } from '../deroulant';
+  import { choixVoisin, placeListe, type ChoixMenu, type PlaceListe } from '../deroulant';
 
   interface Props {
     /** Le texte du bouton, en casse normale (« Exporter »). */
@@ -29,17 +30,30 @@
   let racine = $state<HTMLElement | null>(null);
   let liste = $state<HTMLElement | null>(null);
   let lignes = $state<(HTMLButtonElement | null)[]>([]);
-  /** La place de la liste, sous le bouton, en pixels de la fenêtre. */
-  let place = $state({ haut: 0, gauche: 0, largeur: 0 });
+  /** Au moins la largeur du bouton, en pixels. */
+  let largeur = $state(0);
+  /** Connue une fois la liste mesurée. */
+  let place = $state<PlaceListe | null>(null);
 
   async function ouvrir(sens: 'premier' | 'dernier') {
     const cadre = declencheur?.getBoundingClientRect();
-    if (cadre) place = { haut: cadre.bottom + 6, gauche: cadre.left, largeur: cadre.width };
+    largeur = cadre?.width ?? 0;
+    place = null;
     ouvert = true;
     await tick();
     // Dans la couche du dessus : ni le cadre à coins coupés d'un panneau ni un défilement ne la rognent.
     liste?.showPopover();
-    lignes[choixVoisin(choix, -1, sens)]?.focus({ preventScroll: true });
+    if (cadre && liste) {
+      place = placeListe(cadre, liste.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
+      await tick();
+    }
+    atteindre(choixVoisin(choix, -1, sens));
+  }
+
+  /** Le focus sur un choix : seule la liste défile jusqu'à lui, un défilement de la page la fermerait. */
+  function atteindre(rang: number) {
+    lignes[rang]?.focus({ preventScroll: true });
+    lignes[rang]?.scrollIntoView({ block: 'nearest' });
   }
 
   function fermer(rendreLeFocus: boolean) {
@@ -50,7 +64,9 @@
   // La liste est placée une fois, à l'ouverture : un défilement ou un changement de taille la ferme.
   $effect(() => {
     if (!ouvert) return;
-    const surDeplacement = () => fermer(false);
+    const surDeplacement = (e: Event) => {
+      if (e.target !== liste) fermer(false);
+    };
     document.addEventListener('scroll', surDeplacement, true);
     window.addEventListener('resize', surDeplacement);
     return () => {
@@ -92,7 +108,7 @@
       return;
     } else return;
     e.preventDefault();
-    lignes[cible]?.focus({ preventScroll: true });
+    atteindre(cible);
   }
 
   /** Un clic hors du bouton et de sa liste la ferme. */
@@ -127,9 +143,10 @@
       aria-label={libelle}
       tabindex="-1"
       popover="manual"
-      style:--haut={`${place.haut}px`}
-      style:--gauche={`${place.gauche}px`}
-      style:--largeur={`${place.largeur}px`}
+      style:--haut={place && `${place.haut}px`}
+      style:--gauche={place && `${place.gauche}px`}
+      style:--hauteur={place && `${place.hauteurMax}px`}
+      style:--largeur={`${largeur}px`}
       bind:this={liste}
       onkeydown={toucheListe}
     >
@@ -221,15 +238,17 @@
     cursor: default;
   }
 
-  /* Un panneau au liseré fin, à coins coupés, posé sous le bouton (couche du dessus, placé à l'ouverture). */
+  /* Un panneau au liseré fin, à coins coupés, posé près du bouton (couche du dessus, placé à l'ouverture). */
   .liste {
     position: fixed;
     inset: auto;
-    top: var(--haut);
-    left: var(--gauche);
+    top: var(--haut, 0);
+    left: var(--gauche, 0);
     display: flex;
     flex-direction: column;
     min-width: var(--largeur);
+    max-height: var(--hauteur);
+    overflow-y: auto;
     margin: 0;
     padding: 6px;
     border: 1px solid var(--cyan);
