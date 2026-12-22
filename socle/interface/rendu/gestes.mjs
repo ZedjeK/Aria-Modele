@@ -185,6 +185,41 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'une réponse par demande',
+    photo: 'demande-suivante',
+    async jouer({ page, noter, photographier }) {
+      const reponses = () => page.evaluate(() => window.banc.appels('socle_repondre_echange').map((a) => a.numero));
+      const attendre = async (attendues, probleme) => {
+        const recues = await reponses();
+        noter(si(recues.join() !== attendues.join(), `${probleme} : réponses aux demandes ${recues.join(', ') || 'aucune'}`));
+      };
+      await demander(page, 1, 'Ajouter une note');
+      await demander(page, 2, 'Effacer une note');
+      await demander(page, 3, 'Renommer une note');
+      const accepter = bouton(dialogue(page), 'Accepter');
+      await accepter.click({ trial: true });
+      const cadre = await accepter.boundingBox();
+      const [x, y] = [cadre.x + cadre.width / 2, cadre.y + cadre.height / 2];
+      await page.mouse.dblclick(x, y);
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      await attendre([1], 'double clic');
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(REPOS);
+      await attendre([1], 'clic à l’ouverture de la suivante');
+      // Au clavier, touche gardée enfoncée : elle répond à la demande affichée, et à elle seule.
+      await accepter.click({ trial: true });
+      await accepter.focus();
+      for (let i = 0; i < 5; i += 1) {
+        await page.keyboard.down('Enter');
+        await page.waitForTimeout(REPOS);
+      }
+      await page.keyboard.up('Enter');
+      await attendre([1, 2], 'touche gardée enfoncée');
+      noter(si((await dialogue(page).getByText('Renommer une note').count()) !== 1, 'la dernière demande ne se montre plus'));
+    },
+  },
+  {
     nom: 'Échap, deux dialogues ouverts',
     photo: 'deux-dialogues',
     async jouer({ page, noter, photographier }) {

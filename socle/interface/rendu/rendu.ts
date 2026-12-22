@@ -137,7 +137,10 @@ const horsLigne =
 /** Les commandes que le cœur refuse, avec le message de l'erreur. */
 const refus = new Map<string, string>([['socle_chercher_mise_a_jour', horsLigne]]);
 
-/** Ce que gestes.mjs change pendant un essai : la réponse d'une commande, son refus, un événement du cœur. */
+/** Les commandes reçues, dans l'ordre. */
+const appels: { commande: string; args: unknown }[] = [];
+
+/** Ce que gestes.mjs change ou lit pendant un essai : la réponse d'une commande, son refus, un événement du cœur. */
 const banc = {
   lire: (commande: string): unknown => reponses[commande],
   repondre: (commande: string, valeur: unknown): void => {
@@ -147,6 +150,8 @@ const banc = {
   refuser: (commande: string, message: string): void => void refus.set(commande, message),
   accepter: (commande: string): void => void refus.delete(commande),
   emettre: (evenement: string, charge: unknown): Promise<void> => emit(evenement, charge),
+  /** Les arguments de chaque appel d'une commande, dans l'ordre. */
+  appels: (commande: string): unknown[] => appels.filter((a) => a.commande === commande).map((a) => a.args),
 };
 
 declare global {
@@ -159,6 +164,7 @@ window.banc = banc;
 // Comme le cœur, l'enregistrement rend les réglages reçus : les réglages de l'appli gardent leur valeur à l'écran.
 mockIPC(
   (commande, args) => {
+    appels.push({ commande, args });
     const message = refus.get(commande);
     if (message !== undefined) return Promise.reject(message);
     if (commande === 'socle_lire_recents' && args && 'liste' in args && args.liste === 'dossiers') return dossiersRecents;
