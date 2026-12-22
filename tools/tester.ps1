@@ -1154,16 +1154,36 @@ try {
         $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer)
         Verifier ((@($vus | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') "Fichiers -Montrer : le fichier neuf et la liste changent, le contrat déjà à jour non ($($vus -join ', '))"
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md'))) 'Fichiers -Montrer : rien n''est posé'
+        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+
+        # Une retouche que git n'a pas encore serait écrasée sans copie : la reprise s'arrête avant de rien poser.
+        & $poser $appliEssai 'docs/CONTRAT.md' "Contrat retouché, pas encore commité`n"
+        & $poser $appliEssai 'docs/decisions/0099-neuve.md' "Un brouillon que git ne suit pas`n"
+        $message = ''
+        try { $null = & $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'docs/CONTRAT\.md' -and $message -match '0099-neuve\.md' -and $message -notmatch 'socle\.txt') "Fichiers : des retouches non commitées arrêtent la reprise, qui les nomme ($message)"
+        Verifier ((& $lireAppli 'docs/CONTRAT.md') -ceq "Contrat retouché, pas encore commité`n") 'Fichiers : la retouche d''un fichier suivi est intacte'
+        Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Un brouillon que git ne suit pas`n") 'Fichiers : le brouillon que git ne suit pas est intact'
+        Verifier (-not (& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : arrêtée, la reprise n''a posé aucun autre fichier'
+        $avertis = $null
+        $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer -WarningVariable avertis -WarningAction SilentlyContinue)
+        Verifier ($vus.Count -eq 2 -and "$avertis" -match 'docs/CONTRAT\.md') 'Fichiers -Montrer : la liste reste la même, un avertissement nomme les retouches'
+        & $git $appliEssai checkout --quiet -- docs/CONTRAT.md
+        Remove-Item -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md')
+
         $repris = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
         Verifier ($repris.Count -eq 2) "Fichiers : deux chemins repris ($($repris -join ', '))"
-        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+        $encore = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
+        Verifier ($encore.Count -eq 2) 'Fichiers : rejouée avant le commit, la reprise passe, le contenu est déjà celui du tag'
         Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Une décision neuve`n") 'Fichiers : le fichier neuf est posé tel quel'
         Verifier ((& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : la liste du socle est reprise elle aussi'
         Verifier (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/ancienne.md')) 'Fichiers : un fichier que la liste ne nomme plus reste'
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/propre-au-modele.md'))) 'Fichiers : un fichier du modèle hors de la liste n''est pas posé'
         $ErrorActionPreference = 'Continue'
         $indexes = @(git -C $appliEssai -c core.quotepath=false diff --cached --name-only 2>$null)
+        $partiel = "$(git -C $appliEssai rev-parse --is-shallow-repository 2>$null)".Trim()
         $ErrorActionPreference = 'Stop'
+        Verifier ($partiel -ceq 'false') 'Fichiers : le clone de l''appli garde son historique entier, git ne le tient pas pour partiel'
         Verifier ((@($indexes | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') 'Fichiers : les fichiers repris sont dans l''index, prêts pour le commit de la montée'
 
         # Un tag dont la liste nomme un fichier absent : refus, rien n'est posé. Une version absente : refus.
