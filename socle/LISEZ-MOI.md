@@ -328,6 +328,26 @@ entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le b
 `rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
 
+### Les arguments d'une ancienne version
+
+Les tâches planifiées d'une version d'avant le socle relancent l'exe avec leurs arguments, que le socle ne connaît pas :
+une fenêtre s'ouvre à chaque ouverture de session. L'appli dit ce que chacun devient :
+
+```rust
+use aria_coeur::demarrage::ArgumentAncien;
+
+Appli::new(contexte, commandes)
+    // Comme `--silencieux` : l'icône seule, la fenêtre reste rangée.
+    .argument_ancien("--tray", ArgumentAncien::Silencieux)
+    // L'exe se termine sans rien faire.
+    .argument_ancien("--limite-charge", ArgumentAncien::SansEffet)
+```
+
+La traduction passe avant toute lecture des arguments, et vaut aussi pour un second lancement pendant que l'appli est
+ouverte. Les majuscules ne comptent pas. Au démarrage, `Silencieux` n'a d'effet que pour une appli en arrière-plan,
+comme `--silencieux`. Un nom vide, sans tiret ou réservé au socle (`--quitter`, les copies élevées, la fin d'une
+désinstallation) empêche l'appli de démarrer, avec son explication : elle le voit dès son premier essai.
+
 ### Mise à jour refusée quand l'appli est occupée
 
 Toujours là, avec la fonction `fenetre`. Une appli qui ne doit pas se mettre à jour pendant une partie, un calcul ou un

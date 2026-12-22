@@ -101,6 +101,7 @@ pub struct Appli {
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
     avertissement_ancienne: Option<String>,
+    arguments_anciens: Vec<(&'static str, demarrage::ArgumentAncien)>,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
@@ -148,6 +149,7 @@ impl Appli {
             sur_menu: None,
             ancienne: None,
             avertissement_ancienne: None,
+            arguments_anciens: Vec::new(),
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             garder_selon: None,
@@ -313,6 +315,15 @@ impl Appli {
     #[must_use]
     pub fn avertir_ancienne_version(mut self, phrase: impl Into<String>) -> Self {
         self.avertissement_ancienne = Some(phrase.into());
+        self
+    }
+
+    /// Dit ce que devient un argument d'une version d'avant le socle : ses tâches planifiées le donnent encore à l'exe,
+    /// et une fenêtre s'ouvrirait à chaque ouverture de session. À répéter pour chaque argument, écrit avec son tiret ;
+    /// les majuscules ne comptent pas. Un nom vide, sans tiret ou réservé au socle empêche le lancement.
+    #[must_use]
+    pub fn argument_ancien(mut self, nom: &'static str, effet: demarrage::ArgumentAncien) -> Self {
+        self.arguments_anciens.push((nom, effet));
         self
     }
 
@@ -569,6 +580,12 @@ fn installe_ici(dossier: &Dossier) -> bool {
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
+    demarrage::verifier_les_anciens(&appli.arguments_anciens)?;
+    // Avant toute lecture des arguments : ceux d'une version d'avant le socle sont traduits, ou arrêtent ce lancement.
+    let Some(arguments) = demarrage::traduire_les_anciens(std::env::args().skip(1), &appli.arguments_anciens)
+    else {
+        return Ok(());
+    };
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
     // Avant la copie de fin, qui efface : elle relit le calcul de l'appli comme la fenêtre.
     if let Some(selon) = appli.garder_selon {
@@ -596,7 +613,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     } else {
         dossier
     };
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
     // Copie de l'exe qui finit une désinstallation : ni fenêtre ni Tauri ; elle vide programme\ et s'arrête.
     if let Some(processus) = crate::desinstallation::processus_a_attendre(&arguments) {
         let effacer = crate::desinstallation::effacer_demande(&arguments);
@@ -725,6 +741,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         sur_menu,
         ancienne,
         avertissement_ancienne,
+        arguments_anciens,
         fond_par_defaut: _,
         garder_a_l_effacement,
         garder_selon: _,
@@ -763,7 +780,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, dossier_courant| {
+        .plugin(tauri_plugin_single_instance::init(move |app, arguments, dossier_courant| {
+            // Le second lancement transmet ses arguments tels quels.
+            let Some(arguments) = demarrage::traduire_les_anciens(arguments, &arguments_anciens) else {
+                return;
+            };
             // `--quitter` : l'appli se ferme comme par « Quitter ».
             if demarrage::quitter_demande(arguments.iter().skip(1)) {
                 let etat = app.state::<Etat>();
