@@ -166,8 +166,8 @@ retire tout ce que l'appli a écrit hors de son dossier de données :
   ton compte) ;
 - le raccourci du Bureau, seulement s'il pointe vers l'appli ;
 - les fichiers de l'appli dans `programme\`, une fois l'appli fermée ; ce que tu
-  y as ajouté toi-même reste. Pour cela, l'appli laisse une copie de son exe
-  dans `cache\` : elle part avec le dossier de données.
+  y as ajouté toi-même reste. Pour cela, une copie de l'exe travaille un instant
+  depuis `cache\`, puis s'efface.
 
 Tes données restent dans `%USERPROFILE%\.Aria-{{NOM}}`, et l'appli te dit où
 elles sont : pour tout effacer, supprime ce dossier une fois l'appli fermée.

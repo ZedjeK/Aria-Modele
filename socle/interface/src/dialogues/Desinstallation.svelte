@@ -1,11 +1,13 @@
 <!--
   La désinstallation, posée sur la page des Paramètres : ce qui sera retiré, puis le bilan étape par étape. Les
-  données restent, et le dialogue dit où elles sont, sauf si l'utilisateur coche « Supprimer aussi mes données ».
+  données restent, et le dialogue dit où elles sont, sauf si l'utilisateur coche « Supprimer aussi mes données ». Les
+  dossiers que l'appli garde sont nommés avant comme après, et rien ne conseille de les supprimer.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { desinstaller, fermerApresDesinstallation, gardes, messageErreur, retraits } from '../api';
-  import type { AGarder, BilanDesinstallation } from '../api';
+  import type { AGarder, BilanDesinstallation, Garde } from '../api';
+  import { texteDonnees } from '../desinstallation';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
@@ -78,6 +80,14 @@
   }
 </script>
 
+{#snippet dossiersGardes(dossiers: Garde[])}
+  <ul class="gardes">
+    {#each dossiers as g (g.nom)}
+      <li><span class="code">{g.nom}</span> : {g.pourquoi}</li>
+    {/each}
+  </ul>
+{/snippet}
+
 <Dialogue titre={`Désinstaller ${nom}`} fermer={() => !enCours && fermer()}>
   {#if bilan === null}
     <ASavoir>
@@ -101,11 +111,7 @@
           {:else}
             <li class="alerte">
               Le dossier de données, une fois l'appli fermée, sauf ce que l'appli garde :
-              <ul class="gardes">
-                {#each aGarder.garder as g (g.nom)}
-                  <li><span class="code">{g.nom}</span> : {g.pourquoi}</li>
-                {/each}
-              </ul>
+              {@render dossiersGardes(aGarder.garder)}
             </li>
           {/if}
         {/if}
@@ -130,14 +136,11 @@
       {/if}
     </Panneau>
   {:else}
+    {@const texte = texteDonnees(bilan)}
     <ASavoir>
-      {#if bilan.donneesEffacees}
-        Tes données (<span class="code">{bilan.donnees}</span>) seront effacées une fois l'appli fermée. Si le dossier
-        est encore là ensuite, supprime-le à la main.
-      {:else}
-        Tes données sont toujours dans <span class="code">{bilan.donnees}</span>. Pour tout effacer, supprime ce dossier
-        une fois l'appli fermée.
-      {/if}
+      {texte.avant}<span class="code">{bilan.donnees}</span>{texte.apres}
+      {#if texte.gardes.length > 0}{@render dossiersGardes(texte.gardes)}{/if}
+      {#if texte.conseil}<p class="conseil">{texte.conseil}</p>{/if}
     </ASavoir>
 
     <Panneau titre="Bilan" accentue={bilan.aLaFermeture}>
@@ -193,6 +196,10 @@
   .gardes {
     margin-top: 6px;
     color: var(--texte);
+  }
+
+  .conseil {
+    margin: 6px 0 0;
   }
 
   .aide {

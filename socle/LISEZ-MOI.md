@@ -576,13 +576,16 @@ Appli::new(contexte, commandes)
 ```
 
 Des noms seuls, à la racine du dossier de données ; ni `cache` (la copie de fin y tourne) ni `programme`. Un nom
-refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ce qui reste et pourquoi ;
-la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
+refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ceux qui sont là et ce
+qu'ils contiennent ; la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
+Case cochée ou non, le bilan les nomme encore : il ne conseille de supprimer le dossier de données entier que s'il n'y a
+rien à garder. Écris donc ce que le dossier contient comme l'utilisateur doit le lire avant de faire le ménage lui-même.
 
 Quand ces dossiers dépendent de ce que l'appli contient (un dossier de modèles choisi dans ses réglages),
 `.garder_selon(fonction)` les calcule : `fn(&Dossier) -> Result<Vec<(String, String)>, String>`. La fonction est relue
 à l'ouverture du dialogue, à la désinstallation et au moment d'effacer, y compris par la copie de fin : elle lit le
-dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé.
+dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé ; le bilan la montre,
+et ne conseille alors aucune suppression.
 
 ### Motif du fond animé
 
