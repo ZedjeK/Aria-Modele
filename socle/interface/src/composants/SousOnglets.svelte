@@ -1,9 +1,12 @@
 <!--
   Sous-onglets d'une page, en haut de la zone principale. Forme en encoche (coin haut droit coupé) ; l'onglet actif a
   un contour cyan et une barre épaisse dessous. Un nom tient sur une ligne ; les onglets qui ne tiennent pas sur la
-  rangée passent à la suivante.
+  rangée passent à la suivante. Au clavier : les flèches, Début et Fin passent d'un onglet à l'autre et l'ouvrent ; Tab
+  ne s'arrête que sur l'onglet ouvert.
 -->
 <script lang="ts">
+  import { choixVoisin } from '../deroulant';
+
   interface Onglet {
     id: string;
     titre: string;
@@ -12,20 +15,46 @@
   interface Props {
     onglets: Onglet[];
     actif: string;
+    /** Des marges réduites, pour un volet étroit : plus d'onglets par rangée. */
+    serree?: boolean;
   }
 
-  let { onglets, actif = $bindable() }: Props = $props();
+  let { onglets, actif = $bindable(), serree = false }: Props = $props();
+  const boutons = $state<HTMLButtonElement[]>([]);
+  /** Le seul arrêt de Tab : l'onglet ouvert, ou le premier si aucun ne l'est. */
+  const arret = $derived(Math.max(0, onglets.findIndex((o) => o.id === actif)));
+
+  const SENS = new Map<string, 1 | -1 | 'premier' | 'dernier'>([
+    ['ArrowRight', 1],
+    ['ArrowLeft', -1],
+    ['Home', 'premier'],
+    ['End', 'dernier'],
+  ]);
+
+  function touche(e: KeyboardEvent, rang: number) {
+    const sens = SENS.get(e.key);
+    if (sens === undefined || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    const cible = choixVoisin(onglets.map((o) => ({ id: o.id, libelle: o.titre })), rang, sens);
+    const onglet = onglets[cible];
+    if (!onglet) return;
+    e.preventDefault();
+    actif = onglet.id;
+    boutons[cible]?.focus();
+  }
 </script>
 
-<div class="onglets" role="tablist">
-  {#each onglets as onglet (onglet.id)}
+<div class="onglets" class:serree role="tablist">
+  {#each onglets as onglet, i (onglet.id)}
     <button
       type="button"
       role="tab"
       class="onglet"
       class:actif={onglet.id === actif}
       aria-selected={onglet.id === actif}
+      tabindex={i === arret ? 0 : -1}
+      bind:this={boutons[i]}
       onclick={() => (actif = onglet.id)}
+      onkeydown={(e) => touche(e, i)}
     >
       <span>{onglet.titre}</span>
       <i class="barre" aria-hidden="true"></i>
@@ -67,6 +96,11 @@
     white-space: nowrap;
     clip-path: var(--encoche);
     background: var(--panneau);
+  }
+
+  /* Le texte reste à 4 px au moins de l'encoche. */
+  .serree .onglet span {
+    padding: 8px 9px 9px 7px;
   }
 
   .barre {

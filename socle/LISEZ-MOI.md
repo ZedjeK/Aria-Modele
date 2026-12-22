@@ -25,7 +25,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | --- | --- | --- |
 | `fenetre` | la fenêtre Tauri, le lancement, les commandes du socle, l'icône, les tâches longues ; toute appli l'active | disponible |
 | `http` | le client HTTPS partagé (`aria_coeur::http`) : TLS, certificats et proxy de Windows ; activé par `fenetre` et `telechargement` | disponible |
-| `telechargement` | téléchargement vérifié : HTTPS, taille et SHA-256 contrôlés, reprise d'un téléchargement coupé ; d'une source à compte avec `telecharger_avec_jeton` (voir « Téléchargement d'une source à compte ») | disponible |
+| `telechargement` | téléchargement vérifié : HTTPS, taille et SHA-256 contrôlés, reprise d'un téléchargement coupé (sans réseau si tout était arrivé) ; d'une source à compte avec `telecharger_avec_jeton` (voir « Téléchargement d'une source à compte ») | disponible |
 | `moteur` | moteurs locaux partagés : versions côte à côte, plage acceptée, essai après mise à jour, registre d'usage, effacement sur demande | disponible |
 | `carte-graphique` | mémoire vidéo occupée, déclarée dans le dossier commun | disponible |
 | `fichiers` | fenêtres « Ouvrir », « Enregistrer » et « Choisir un dossier » de Windows, glisser-déposer (`ZoneDepot`), fichiers ouverts depuis l'Explorateur, copie avant réécriture (`fichiers::reecrire`), associations de types de fichiers réglées dans les Paramètres | disponible |
@@ -39,10 +39,35 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 que l'appli n'a pas défini son identité (`identite::est_definie()`) : sinon le secret serait chiffré sous l'identité
 « Essai » des tests et ne se relirait plus une fois l'appli lancée. `fenetre::lancer` la définit ; un outil en ligne
 de commande de l'appli (diagnostic, essai) appelle `identite::definir` avant de toucher aux secrets, et ses tests
-aussi s'ils chiffrent avec la vraie DPAPI.
+aussi s'ils chiffrent avec la vraie DPAPI. Entre tests, l'ordre ne compte pas : chacun peut définir la même identité,
+même si un autre a déjà lu « Essai » (`http::configuration()` la met dans le `User-Agent`).
+
+**Le socle avant `fenetre::lancer`** : tant que l'identité n'est pas définie, il répond pour « Essai ».
+`Dossier::du_profil()` rend `.Aria-Essai`, et `installation::lancement` ne reconnaît pas l'exe de l'appli : il répond
+`Developpement`. Une appli qui s'en sert dans `main` définit donc son identité en première ligne, et lance avec la
+même :
+
+```rust
+fn main() {
+    // Un refus revient dans `fenetre::lancer`, qui le montre.
+    let _ = identite::definir(IDENTITE);
+    // … le socle répond maintenant pour l'appli …
+    fenetre::lancer(IDENTITE, appli());
+}
+```
+
+Si le socle a servi avant, `fenetre::lancer` refuse de démarrer et le dit : l'appli a pu garder un chemin de « Essai ».
+Un exe qui ne passe pas par `fenetre::lancer` peut faire ce contrôle lui-même (`identite::verifier_definie_d_abord`).
 
 **Moteur d'une appli lancée en administrateur** : `moteurs::a_lancer` refuse le dossier commun à une appli élevée.
 Donne-lui `fenetre::installation::est_eleve()`, sans fonction en option, jamais `false` en dur.
+
+**Dossier commun et verrous** : `Commun::verrouiller` est un verrou court, le temps de relire un fichier, de le
+changer et de l'écrire. Ne le tiens jamais pendant un téléchargement ni un essai : aucune autre appli n'écrirait
+pendant ce temps. Il attend 3 secondes au plus qu'une autre appli le rende, et part avec son processus, même tué. Un
+moteur a son propre verrou, que `moteurs::mettre_a_jour` et `moteurs::effacer` prennent seuls : les autres applis
+écrivent pendant qu'il s'installe. Une version dont l'essai n'a pas abouti n'est ni choisie ni « déjà là » :
+l'installation suivante la retire et recommence.
 
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
@@ -69,8 +94,9 @@ let agent: http::ureq::Agent = http::configuration().timeout_connect(Some(Durati
 ```
 
 - HTTPS seulement, TLS de Windows (SChannel) avec ses certificats, proxy de Windows, `User-Agent` « Aria-Nom/version ».
-- Un service de la boucle locale en HTTP (un moteur local sur `127.0.0.1`) : `http::configuration().https_only(false)`,
-  pour lui seul ; tout le reste de la configuration est gardé.
+- Un service de la boucle locale en HTTP (un moteur local sur `127.0.0.1`) : `http::configuration_locale()` (socle
+  2.20.0), pour lui seul. HTTPS y est levé, et la demande va droit au service : ni proxy, qui ne sert qu'à sortir du PC,
+  ni redirection suivie. Le reste de la configuration est gardé.
 - `http::ureq` donne les types de `ureq` (erreurs, réponses) à la version du socle : l'appli n'ajoute pas sa propre
   dépendance à `ureq`.
 - **Pourquoi c'est obligatoire** : `ureq` est compilé avec le TLS de Windows seul, mais son TLS par défaut est
@@ -109,8 +135,16 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
 - **Types de fichiers** : `Appli::new(…).types_de_fichiers(&[TypeFichier { extension: "md", description: "Document
   Markdown" }])`. Les Paramètres proposent de les associer, case par case ; rien n'est associé sans la case cochée.
 - **Fenêtres de Windows** : `choisirFichiers`, `choisirDossier`, `choisirEnregistrement` dans l'interface.
-- **Dépôt** : le composant `ZoneDepot` ; les fichiers ouverts depuis l'Explorateur arrivent par `fichiersOuverts()`
-  au lancement, puis par l'événement `fichiers-ouverts`.
+- **Dépôt** : le composant `ZoneDepot`.
+- **Ouverture depuis l'Explorateur** : `fichiersOuverts()` donne les fichiers reçus avant que la page soit prête, même
+  plusieurs ouverts ensemble ; les suivants arrivent par l'événement `fichiers-ouverts`, à partir de cette première
+  lecture seulement. Écoute d'abord, lis ensuite : aucun n'est perdu, ni donné deux fois.
+
+  ```ts
+  await ecouterFichiers('fichiers-ouverts', ouvrir);
+  ouvrir(await fichiersOuverts());
+  ```
+
 - **Chemins accordés** : une commande de l'appli qui touche un fichier de l'utilisateur vérifie
   `fenetre::fichiers::accorde(&app, &chemin)` et réécrit par `fichiers::reecrire`, qui copie d'abord l'ancien
   contenu dans `sauvegardes\`. Le chemin est vérifié tel qu'il est écrit (pas de `..`), puis sur le disque, jonctions
@@ -254,6 +288,36 @@ icone::changer(&app, |etat| etat.actif = None);
 `en_cours` (pastille cyan), `attention` (pastille orange) et `information` (pastille bleue) se règlent de la même
 façon (`aria_coeur::presence::EtatIcone`).
 
+Une appli faite de plusieurs morceaux donne à chacun sa ligne dans le bloc « État » du menu :
+
+```rust
+use aria_coeur::presence::{LigneEtat, Ton};
+
+icone::changer(&app, |etat| {
+    etat.actif = Some("moteur d'images en marche".to_owned());
+    etat.propres = vec![
+        LigneEtat { ton: Ton::Actif, texte: "Moteur d'images : en marche".to_owned() },
+        LigneEtat { ton: Ton::Attention, texte: "Dialogue : à installer".to_owned() },
+    ];
+});
+```
+
+- **Place** : après `attention` et `en_cours`, à la place d'`actif`, qu'elles détaillent, et avant `information`.
+- **Ton** : il ne colore que la ligne. L'icône, sa pastille et l'infobulle ne viennent que des quatre textes ; ce qui
+  doit se voir sans ouvrir le menu se dit par `attention`.
+- **Limites** : 6 lignes au plus, coupées à 60 caractères. Le menu ne dépasse pas 640 px de haut : un bloc « État » trop
+  long défile, et « Quitter » reste à l'écran.
+
+Une alerte que la fenêtre montre aussi se retire de l'icône quand l'utilisateur ouvre la fenêtre :
+
+```rust
+Appli::new(contexte, commandes).sur_ouverture(|app| icone::changer(app, |etat| etat.attention = None));
+```
+
+Le rappel est appelé à chaque ouverture de la fenêtre principale : au lancement (sauf `--silencieux`), puis quand l'icône,
+un second lancement ou une notification la ramène, même si elle était déjà là, derrière une autre. Jamais pendant la
+proposition d'installation. Il tourne hors du fil de l'interface : il peut prendre son temps, la fenêtre ne l'attend pas.
+
 Une appli dont le service doit reprendre à l'ouverture de session (un coffre que joignent les téléphones) le déclare :
 tant que « Démarrer avec Windows » est décoché, l'icône passe en orange avec « ne démarrera pas avec Windows », dans
 l'infobulle et le bloc « État », après l'alerte propre à l'appli s'il y en a une. La case est relue à la création de
@@ -294,13 +358,83 @@ la fenêtre sur la page qui porte son identifiant (`aller-a`, comme `outils.ouvr
 
 Avant l'accord d'installer, le socle n'écrit rien au journal ; dès l'accord, il y note l'installation, avant toute
 préparation ou reprise de l'appli. Un journal que le socle ne sait pas lire est alors gardé sous
-`journal.illisible.json` et le journal repart de zéro. Pour que l'historique suive, l'appli le convertit avant
-`fenetre::lancer`.
+`journal.illisible.json` et le journal repart de zéro. De même, un `reglages.json` d'ancienne version est copié dans
+`sauvegardes\` à la première écriture du socle, puis perd les clés qu'il ne connaît pas. Une appli qui garde le dossier
+de données de son ancienne version convertit donc les deux avant :
+
+```rust
+fn convertir(dossier: &Dossier) -> Result<(), String> {
+    // Déjà au format du socle, ou dossier neuf : rien à faire.
+    let Some(anciens) = anciens_formats::lire(dossier)? else {
+        return Ok(());
+    };
+    anciens.remplacer(dossier)
+}
+
+Appli::new(contexte, commandes).avant_ecriture(convertir)
+```
+
+- Le socle l'appelle une fois par lancement, juste avant sa première écriture, dossier de données prêt : quand l'appli
+  s'ouvre, et quand l'utilisateur accepte l'installation. L'appli n'a plus à deviner dans `main` si l'installation sera
+  proposée, ni à calculer le dossier de données.
+- Il se rejoue à chaque lancement, y compris un second lancement pendant que l'appli est ouverte : il reconnaît ce qui
+  est déjà converti, et n'y touche plus. Au premier lancement de tous, le dossier est vide : il n'a rien à faire.
+- Une erreur veut dire qu'il n'a rien changé : il prépare tout à côté, puis remplace. Le socle n'écrit alors rien non
+  plus. Le lancement s'arrête en disant que les données d'une version précédente n'ont pas pu être préparées ; une
+  installation acceptée échoue avec ce message, dans sa fenêtre, et « Installer » réessaie.
+- Il n'est pas appelé quand l'installation est seulement proposée, ni par `--quitter`, une copie élevée ou la fin d'une
+  désinstallation, ni quand l'appli refuse de s'ouvrir (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces
+  lancements n'écrivent rien dans un journal que le socle ne sait pas lire : il reste en place, et leur ligne est perdue.
+
+### Reprendre les données d'une ancienne version
+
+`Appli::reprendre(ancien, reprendre)` le fait une seule fois, au premier lancement de l'appli installée : l'ancien
+dossier est copié dans `sauvegardes\reprise-<date>\`, l'appli reprend depuis cette copie, et le bilan va au journal,
+dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
+
+**Laisser des dossiers sur place.** La copie doublerait des modèles ou un moteur, et un seul fichier verrouillé dedans
+reporterait toute la reprise. L'appli les nomme :
+
+```rust
+Appli::new(contexte, commandes)
+    .reprendre(ancien_dossier, reprendre_les_donnees)
+    .reprendre_sans(&["modeles", "moteurs"])
+```
+
+- Des noms seuls, à la racine de l'ancien dossier, sans tenir compte de la casse ; un dossier du même nom plus bas est
+  copié. Un nom refusé (un chemin, `reglages.json`, `journal.json`) arrête le lancement avec son explication.
+- Ce qui est laissé n'est ni copié ni modifié, et `reprendre` ne le trouve pas dans la copie. L'assistant et le journal le
+  nomment parmi ce qui n'est pas repris (`« modeles » : laissé sur place, hors de la copie`).
+- Hors de la fenêtre (un test, un outil) : `reprise::une_fois_sans`.
+
+**Convertir ses données soi-même.** Une appli qui ne passe pas par `Appli::reprendre` note ce qu'elle a fait ; sans ce
+témoin, « Ranger l'ancienne version » ne se propose jamais :
+
+```rust
+use aria_coeur::reprise::{self, Bilan};
+
+// À chaque lancement, une fois la conversion réussie : seule la première fois compte.
+let bilan = Bilan {
+    repris: vec![r"journal.json converti, original gardé dans sauvegardes\journal-ancien.json".to_owned()],
+    ..Bilan::default()
+};
+if let Err(e) = reprise::noter(&dossier, bilan) {
+    journal::consigner(&dossier, "reprise", &format!("à noter au prochain lancement : {e}"));
+}
+```
+
+- `noter` écrit le témoin et le journal, sans rien copier : c'est à l'appli de copier l'original avant de le convertir,
+  et de dire dans `non_repris` ce qu'elle n'a pas pu reprendre.
+- Elle rend `Ok(None)` si une reprise était déjà notée, et une erreur si le témoin ne s'écrit pas.
+- `copie`, si l'appli le remplit, est le dossier où elle a gardé les originaux : l'assistant du premier lancement montre
+  alors le bilan.
+- Elle remplace `Appli::reprendre` : une fois le témoin écrit, celle-ci ne reprend plus rien.
+
 ### Ranger l'ancienne version
 
-Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
-racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de démarrage avec
-Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
+Après la reprise des données (`Appli::reprendre` ou `reprise::noter`), l'ancienne version a souvent laissé son exe et
+ses fichiers à la racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de
+démarrage avec Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
 
 ```rust
 use aria_coeur::ancienne_version::Restes;
@@ -349,8 +483,29 @@ Une fois la reprise faite, la fenêtre propose d'elle-même le rangement à son 
 ce sera alors au lancement suivant. Ensuite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste
 et sa taille. Le rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
 entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
-`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste. Un nom qui sortirait du dossier, ou
+`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque
+ouverture, et « Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
+
+### Les arguments d'une ancienne version
+
+Les tâches planifiées d'une version d'avant le socle relancent l'exe avec leurs arguments, que le socle ne connaît pas :
+une fenêtre s'ouvre à chaque ouverture de session. L'appli dit ce que chacun devient :
+
+```rust
+use aria_coeur::demarrage::ArgumentAncien;
+
+Appli::new(contexte, commandes)
+    // Comme `--silencieux` : l'icône seule, la fenêtre reste rangée.
+    .argument_ancien("--tray", ArgumentAncien::Silencieux)
+    // L'exe se termine sans rien faire.
+    .argument_ancien("--limite-charge", ArgumentAncien::SansEffet)
+```
+
+La traduction passe avant toute lecture des arguments, et vaut aussi pour un second lancement pendant que l'appli est
+ouverte. Les majuscules ne comptent pas. Au démarrage, `Silencieux` n'a d'effet que pour une appli en arrière-plan,
+comme `--silencieux`. Un nom vide, sans tiret ou réservé au socle (`--quitter`, les copies élevées, la fin d'une
+désinstallation) empêche l'appli de démarrer, avec son explication : elle le voit dès son premier essai.
 
 ### Mise à jour refusée quand l'appli est occupée
 
@@ -378,12 +533,21 @@ quelque chose de l'utilisateur (des mots, des phrases, des favoris, des chemins)
 `.diagnostic_sans_reglages_propres()`. Le diagnostic n'en donne alors que les noms, et masque les lignes « réglages » du
 journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles.
 
+### Un registre abîmé, ou tenu par un autre programme
+
+Le journal, l'origine des sauvegardes (`sauvegardes\index.json`) et les récents se réécrivent en entier à chaque ajout.
+Seul un fichier absent compte comme vide. Tenu par un autre programme (antivirus, synchronisation), le registre est relu
+pendant 200 ms au plus, puis laissé tel quel : la ligne du moment se perd, pas les autres. Abîmé, `index.json` est gardé
+une fois sous `index.illisible.json`, comme le journal ; les copies restent, sans leur origine. `sauvegardes::lister` ne
+rend que des copies, jamais ce que le socle pose dans `sauvegardes\` pour lui-même.
+
 ### Fenêtre vide
 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
-sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
+sans un mot. Fermer cette fenêtre arrête alors l'appli, même celle qui sert en arrière-plan : sans interface, le menu de
+son icône est vide lui aussi, et « Quitter » n'est nulle part. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
 « interface », cinq par lancement). `tools\tester-squelettes.ps1` attend « interface montée » de l'exe compilé.
 
 Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
@@ -476,8 +640,9 @@ hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 
 Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`). Il échoue si quelque chose déborde sur
 le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
-un point de la bande du haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
-dossier `rendu/` ne fait pas partie du paquet.
+un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
+le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, deux éléments du même nom. Les photos
+vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
 
@@ -494,7 +659,9 @@ annulerait ce plancher.
 
 Pour rendre encore de la place au contenu, `serree: true` réduit les marges et les écarts de la page, et
 `<Panneau titre="Document" titreCache>` ne montre plus son titre quand un onglet le dit déjà ; les lecteurs d'écran le
-lisent toujours.
+lisent toujours. Dans un volet étroit, `<SousOnglets {onglets} bind:actif serree />` réduit les marges des onglets : six
+tiennent sur deux rangées dans 360 px. Au clavier, Tab s'arrête sur l'onglet ouvert, et les flèches, Début et Fin en
+ouvrent un autre.
 
 ```svelte
 <ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>
@@ -545,6 +712,12 @@ Pour changer un réglage depuis Rust, l'appli passe par `Reglages::modifier(&dos
 attend son tour au lieu d'effacer le changement de l'autre. `Reglages::charger` suivi de `enregistrer` laisse, lui, passer
 une écriture entre les deux.
 
+`reglages.de_l_appli::<MesReglages>()` rend les réglages de l'appli dans une structure à elle, et `regler_l_appli` les
+remet en place. Chaque champ doit y avoir sa valeur par défaut (`#[serde(default)]` sur la structure) : une valeur
+illisible prend alors la sienne sans emporter les autres, et le fichier est copié dans `sauvegardes\` avant qu'elle soit
+remplacée. `regler_l_appli` remplace tout : un champ `#[serde(flatten)] autres: Map<String, Value>` garde les clés que
+la structure ne connaît pas. Au premier niveau du fichier, le socle garde lui-même celles d'une version plus récente.
+
 ### Page d'ouverture et assistant de l'appli
 
 La fenêtre s'ouvre sur la première page des familles de l'appli ; `accueil="plateau"` en choisit une autre. Une appli
@@ -561,8 +734,10 @@ L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu
 ### Pastille remplie et « Vérifier maintenant »
 
 Une pastille d'état peut montrer une part de ce qu'elle suit : `remplissage`, de 0 à 1 (la mémoire d'une carte
-graphique), teinte son fond. Les Paramètres ont un bouton « Vérifier maintenant », qui cherche une version à la demande
-de l'utilisateur, que la recherche au lancement soit cochée ou non.
+graphique), teinte son fond. Deux pastilles du même nom se montrent toutes les deux ; un `id` facultatif les distingue
+quand l'une peut partir avant l'autre (deux téléchargements), et chaque tâche longue a déjà le sien. Les Paramètres ont
+un bouton « Vérifier maintenant », qui cherche une version à la demande de l'utilisateur, que la recherche au lancement
+soit cochée ou non.
 
 ### Appli à une seule page
 
@@ -605,13 +780,16 @@ Appli::new(contexte, commandes)
 ```
 
 Des noms seuls, à la racine du dossier de données ; ni `cache` (la copie de fin y tourne) ni `programme`. Un nom
-refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ce qui reste et pourquoi ;
-la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
+refusé arrête le lancement avec son explication. Quand la case est cochée, le dialogue nomme ceux qui sont là et ce
+qu'ils contiennent ; la copie de fin efface tout le reste, puis seulement `cache\`, et le journal dit ce qui a été gardé.
+Case cochée ou non, le bilan les nomme encore : il ne conseille de supprimer le dossier de données entier que s'il n'y a
+rien à garder. Écris donc ce que le dossier contient comme l'utilisateur doit le lire avant de faire le ménage lui-même.
 
 Quand ces dossiers dépendent de ce que l'appli contient (un dossier de modèles choisi dans ses réglages),
 `.garder_selon(fonction)` les calcule : `fn(&Dossier) -> Result<Vec<(String, String)>, String>`. La fonction est relue
 à l'ouverture du dialogue, à la désinstallation et au moment d'effacer, y compris par la copie de fin : elle lit le
-dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé.
+dossier de données, sans compter sur la fenêtre. Une erreur dit pourquoi rien ne doit être effacé ; le bilan la montre,
+et ne conseille alors aucune suppression.
 
 ### Motif du fond animé
 

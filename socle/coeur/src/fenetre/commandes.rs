@@ -52,21 +52,31 @@ pub struct AGarder {
     refus: Option<String>,
 }
 
+impl AGarder {
+    /// Pour l'interface, la réponse de [`crate::desinstallation::gardes_en_place`].
+    pub(super) fn de(gardes: Result<Vec<(String, String)>, String>) -> Self {
+        match gardes {
+            Ok(gardes) => Self {
+                garder: gardes
+                    .into_iter()
+                    .map(|(nom, pourquoi)| Garde { nom, pourquoi })
+                    .collect(),
+                refus: None,
+            },
+            Err(raison) => Self {
+                garder: Vec::new(),
+                refus: Some(raison),
+            },
+        }
+    }
+}
+
 #[tauri::command(async, rename = "socle_gardes")]
 pub fn gardes(etat: State<'_, Etat>) -> AGarder {
-    match crate::desinstallation::a_garder(&etat.dossier, etat.garder_a_l_effacement) {
-        Ok(gardes) => AGarder {
-            garder: gardes
-                .into_iter()
-                .map(|(nom, pourquoi)| Garde { nom, pourquoi })
-                .collect(),
-            refus: None,
-        },
-        Err(raison) => AGarder {
-            garder: Vec::new(),
-            refus: Some(raison),
-        },
-    }
+    AGarder::de(crate::desinstallation::gardes_en_place(
+        &etat.dossier,
+        etat.garder_a_l_effacement,
+    ))
 }
 
 #[tauri::command(rename = "socle_identite")]

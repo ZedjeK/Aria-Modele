@@ -255,7 +255,7 @@
 
 {#if associations.length > 0}
   <Panneau titre="Fichiers associés">
-    {#each associations as type (type.extension)}
+    {#each associations as type, i (i)}
       <label class="case">
         <input type="checkbox" checked={type.associee} onchange={(e) => changerAssociation(type, e)} />
         <span>
@@ -375,7 +375,7 @@
         : "Le service d'échanges ne tourne pas : le Journal dit pourquoi."}
     </p>
     <ul class="liste">
-      {#each echanges.proposes as [nom, description, genre] (nom)}
+      {#each echanges.proposes as [, description, genre], i (i)}
         <li>
           {description}
           <span class="aide">— {genre === 'action' ? 'demande ton accord à chaque fois' : 'lecture seule'}</span>
