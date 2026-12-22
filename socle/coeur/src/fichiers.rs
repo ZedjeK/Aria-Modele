@@ -28,18 +28,21 @@ pub struct TypeFichier {
 const GENRE: &str = "fichiers";
 
 /// Réécrit un fichier de l'utilisateur : s'il existe, il est d'abord copié dans `sauvegardes\` (et se restaure
-/// depuis le Journal), puis le nouveau contenu remplace l'ancien d'un coup, sans jamais le laisser à moitié écrit.
-/// Renvoie le chemin de la copie, `None` pour un fichier nouveau.
+/// depuis le Journal), puis le nouveau contenu remplace l'ancien d'un coup, sans jamais le laisser à moitié écrit. Le
+/// fichier garde ce qui lui est propre : ses droits, ses flux attachés, sa date de création, ses attributs. Renvoie le
+/// chemin de la copie, `None` pour un fichier nouveau.
 ///
 /// # Errors
-/// La copie échoue (rien n'est alors écrit), ou l'écriture échoue (le fichier d'origine reste intact).
+/// La copie échoue (rien n'est alors écrit), ou l'écriture échoue : droits impossibles à garder, fichier en lecture
+/// seule ou tenu par un autre programme (le fichier d'origine reste intact).
 pub fn reecrire(dossier: &Dossier, chemin: &Path, contenu: &[u8]) -> Result<Option<PathBuf>, Erreur> {
+    let _tour = donnees::un_document_a_la_fois();
     let copie = if chemin.is_file() {
         Some(sauvegardes::sauvegarder(dossier, chemin)?)
     } else {
         None
     };
-    donnees::ecrire_entier(chemin, contenu)?;
+    donnees::ecrire_document(chemin, contenu)?;
     let bilan = match &copie {
         Some(c) => format!(
             "{} réécrit, copie d'avant : {}",
@@ -488,6 +491,47 @@ mod tests {
                 .as_deref()
                 .is_some_and(|o| o.ends_with("notes.md"))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_document_reecrit_garde_ce_qui_lui_est_propre() {
+        use crate::donnees::document::essais;
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let fichier = temp.path().join("notes.md");
+        let propre = essais::creer(&fichier, "un");
+        reecrire(&dossier, &fichier, b"deux").unwrap();
+        assert_eq!(std::fs::read(&fichier).unwrap(), b"deux");
+        assert_eq!(essais::relever(&fichier), propre);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn des_enregistrements_simultanes_copient_tous_et_gardent_ce_qui_est_propre_au_document() {
+        use crate::donnees::document::essais;
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let fichier = temp.path().join("notes.md");
+        let propre = essais::creer(&fichier, "un");
+        let copies: Vec<bool> = std::thread::scope(|portee| {
+            let fils: Vec<_> = (0..4)
+                .map(|_| {
+                    portee.spawn(|| {
+                        (0..10)
+                            .map(|_| matches!(reecrire(&dossier, &fichier, b"deux"), Ok(Some(_))))
+                            .collect()
+                    })
+                })
+                .collect();
+            fils.into_iter()
+                .flat_map(|fil| fil.join().unwrap_or_else(|_| vec![false]))
+                .collect()
+        });
+        assert_eq!(copies, [true; 40]);
+        assert_eq!(essais::relever(&fichier), propre);
     }
 
     #[test]

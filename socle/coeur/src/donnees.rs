@@ -5,8 +5,27 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::{Erreur, identite};
+
+#[cfg(windows)]
+pub(crate) mod document;
+
+#[cfg(windows)]
+pub(crate) use document::ecrire_document;
+
+/// Hors de Windows, un document s'écrit comme le reste.
+#[cfg(not(windows))]
+pub(crate) use self::ecrire_entier as ecrire_document;
+
+/// Un seul document de l'utilisateur se copie et se réécrit à la fois : à prendre avant la copie, à garder jusqu'à la
+/// fin de l'écriture. Le remplacement laisse le nom sans fichier un court instant ; un autre fil y verrait un document
+/// nouveau, et l'écrirait sans copie ni droits.
+pub(crate) fn un_document_a_la_fois() -> MutexGuard<'static, ()> {
+    static TOUR: Mutex<()> = Mutex::new(());
+    TOUR.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Les réglages.
 pub const FICHIER_REGLAGES: &str = "reglages.json";
@@ -201,16 +220,26 @@ const ESSAIS_PROVISOIRE: usize = 1000;
 pub fn ecrire_entier(chemin: &Path, contenu: &[u8]) -> Result<(), Erreur> {
     let parent = chemin.parent().unwrap_or(Path::new(""));
     fs::create_dir_all(parent).map_err(|e| Erreur::fichier("création de", parent, e))?;
-    let (provisoire, mut fichier) =
-        creer_neuf(noms_provisoires(parent)).map_err(|e| Erreur::fichier("écriture de", chemin, e))?;
+    let provisoire = creer_neuf(noms_provisoires(parent), &mut fs::File::options())
+        .map_err(|e| Erreur::fichier("écriture de", chemin, e))?;
+    // Sous Windows, rename remplace la cible existante (MoveFileEx avec MOVEFILE_REPLACE_EXISTING).
+    remplir_et_placer(chemin, contenu, provisoire, |provisoire| {
+        fs::rename(provisoire, chemin)
+    })
+}
+
+/// Écrit le contenu dans le provisoire, puis `placer` le met à la place de `chemin` ; un échec le retire.
+fn remplir_et_placer(
+    chemin: &Path,
+    contenu: &[u8],
+    (provisoire, mut fichier): (PathBuf, fs::File),
+    placer: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), Erreur> {
     let ecrit = fichier.write_all(contenu).and_then(|()| fichier.sync_all());
     drop(fichier);
-    // Sous Windows, rename remplace la cible existante (MoveFileEx avec MOVEFILE_REPLACE_EXISTING).
     let resultat = ecrit
         .map_err(|e| Erreur::fichier("écriture de", chemin, e))
-        .and_then(|()| {
-            fs::rename(&provisoire, chemin).map_err(|e| Erreur::fichier("remplacement de", chemin, e))
-        });
+        .and_then(|()| placer(&provisoire).map_err(|e| Erreur::fichier("remplacement de", chemin, e)));
     if resultat.is_err() {
         // Le provisoire a été créé ici : il est à nous.
         let _ = fs::remove_file(&provisoire);
@@ -230,9 +259,12 @@ fn noms_provisoires(dossier: &Path) -> impl Iterator<Item = PathBuf> {
 }
 
 /// Crée le premier fichier dont le nom est libre : `create_new` ne reprend ni un fichier, ni un lien déjà là.
-fn creer_neuf(noms: impl IntoIterator<Item = PathBuf>) -> io::Result<(PathBuf, fs::File)> {
+fn creer_neuf(
+    noms: impl IntoIterator<Item = PathBuf>,
+    options: &mut fs::OpenOptions,
+) -> io::Result<(PathBuf, fs::File)> {
     for nom in noms {
-        match fs::File::options().write(true).create_new(true).open(&nom) {
+        match options.write(true).create_new(true).open(&nom) {
             Ok(fichier) => return Ok((nom, fichier)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
@@ -388,10 +420,11 @@ mod tests {
         let pris = temp.path().join("pris");
         let libre = temp.path().join("libre");
         fs::write(&pris, "à moi").unwrap();
-        let (choisi, _fichier) = creer_neuf([pris.clone(), libre.clone()]).unwrap();
+        let options = &mut fs::File::options();
+        let (choisi, _fichier) = creer_neuf([pris.clone(), libre.clone()], options).unwrap();
         assert_eq!(choisi, libre);
         assert_eq!(fs::read_to_string(&pris).unwrap(), "à moi");
-        assert!(creer_neuf([pris]).is_err());
+        assert!(creer_neuf([pris], options).is_err());
     }
 
     #[test]

@@ -115,6 +115,10 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   `fenetre::fichiers::accorde(&app, &chemin)` et réécrit par `fichiers::reecrire`, qui copie d'abord l'ancien
   contenu dans `sauvegardes\`. Le chemin est vérifié tel qu'il est écrit (pas de `..`), puis sur le disque, jonctions
   et liens suivis : il doit rester sous le chemin accordé. L'appli n'a pas à refaire ce contrôle.
+- **Ce qu'un fichier réécrit garde** : ses droits, ses flux attachés, sa date de création, ses attributs ; un lien reste
+  un lien. Là où Windows ne sait pas le faire (FAT, certains partages), ses droits seulement. S'ils ne peuvent pas être
+  gardés, rien n'est écrit et l'erreur le dit. Une copie restaurée depuis le Journal suit la même règle.
+  `donnees::ecrire_entier` n'en fait rien : il est pour les fichiers de l'appli.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
 - **Fichiers récents** : une appli à documents déclare `Appli::fichiers_recents()`. Après avoir ouvert un fichier,

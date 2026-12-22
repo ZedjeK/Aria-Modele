@@ -214,13 +214,14 @@ pub fn comparer(dossier: &Dossier, nom: &str) -> Result<Comparaison, String> {
 }
 
 /// Remet la copie `nom` à sa place d'origine : l'état actuel est d'abord sauvegardé (s'il existe), puis la copie
-/// est recopiée. Rien n'est supprimé. Renvoie le fichier restauré.
+/// est recopiée ; le fichier garde ses droits. Rien n'est supprimé. Renvoie le fichier restauré.
 ///
 /// # Errors
 /// Un nom qui n'est pas une copie de `sauvegardes\`, une origine inconnue, ou une copie qui échoue ; l'état actuel
 /// n'a alors pas changé.
 pub fn restaurer(dossier: &Dossier, nom: &str) -> Result<PathBuf, String> {
     let (copie, origine) = copie_et_origine(dossier, nom)?;
+    let _tour = donnees::un_document_a_la_fois();
     if origine.is_file() {
         sauvegarder(dossier, &origine)
             .map_err(|e| format!("l'état actuel n'a pas pu être sauvegardé : {e}"))?;
@@ -229,7 +230,7 @@ pub fn restaurer(dossier: &Dossier, nom: &str) -> Result<PathBuf, String> {
     if let Some(parent) = origine.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{} : {e}", donnees::chemin_lisible(parent)))?;
     }
-    donnees::ecrire_entier(&origine, &contenu).map_err(|e| e.to_string())?;
+    donnees::ecrire_document(&origine, &contenu).map_err(|e| e.to_string())?;
     journal::consigner(
         dossier,
         "restauration",
@@ -412,6 +413,22 @@ mod tests {
             .collect();
         assert!(contenus.contains(&"nouveau".to_owned()));
         assert!(contenus.contains(&"ancien".to_owned()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_document_restaure_garde_ce_qui_lui_est_propre() {
+        use crate::donnees::document::essais;
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join("donnees"));
+        dossier.preparer().unwrap();
+        let fichier = temp.path().join("notes.md");
+        let propre = essais::creer(&fichier, "ancien");
+        let copie = sauvegarder(&dossier, &fichier).unwrap();
+        let nom = copie.file_name().unwrap().to_string_lossy().into_owned();
+        restaurer(&dossier, &nom).unwrap();
+        assert_eq!(fs::read_to_string(&fichier).unwrap(), "ancien");
+        assert_eq!(essais::relever(&fichier), propre);
     }
 
     #[test]
