@@ -22,16 +22,18 @@
   interface Props {
     identite: Identite;
     reglages: Reglages;
-    enregistrer: () => Promise<void>;
+    /** Enregistre les réglages ; rend le message de l'erreur, ou null. */
+    enregistrer: () => Promise<string | null>;
     fermer: () => void;
-    signaler: (texte: string, erreur?: boolean) => void;
   }
 
-  let { identite, reglages = $bindable(), enregistrer, fermer, signaler }: Props = $props();
+  let { identite, reglages = $bindable(), enregistrer, fermer }: Props = $props();
 
   let reprise = $state<BilanReprise | null>(null);
   let demarrageAuto = $state(false);
   let rang = $state(0);
+  let etat = $state('');
+  let erreur = $state(false);
 
   type Etape = { id: string; titre: string; commentaire: string };
   const etapes: Etape[] = $derived([
@@ -64,6 +66,12 @@
   const etape = $derived(etapes[Math.min(rang, etapes.length - 1)]);
   const derniere = $derived(rang >= etapes.length - 1);
 
+  /** La ligne d'état du dialogue : celle de la page est cachée derrière lui. */
+  function signaler(texte: string, estErreur = false) {
+    etat = texte;
+    erreur = estErreur;
+  }
+
   onMount(() => {
     void (async () => {
       try {
@@ -78,19 +86,41 @@
   async function changerDemarrageAuto() {
     try {
       demarrageAuto = await reglerDemarrageAuto(demarrageAuto);
+      signaler(demarrageAuto ? 'Démarrage avec Windows activé.' : 'Démarrage avec Windows désactivé.');
     } catch (e) {
       signaler(messageErreur(e), true);
+      // La case montre ce que Windows a vraiment, pas ce qui a été demandé.
+      demarrageAuto = await lireDemarrageAuto().catch(() => !demarrageAuto);
     }
   }
 
+  /** Enregistre un réglage et le dit ici ; rend faux si rien n'a été écrit. */
+  async function enregistrerIci(): Promise<boolean> {
+    const echec = await enregistrer();
+    signaler(echec ?? 'Réglages enregistrés.', echec !== null);
+    return echec === null;
+  }
+
+  function suivant() {
+    rang += 1;
+    signaler('');
+  }
+
+  /** « Terminer » attend que les réglages soient écrits : refusés, l'erreur se lit ici et le bouton réessaie. */
   async function terminer() {
     reglages.assistantVu = true;
-    await enregistrer();
+    if (await enregistrerIci()) fermer();
+  }
+
+  /** « Passer » et Échap ferment toujours : un enregistrement refusé se lit alors sur la page. */
+  function passer() {
+    reglages.assistantVu = true;
+    void enregistrer();
     fermer();
   }
 </script>
 
-<Dialogue titre={`Premiers pas avec ${identite.nom}`} fermer={() => void terminer()}>
+<Dialogue titre={`Premiers pas avec ${identite.nom}`} fermer={passer}>
   <ol class="etapes" aria-label="Étapes">
     {#each etapes as e, i (e.id)}
       <li class="encoche" class:active={i === rang} class:faite={i < rang} aria-current={i === rang ? 'step' : undefined}>
@@ -110,7 +140,7 @@
   {:else if etape?.id === 'reglages'}
     <Panneau titre="L'essentiel" accentue>
       <label class="ligne">
-        <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={() => void enregistrer()} />
+        <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={() => void enregistrerIci()} />
         Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)
       </label>
       {#if identite.enFond}
@@ -120,7 +150,7 @@
         </label>
       {/if}
       <label class="ligne">
-        <input type="checkbox" bind:checked={reglages.fond.actif} onchange={() => void enregistrer()} />
+        <input type="checkbox" bind:checked={reglages.fond.actif} onchange={() => void enregistrerIci()} />
         Afficher le fond animé
       </label>
     </Panneau>
@@ -144,11 +174,12 @@
   {/if}
 
   {#snippet pied()}
-    <Bouton genre="discret" onclick={() => void terminer()}>Passer</Bouton>
+    <p class="etat" class:erreur role="status">{etat}</p>
+    <Bouton genre="discret" onclick={passer}>Passer</Bouton>
     {#if derniere}
       <Bouton genre="principal" onclick={() => void terminer()}>Terminer</Bouton>
     {:else}
-      <Bouton genre="principal" onclick={() => (rang += 1)}>Suivant</Bouton>
+      <Bouton genre="principal" onclick={suivant}>Suivant</Bouton>
     {/if}
   {/snippet}
 </Dialogue>
@@ -217,5 +248,17 @@
 
   .non-repris {
     color: var(--ambre);
+  }
+
+  .etat {
+    flex: 1;
+    min-height: 1.5em;
+    margin: 0;
+    color: var(--texte-2);
+    overflow-wrap: anywhere;
+  }
+
+  .etat.erreur {
+    color: var(--rouge);
   }
 </style>

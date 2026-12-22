@@ -104,9 +104,12 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
 - [ ] Une sauvegarde se restaure depuis l'interface, après une sauvegarde de l'état actuel ; avant de restaurer, le
   dialogue montre les réglages qui changeraient.
 - [ ] « Désinstaller » retire le démarrage avec Windows, le raccourci et `programme\` ; les données restent, et
-  l'appli dit où elles sont.
+  l'appli dit où elles sont. Quelques secondes après la fermeture, `cache\desinstallation` a disparu aussi.
 - [ ] « Désinstaller » avec « Supprimer aussi mes données » cochée : une fois l'appli fermée,
   `%USERPROFILE%\.Aria-<Nom>` a disparu, et `%USERPROFILE%\.Aria` est intact.
+- [ ] Appli qui garde des dossiers (`Appli::garder_a_l_effacement`, `Appli::garder_selon`) : case cochée ou non, le bilan
+  les nomme avec ce qu'ils contiennent et ne conseille pas de supprimer le dossier entier ; case cochée, ils sont
+  toujours là une fois l'appli fermée.
 - [ ] Appli qui déclare des retraits (`Appli::a_la_desinstallation`) : le dialogue les annonce, chacun donne sa ligne
   au bilan et au journal, ce qu'elle avait posé a disparu, et un accord de Windows refusé n'arrête pas les autres.
 
@@ -154,7 +157,8 @@ Seulement ceux que la fiche déclare.
 - [ ] Démarrage avec Windows : la case suit l'état réel ; `--silencieux` démarre l'appli dans l'icône de notification.
 - [ ] Icône de notification : elle passe pleine, avec une ligne dans le bloc « État » de son menu, quand le métier de
   l'appli tourne, et redevient délavée quand il s'arrête ; chaque ligne propre à l'appli dans son menu fait ce qu'elle
-  dit, et une ligne pas encore possible est grisée.
+  dit, et une ligne pas encore possible est grisée. Une alerte que l'appli retire à l'ouverture (`sur_ouverture`)
+  quitte l'icône dès que la fenêtre revient.
 - [ ] Moteur local : le moteur démarre, répond, et une mise à jour hors de la plage acceptée n'est pas proposée.
 - [ ] Notifications : elles se coupent dans les réglages.
 - [ ] Raccourcis globaux : un conflit avec un autre programme est signalé.

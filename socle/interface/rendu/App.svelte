@@ -2,7 +2,8 @@
   Banc de rendu : une appli d'essai qui montre la fenêtre du socle avec des pages proches d'une vraie appli (un
   panneau accentué, une jauge, une ligne de boutons, un menu déroulant, des cases). Il ne fait partie d'aucune appli.
   Avec « ?menu » dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile) ; avec
-  « ?tache », une troisième pastille et une tâche longue au nom long chargent la barre du haut.
+  « ?tache », une troisième pastille et une tâche longue au nom long chargent la barre du haut ; avec « ?doublons »,
+  deux pastilles portent le même nom, et une famille celui de la famille du socle.
 -->
 <script lang="ts">
   import { emit } from '@tauri-apps/api/event';
@@ -10,6 +11,7 @@
   import Fenetre from '../src/Fenetre.svelte';
   import FichiersRecents from '../src/dialogues/FichiersRecents.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
+  import Case from '../src/composants/Case.svelte';
   import Jauge from '../src/composants/Jauge.svelte';
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
@@ -21,6 +23,8 @@
   import { taches } from '../src/taches.svelte';
   import logo from './logo.svg';
 
+  const parametresAdresse = new URLSearchParams(location.search);
+  const avecDoublons = parametresAdresse.has('doublons');
   const familles: Famille[] = [
     {
       titre: 'Travail',
@@ -30,8 +34,8 @@
         { id: 'editeur', titre: 'Éditeur', large: true, pleineHauteur: true, serree: true },
       ],
     },
+    ...(avecDoublons ? [{ titre: 'Appli', pages: [{ id: 'service', titre: 'Service' }] }] : []),
   ];
-  const parametresAdresse = new URLSearchParams(location.search);
   const avecMenu = parametresAdresse.has('menu');
   const avecTache = parametresAdresse.has('tache');
   const texteEditeur =
@@ -47,11 +51,18 @@
     (titre) => ({ id: titre, titre }),
   );
   let onglet = $state('Modèles');
+  // Six autres dans un volet de 360 px, comme à côté d'une conversation : la variante serrée.
+  const ongletsVolet = ['Environnement', 'Plan', 'Modifs', 'Artefact', 'Terminal', 'Arrière-plan'].map((titre) => ({
+    id: titre,
+    titre,
+  }));
+  let ongletVolet = $state('Plan');
 
   const pastilles: Pastille[] = [
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
     ...(avecTache ? [{ nom: 'Modèle', detail: 'chargement', ton: 'actif' } satisfies Pastille] : []),
+    ...(avecDoublons ? [{ nom: 'Moteur', detail: 'en marche', ton: 'actif' } satisfies Pastille] : []),
   ];
 
   // Une tâche longue en cours, comme le chargement d'un gros modèle : sa pastille s'ajoute aux autres.
@@ -95,6 +106,14 @@
         <option value="50">50</option>
       </select>
     </label>
+    <Case
+      cochee={reglages.lire('grille') === true}
+      onchange={(cochee) => reglages.ecrire('grille', cochee)}
+      aide="Visible à l'écran, jamais dans un document exporté."
+    >
+      Afficher la grille
+    </Case>
+    <Case cochee={false} desactive>Aimanter à la grille</Case>
   </Panneau>
 {/snippet}
 
@@ -140,6 +159,9 @@
         <Panneau titre="Texte"><p>Une page de travail déclarée large.</p></Panneau>
         <Panneau titre="Aperçu"><p>Ses deux panneaux tiennent côte à côte.</p></Panneau>
       </div>
+      <aside class="volet" aria-label="Volet étroit">
+        <SousOnglets onglets={ongletsVolet} bind:actif={ongletVolet} serree />
+      </aside>
       <div class="actions">
         <Bouton onclick={() => (recentsOuverts = true)}>Fichiers récents</Bouton>
       </div>
@@ -164,6 +186,7 @@
   }
 
   .ligne-reglage {
+    margin-bottom: 12px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -197,6 +220,14 @@
     justify-content: flex-end;
     gap: 10px;
     margin-top: 12px;
+  }
+
+  .volet {
+    width: 360px;
+    max-width: 100%;
+    padding: 10px;
+    border: 1px solid var(--ligne);
+    background: var(--panneau);
   }
 
   .deux {
