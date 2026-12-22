@@ -447,13 +447,16 @@ impl Appli {
 }
 
 /// Lance l'appli et ne rend la main qu'à sa fermeture. Une erreur de démarrage est montrée dans une boîte de
-/// dialogue de Windows, et l'exe s'arrête avec le code 1.
+/// dialogue de Windows, et l'exe s'arrête avec le code 1. C'en est une si le socle a servi avant de connaître
+/// l'identité de l'appli : `main` appelle alors [`identite::definir`] en première ligne, puis lance avec la même.
 pub fn lancer(identite: Identite, appli: Appli) {
     // Avant tout enregistrement, reprise et préparation de l'appli comprises.
     if appli.reglages_prives {
         crate::reglages::declarer_prives();
     }
-    let resultat = identite::definir(identite).and_then(|()| demarrer(appli));
+    let resultat = identite::definir(identite)
+        .and_then(|()| identite::verifier_definie_d_abord())
+        .and_then(|()| demarrer(appli));
     if let Err(message) = resultat {
         erreur_fatale::afficher(&message);
         std::process::exit(1);

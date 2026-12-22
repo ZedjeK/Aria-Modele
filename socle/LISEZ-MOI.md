@@ -39,7 +39,25 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 que l'appli n'a pas défini son identité (`identite::est_definie()`) : sinon le secret serait chiffré sous l'identité
 « Essai » des tests et ne se relirait plus une fois l'appli lancée. `fenetre::lancer` la définit ; un outil en ligne
 de commande de l'appli (diagnostic, essai) appelle `identite::definir` avant de toucher aux secrets, et ses tests
-aussi s'ils chiffrent avec la vraie DPAPI.
+aussi s'ils chiffrent avec la vraie DPAPI. Entre tests, l'ordre ne compte pas : chacun peut définir la même identité,
+même si un autre a déjà lu « Essai » (`http::configuration()` la met dans le `User-Agent`).
+
+**Le socle avant `fenetre::lancer`** : tant que l'identité n'est pas définie, il répond pour « Essai ».
+`Dossier::du_profil()` rend `.Aria-Essai`, et `installation::lancement` ne reconnaît pas l'exe de l'appli : il répond
+`Developpement`. Une appli qui s'en sert dans `main` définit donc son identité en première ligne, et lance avec la
+même :
+
+```rust
+fn main() {
+    // Un refus revient dans `fenetre::lancer`, qui le montre.
+    let _ = identite::definir(IDENTITE);
+    // … le socle répond maintenant pour l'appli …
+    fenetre::lancer(IDENTITE, appli());
+}
+```
+
+Si le socle a servi avant, `fenetre::lancer` refuse de démarrer et le dit : l'appli a pu garder un chemin de « Essai ».
+Un exe qui ne passe pas par `fenetre::lancer` peut faire ce contrôle lui-même (`identite::verifier_definie_d_abord`).
 
 **Moteur d'une appli lancée en administrateur** : `moteurs::a_lancer` refuse le dossier commun à une appli élevée.
 Donne-lui `fenetre::installation::est_eleve()`, sans fonction en option, jamais `false` en dur.

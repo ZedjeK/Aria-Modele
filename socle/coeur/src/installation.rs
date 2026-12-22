@@ -145,6 +145,9 @@ fn dossier_d_apercu(chemin: &Path) -> bool {
 }
 
 /// Ce que fait ce lancement de `exe`, `temporaire` étant le dossier temporaire de l'utilisateur.
+///
+/// L'exe livré se reconnaît au nom de l'appli : appelée avant `fenetre::lancer`, elle demande d'abord
+/// [`identite::definir`]. Sinon elle cherche l'exe de l'identité « Essai », et répond [`Lancement::Developpement`].
 pub fn lancement(exe: &Path, dossier: &Dossier, temporaire: Option<&Path>) -> Lancement {
     if place_de(exe, &dossier.programme()) == Place::Installee {
         return Lancement::Installee;
