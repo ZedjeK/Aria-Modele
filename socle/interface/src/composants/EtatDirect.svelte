@@ -7,13 +7,14 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { couleurTon, partRemplie, type Pastille } from '../menu';
+  import { clesPastilles, couleurTon, partRemplie, type Pastille } from '../menu';
 
   interface Props {
     pastilles: Pastille[];
   }
 
   let { pastilles }: Props = $props();
+  const cles = $derived(clesPastilles(pastilles));
 
   /** 0 : nom et détail ; 1 : sans le détail ; 2 : le point seul. */
   let niveau = $state(0);
@@ -43,7 +44,7 @@
 </script>
 
 <ul class={['etat-direct', `niveau-${niveau}`]} aria-label="État en direct" bind:this={liste}>
-  {#each pastilles as pastille (pastille.nom)}
+  {#each pastilles as pastille, i (cles[i])}
     <li title={`${pastille.nom} : ${pastille.detail}`} class:remplie={partRemplie(pastille.remplissage) !== undefined} style:--part={partRemplie(pastille.remplissage)}>
       <span class="point" style:background={couleurTon(pastille.ton)} style:color={couleurTon(pastille.ton)}></span>
       <span class="nom">{pastille.nom}</span>

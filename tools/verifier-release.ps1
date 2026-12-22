@@ -14,7 +14,8 @@ Contrôles :
   - il ne garde ni {VERSION}, ni {REPO_URL}, ni marqueur du modèle, ni commentaire HTML du modèle ;
   - il dit de décompresser le zip avant de lancer l'exe ;
   - LICENCES-TIERS.txt ne garde ni « à renseigner » ni « à compléter » ;
-  - avec un Cargo.lock, LICENCES-TIERS.txt porte son empreinte (liste des crates Rust à jour) ;
+  - avec un Cargo.lock, LICENCES-TIERS.txt porte son empreinte (liste des crates Rust à jour), sur une ligne
+    « Cargo.lock (SHA-256, fins de ligne LF) : <empreinte> », quel que soit l'outil qui génère la liste ;
   - aucune ligne du tableau de docs\FICHE.md ne garde « à renseigner ».
 
 À regarder, sans bloquer la version (la vitrine du dépôt) :
@@ -73,8 +74,9 @@ elseif ($licences -match '(?i)à renseigner|à compléter') {
     $problemes.Add("LICENCES-TIERS.txt garde « à renseigner » ou « à compléter ».")
 }
 
-# Avec un Cargo.lock, la liste des crates Rust (générée par tools\licences-rust.ps1) doit porter son empreinte : une
-# liste générée avant la dernière mise à jour des dépendances ne correspond plus à ce que l'exe embarque.
+# Avec un Cargo.lock, la liste des crates Rust (générée par tools\licences-rust.ps1, ou par l'outil de l'appli) doit
+# porter son empreinte : une liste générée avant la dernière mise à jour des dépendances ne correspond plus à ce que
+# l'exe embarque.
 $verrou = Join-Path $racine 'Cargo.lock'
 if ($null -ne $licences -and (Test-Path -LiteralPath $verrou -PathType Leaf)) {
     # Fins de ligne ramenées à LF : la même empreinte sous Windows et sous Linux.
@@ -83,11 +85,14 @@ if ($null -ne $licences -and (Test-Path -LiteralPath $verrou -PathType Leaf)) {
     try { $empreinte = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($texteVerrou)) | ForEach-Object { $_.ToString('x2') }) }
     finally { $sha.Dispose() }
     $ecrite = [regex]::Match($licences, 'Cargo\.lock \(SHA-256, fins de ligne LF\) : ([0-9a-f]{64})')
+    # Le script de la stack n'est nommé que s'il est là : une appli peut générer sa liste avec un autre outil.
+    $commande = 'la commande de licences de ce dépôt'
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'licences-rust.ps1') -PathType Leaf) { $commande = '.\tools\licences-rust.ps1' }
     if (-not $ecrite.Success) {
-        $problemes.Add("LICENCES-TIERS.txt n'a pas la liste des crates Rust : lance .\tools\licences-rust.ps1.")
+        $problemes.Add("LICENCES-TIERS.txt n'a pas la liste des crates Rust : lance $commande.")
     }
     elseif ($ecrite.Groups[1].Value -ne $empreinte) {
-        $problemes.Add("LICENCES-TIERS.txt ne correspond plus à Cargo.lock : relance .\tools\licences-rust.ps1.")
+        $problemes.Add("LICENCES-TIERS.txt ne correspond plus à Cargo.lock : relance $commande.")
     }
 }
 
