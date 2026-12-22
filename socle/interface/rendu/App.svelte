@@ -2,7 +2,8 @@
   Banc de rendu : une appli d'essai qui montre la fenêtre du socle avec des pages proches d'une vraie appli (un
   panneau accentué, une jauge, une ligne de boutons, un menu déroulant, des cases). Il ne fait partie d'aucune appli.
   Avec « ?menu » dans l'adresse, l'appli remplit aussi le menu latéral (une liste de conversations qui défile) ; avec
-  « ?tache », une troisième pastille et une tâche longue au nom long chargent la barre du haut.
+  « ?tache », une troisième pastille et une tâche longue au nom long chargent la barre du haut ; avec « ?doublons »,
+  deux pastilles portent le même nom, et une famille celui de la famille du socle.
 -->
 <script lang="ts">
   import { emit } from '@tauri-apps/api/event';
@@ -19,6 +20,8 @@
   import type { Pastille } from '../src/menu';
   import logo from './logo.svg';
 
+  const parametresAdresse = new URLSearchParams(location.search);
+  const avecDoublons = parametresAdresse.has('doublons');
   const familles: Famille[] = [
     {
       titre: 'Travail',
@@ -28,8 +31,8 @@
         { id: 'editeur', titre: 'Éditeur', large: true, pleineHauteur: true, serree: true },
       ],
     },
+    ...(avecDoublons ? [{ titre: 'Appli', pages: [{ id: 'service', titre: 'Service' }] }] : []),
   ];
-  const parametresAdresse = new URLSearchParams(location.search);
   const avecMenu = parametresAdresse.has('menu');
   const avecTache = parametresAdresse.has('tache');
   const texteEditeur =
@@ -56,6 +59,7 @@
     { nom: 'Disque', detail: '41 % libre', ton: 'actif' },
     { nom: 'Moteur', detail: 'en veille', ton: 'repos' },
     ...(avecTache ? [{ nom: 'Modèle', detail: 'chargement', ton: 'actif' } satisfies Pastille] : []),
+    ...(avecDoublons ? [{ nom: 'Moteur', detail: 'en marche', ton: 'actif' } satisfies Pastille] : []),
   ];
 
   // Une tâche longue en cours, comme le chargement d'un gros modèle : sa pastille s'ajoute aux autres.

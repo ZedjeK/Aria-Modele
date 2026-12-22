@@ -32,7 +32,11 @@
   let sauvegardes = $state<Sauvegarde[] | null>(null);
   let aRestaurer = $state<Sauvegarde | null>(null);
   let comparaison = $state<Comparaison | null>(null);
+  let comparaisonImpossible = $state(false);
   let restauration = $state(false);
+  /** L'erreur du dialogue de restauration : la ligne d'état de la page est cachée derrière lui. */
+  let echec = $state('');
+  let zoneEchec = $state<HTMLElement | null>(null);
   let texteDiagnostic = $state<string | null>(null);
   let zoneDiagnostic = $state<HTMLTextAreaElement | null>(null);
 
@@ -58,22 +62,33 @@
   async function proposer(sauvegarde: Sauvegarde) {
     aRestaurer = sauvegarde;
     comparaison = null;
+    comparaisonImpossible = false;
+    echec = '';
+    // Refermé, ou rouvert sur une autre copie pendant la lecture : la réponse n'est plus pour ce dialogue.
+    const attendue = () => aRestaurer?.nom === sauvegarde.nom;
     try {
-      comparaison = await comparerSauvegarde(sauvegarde.nom);
+      const lue = await comparerSauvegarde(sauvegarde.nom);
+      if (attendue()) comparaison = lue;
     } catch (e) {
-      signaler(messageErreur(e), true);
+      if (!attendue()) return;
+      comparaisonImpossible = true;
+      echec = messageErreur(e);
     }
   }
 
   async function restaurer(sauvegarde: Sauvegarde) {
     restauration = true;
+    echec = '';
     try {
       const fichier = await restaurerSauvegarde(sauvegarde.nom);
       signaler(`${fichier} restauré ; son état d'avant est gardé dans les sauvegardes.`);
       aRestaurer = null;
       await relire();
     } catch (e) {
-      signaler(messageErreur(e), true);
+      echec = messageErreur(e);
+      // Sous une longue comparaison, une erreur de plusieurs lignes finirait sous le bord de la fenêtre.
+      await tick();
+      zoneEchec?.scrollIntoView({ block: 'nearest' });
     } finally {
       restauration = false;
     }
@@ -164,7 +179,9 @@
     <Panneau titre="Ce qui sera remis" accentue>
       <p class="code">{aRestaurer.origine}</p>
       <p class="discret">depuis la copie <span class="code">{aRestaurer.nom}</span></p>
-      {#if comparaison === null}
+      {#if comparaisonImpossible}
+        <p class="discret">La comparaison avec l'état actuel n'a pas pu se faire.</p>
+      {:else if comparaison === null}
         <p class="discret">Comparaison avec l'état actuel…</p>
       {:else if !comparaison.json}
         <p class="discret">Ce fichier n'est pas un JSON lisible : pas de comparaison champ par champ.</p>
@@ -174,7 +191,7 @@
         <table>
           <thead><tr><th>Champ</th><th>Maintenant</th><th>Après restauration</th></tr></thead>
           <tbody>
-            {#each comparaison.differences as difference (difference.champ)}
+            {#each comparaison.differences as difference, i (i)}
               <tr>
                 <td class="code champ">{difference.champ}</td>
                 <td class="code"><div class="valeur">{difference.avant ?? '(absent)'}</div></td>
@@ -186,6 +203,7 @@
       {/if}
     </Panneau>
     {#snippet pied()}
+      <p class="echec" role="status" bind:this={zoneEchec}>{echec}</p>
       <Bouton genre="discret" desactive={restauration} onclick={() => (aRestaurer = null)}>Annuler</Bouton>
       <Bouton genre="principal" desactive={restauration} onclick={() => aRestaurer && void restaurer(aRestaurer)}>
         Restaurer
@@ -267,6 +285,15 @@
     justify-content: flex-end;
     gap: 12px;
     margin-top: 16px;
+  }
+
+  .echec {
+    flex: 1;
+    min-height: 1.5em;
+    margin: 0;
+    scroll-margin-bottom: 24px;
+    color: var(--rouge);
+    overflow-wrap: anywhere;
   }
 
   .diagnostic {

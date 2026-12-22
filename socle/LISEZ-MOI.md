@@ -413,7 +413,8 @@ Une fois la reprise faite, la fenêtre propose d'elle-même le rangement à son 
 ce sera alors au lancement suivant. Ensuite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste
 et sa taille. Le rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
 entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
-`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste. Un nom qui sortirait du dossier, ou
+`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque
+ouverture, et « Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
 
 ### Les arguments d'une ancienne version
@@ -560,8 +561,9 @@ hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 
 Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`). Il échoue si quelque chose déborde sur
 le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
-un point de la bande du haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
-dossier `rendu/` ne fait pas partie du paquet.
+un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
+le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, deux éléments du même nom. Les photos
+vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
 
@@ -647,8 +649,10 @@ L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu
 ### Pastille remplie et « Vérifier maintenant »
 
 Une pastille d'état peut montrer une part de ce qu'elle suit : `remplissage`, de 0 à 1 (la mémoire d'une carte
-graphique), teinte son fond. Les Paramètres ont un bouton « Vérifier maintenant », qui cherche une version à la demande
-de l'utilisateur, que la recherche au lancement soit cochée ou non.
+graphique), teinte son fond. Deux pastilles du même nom se montrent toutes les deux ; un `id` facultatif les distingue
+quand l'une peut partir avant l'autre (deux téléchargements), et chaque tâche longue a déjà le sien. Les Paramètres ont
+un bouton « Vérifier maintenant », qui cherche une version à la demande de l'utilisateur, que la recherche au lancement
+soit cochée ou non.
 
 ### Appli à une seule page
 
