@@ -24,9 +24,11 @@ Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dan
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée, et
      la référence est le tag qu'épingle l'appli ;
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
-      une écriture, et seule une réponse 404 vaut une absence ; verifier-socle.ps1 relit de même ;
+      une écriture, et seule une réponse 404 vaut une absence ; un brouillon part en préversion ou en version courante,
+      une préversion devient courante, et rien d'autre ne change ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
+      une appli neuve prépare la version qu'elle porte déjà ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
@@ -435,6 +437,21 @@ try {
     Verifier ($sortie -match "sections du squelette : Premiers pas") "une section du squelette retirée est signalée"
     [IO.File]::WriteAllText($readmeEssai, $readmeOrigine)
 
+    # Le rappel de la capture lit la section de la version. « Non publié » ne vaut qu'à défaut : preparer-version.ps1 en
+    # laisse un vide au-dessus de la version qu'il prépare.
+    [IO.File]::WriteAllText((Join-Path $c 'docs\capture.png'), '')
+    $changelogOrigine = Texte $c 'CHANGELOG.md'
+    $ajoute = "### Ajouté`n`n- Un écran.`n`n"
+    foreach ($cas in @(
+            @("## Non publié`n`n## 1.2.3`n`n$ajoute", $true, 'un « Non publié » vide au-dessus de la version : la capture est rappelée'),
+            @("## Non publié`n`n$ajoute", $true, 'sans section de la version : « Non publié » est lu'),
+            @("## Non publié`n`n$($ajoute)## 11.2.3`n`n$($ajoute)## 1.2.3`n`n### Corrigé`n`n- Un défaut.`n", $false, 'une version qui ne fait que corriger : aucun rappel, quoi que disent les autres sections'))) {
+        [IO.File]::WriteAllText((Join-Path $c 'CHANGELOG.md'), "# Journal`n`n$($cas[0])")
+        $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+        Verifier ($LASTEXITCODE -eq 0 -and ($sortie -match 'ajoute ou modifie quelque chose') -eq $cas[1]) $cas[2]
+    }
+    [IO.File]::WriteAllText((Join-Path $c 'CHANGELOG.md'), $changelogOrigine)
+
     # Une version d'essai (vX.Y.Z-essai.N, décision 0014) a ses propres notes et le même contrôle ; un autre suffixe, ou
     # un numéro d'essai nul, n'est pas un tag de version.
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3-essai.1 | Out-Host
@@ -666,6 +683,13 @@ try {
     $texte = [IO.File]::ReadAllText($publier)
     Verifier ($texte -notmatch "ConfirmImpact") 'aucune confirmation de PowerShell, dont le choix par défaut est « Oui »'
     Verifier (([regex]::Matches($texte, 'Confirmer-Version "')).Count -eq 2) 'le tag et la publication la demandent'
+    # Un contrôle est nommé par ce qu'il attend : manqué, il doit le dire, et non afficher sa réussite.
+    $fonctionVerifier = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier' }, $true)
+    $dit = & {
+        . ([scriptblock]::Create($fonctionVerifier.Extent.Text))
+        try { Verifier $false 'aucune modification en cours' } catch { $_.Exception.Message }
+    }
+    Verifier ($dit -match 'contrôle manqué.*aucune modification en cours') "un contrôle manqué se dit manqué ($dit)"
 
     # Un faux gh : il échoue avec les messages donnés, dans l'ordre, puis répond.
     $fonctionLancer = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lancer' }, $true)
@@ -707,6 +731,55 @@ try {
     # Sous Windows PowerShell 5.1, la sortie d'erreur redirigée d'un programme arrêterait les tests.
     & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -ExecutionPolicy Bypass -File $publier -Version 1.4.0 -Suivre -Publier 2>&1 | Out-Null }
     Verifier ($LASTEXITCODE -ne 0) '-Suivre et -Publier ensemble sont refusés'
+
+    # La publication jouée avec un faux gh, dans un dépôt jetable qui a la forme du modèle (aucun zip d'appli à ouvrir).
+    $depotPublie = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-publier-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($depotPublie)
+    New-Item -ItemType Directory -Path (Join-Path $depotPublie 'socle\coeur') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $depotPublie 'socle\coeur\Cargo.toml'), '')
+    # Renvoie les options de chaque écriture demandée à GitHub, puis le refus s'il y en a un.
+    function Jouer-Publication([string]$numero, [bool]$brouillon, [bool]$preversion, [hashtable]$reglages = @{}) {
+        $dits = New-Object Collections.Generic.List[string]
+        foreach ($nom in 'Verifier', 'Juger-Release', 'Publier-Release') {
+            $f = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nom }, $true)
+            if ($null -ne $f) { . ([scriptblock]::Create($f.Extent.Text)) }
+        }
+        function Lire-Release {
+            $fichiers = @([pscustomobject]@{ name = 'paquet.tgz' }, [pscustomobject]@{ name = 'paquet.tgz.sha256' })
+            [pscustomobject]@{ draft = $brouillon -and $dits.Count -eq 0; prerelease = $preversion; assets = $fichiers; html_url = '' }
+        }
+        function Confirmer-Version { return -not $reglages['Refuser'] }
+        function Lancer {
+            $demande = $args[1]
+            if ($demande[1] -eq 'download') {
+                $paquet = Join-Path $demande[[Array]::IndexOf($demande, '--dir') + 1] 'paquet.tgz'
+                [IO.File]::WriteAllText($paquet, 'x')
+                [IO.File]::WriteAllText("$paquet.sha256", (Get-FileHash -LiteralPath $paquet -Algorithm SHA256).Hash)
+            }
+            elseif ($demande[1] -eq 'edit') {
+                $dits.Add(($demande | Select-Object -Skip 5) -join ' ')
+                if ($reglages['Couper']) { throw 'connexion coupée' }
+            }
+            elseif ($demande[0] -eq 'api') { "v$numero" }
+        }
+        Set-Variable -Name racine -Value $depotPublie
+        Set-Variable -Name tag -Value "v$numero"
+        Set-Variable -Name essai -Value ($numero -match 'essai')
+        Set-Variable -Name AttendreChecks -Value $false
+        try { Publier-Release 'essai/essai' ([bool]$reglages['Prerelease']) $false 6>$null }
+        catch { $dits.Add("refus : $($_.Exception.Message)") }
+        return $dits -join ' | '
+    }
+    Verifier ((Jouer-Publication '1.4.0' $true $false @{ Prerelease = $true }) -ceq '--draft=false --prerelease') 'un brouillon part en préversion avec -Prerelease'
+    Verifier ((Jouer-Publication '1.4.0' $true $false) -ceq '--draft=false') 'un brouillon part en version courante sans -Prerelease'
+    Verifier ((Jouer-Publication '1.4.0' $false $true) -ceq '--prerelease=false --latest') 'une préversion publiée devient la version courante'
+    Verifier ((Jouer-Publication '1.4.0' $false $true @{ Refuser = $true }) -ceq '') 'sans confirmation, elle reste en préversion'
+    Verifier ((Jouer-Publication '1.4.0' $false $true @{ Couper = $true }) -ceq '--prerelease=false --latest | refus : connexion coupée') 'une écriture coupée n''est pas refaite'
+    foreach ($cas in @(@('1.4.0', $false, @{}, 'une version déjà courante ne se republie pas'),
+            @('1.4.0', $true, @{ Prerelease = $true }, 'une préversion publiée ne repart pas en préversion'),
+            @('1.4.0-essai.1', $true, @{}, 'une version d''essai ne devient jamais la version courante'))) {
+        Verifier ((Jouer-Publication $cas[0] $false $cas[1] $cas[2]) -match '\Arefus : .*contrôle manqué.*brouillon') $cas[3]
+    }
 
     # verifier-socle.ps1 lit le modèle fichier par fichier : même règle, avec un faux gh.
     $arbreSocle = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\verifier-socle.ps1'), [ref]$null, [ref]$null)
@@ -755,6 +828,9 @@ try {
     Verifier ((Texte $c 'docs\MODELE-JOURNAL.md') -match '(?m)^## v99\.0\.0\r?$') "modèle : le journal a sa section"
     & $hote -NoProfile -ExecutionPolicy Bypass -File $preparer -Version 99.0.1 | Out-Host
     Verifier ($LASTEXITCODE -ne 0) "un dépôt aux modifications en cours est refusé"
+    $refus = ''
+    try { & $preparer -Version 99.0.0 -Montrer *>&1 | Out-Null } catch { $refus = $_.Exception.Message }
+    Verifier ($refus -match 'déjà en version 99\.0\.0') "modèle : sa version actuelle est refusée"
 
     # Une appli réduite à ce que le script lit, avec la version.ps1 de la stack rust-tauri.
     $a = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-appli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -771,6 +847,18 @@ try {
     # Cette appli a un Cargo.lock, mais pas tools\licences-rust.ps1 : la liste des crates reste à régénérer, et c'est dit
     # (#292). Un avertissement est coupé à la largeur de la console : les blancs sont ramenés à un seul.
     $preparerAppli = Join-Path $a 'tools\preparer-version.ps1'
+    # Une appli neuve porte déjà le numéro de sa première release : il se prépare, tant qu'il n'a pas ses notes.
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.1.0 | Out-String
+    Write-Host $sortie
+    $relatif = 'docs\releases\v0.1.0.md'
+    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $a $relatif)) -and (Texte $a $relatif).Contains('- Une nouveauté accentuée.')) "appli neuve : sa version actuelle se prépare, notes comprises"
+    $changes = @(git -C $a status --porcelain --untracked-files=all | ForEach-Object { $_.Substring(3) } | Sort-Object)
+    Verifier (($changes -join ' ') -ceq 'CHANGELOG.md docs/releases/v0.1.0.md' -and $sortie -notmatch '(?m)^  Cargo\.') "appli neuve : ni Cargo.toml ni Cargo.lock ne changent, et ils ne sont pas annoncés ($($changes -join ', '))"
+    $refus = ''
+    try { & $preparerAppli -Version 0.1.0 -Montrer *>&1 | Out-Null } catch { $refus = $_.Exception.Message }
+    Verifier ($refus -match 'déjà en version 0\.1\.0.*v0\.1\.0\.md') "une version qui a ses notes est refusée, et le refus les nomme"
+    git -C $a restore .
+    git -C $a clean -fdq
     $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 -Montrer | Out-String
     Write-Host $sortie
     Verifier ($LASTEXITCODE -eq 0 -and -not (git -C $a status --porcelain)) "appli : -Montrer n'écrit rien"

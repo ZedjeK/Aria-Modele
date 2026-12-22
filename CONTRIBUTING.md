@@ -108,17 +108,19 @@ La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y
 2. `.\tools\verifier-release.ps1 -Tag vX.Y.Z` vérifie les notes, la fiche et les licences.
 3. Le tag `vX.Y.Z`, posé sur le commit de fusion dans `main`, déclenche `release.yml` : tests, exe, zip, empreinte,
    attestation de provenance, puis une release en **brouillon**. Aucun workflow ne publie.
-4. Publication d'abord en prerelease, pour essayer la version sans l'annoncer : l'appli ne lit que la dernière
-   version publiée hors prerelease.
-5. Puis passage en version courante.
+4. `.\tools\publier.ps1 -Version X.Y.Z -Publier -Prerelease` publie d'abord en prerelease, pour essayer la version sans
+   l'annoncer : l'appli ne lit que la dernière version publiée hors prerelease.
+5. La recette (`docs/RECETTE.md`) cochée, la même commande sans `-Prerelease` la passe en version courante : les
+   utilisateurs sont prévenus. Les dernières cases de la recette se jouent juste après.
 
 `.\tools\publier.ps1 -Version X.Y.Z` pose le tag après ses contrôles et suit les runs ; si le réseau coupe le suivi,
 `-Suivre` le reprend sans toucher au tag.
 
-`.\tools\publier.ps1 -Version X.Y.Z -Publier` contrôle le brouillon avant de publier : empreintes, attestation, contenu
-du zip et manifeste de l'exe ; avec `-Secrets`, il lance aussi l'exe dans un profil jetable. Ajoute `-WhatIf` pour les
-contrôles seuls. Une appli qui livre exprès un fichier hors de `fichiers.txt` (ou dans un sous-dossier) le déclare dans
-`tools\zip-en-plus.txt`, un chemin par ligne depuis le dossier du zip : le contrôle l'accepte, sans l'extraire.
+Avec `-Publier`, il contrôle la release avant d'y toucher, aux étapes 4 et 5 : empreintes, attestation, contenu du zip
+et manifeste de l'exe ; avec `-Secrets`, il lance aussi l'exe dans un profil jetable. Ajoute `-WhatIf` pour les
+contrôles seuls. Sans `-Prerelease`, un brouillon devient courant tout de suite. Une appli qui livre exprès un fichier
+hors de `fichiers.txt` (ou dans un sous-dossier) le déclare dans `tools\zip-en-plus.txt`, un chemin par ligne depuis le
+dossier du zip : le contrôle l'accepte, sans l'extraire.
 
 Essai à blanc, sans tag : `gh workflow run Release --ref main` construit le zip et liste ce qui manque encore.
 

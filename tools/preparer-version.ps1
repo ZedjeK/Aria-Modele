@@ -16,7 +16,8 @@ Dans le dépôt modèle : les deux versions du socle, leurs verrous (squelette c
 docs\MODELE-JOURNAL.md, avec une ligne par PR depuis le dernier tag et des « [à compléter] » à remplir : publier.ps1
 refuse le tag tant qu'il en reste un.
 
-Une version d'essai (X.Y.Z-essai.N) ne touche pas au CHANGELOG.
+Une version d'essai (X.Y.Z-essai.N) ne touche pas au CHANGELOG. La version actuelle d'une appli se prépare aussi, tant
+qu'elle n'a pas ses notes : c'est la première release d'une appli neuve.
 
 Rien n'est commité ni poussé. Le dépôt doit être propre au départ : « git restore . » puis « git clean -n » annulent.
 
@@ -142,7 +143,11 @@ function Preparer-Appli {
     $trouve = if ($null -ne $cargo) { [regex]::Match($cargo, $motif) } else { $null }
     if ($null -eq $trouve -or -not $trouve.Success) { throw 'Version introuvable dans [workspace.package] de Cargo.toml.' }
     $ancienne = $trouve.Groups['numero'].Value
-    Verifier-Ordre $ancienne
+    $relatifNotes = "docs\releases\$tag.md"
+    $notesPretes = $null -ne (Lire $relatifNotes)
+    # Une appli neuve porte déjà le numéro de sa première release : il se prépare tel quel, tant qu'il n'a pas ses notes.
+    if ($ancienne -cne $Version) { Verifier-Ordre $ancienne }
+    elseif ($notesPretes) { throw "Le dépôt est déjà en version $Version, et $relatifNotes existe : donne la version suivante." }
     Remplacer-Numero 'Cargo.toml' $motif 1
 
     $verrou = Lire 'Cargo.lock'
@@ -173,9 +178,8 @@ function Preparer-Appli {
         }
     }
 
-    $relatif = "docs\releases\$tag.md"
-    if ($null -ne (Lire $relatif)) {
-        Write-Warning "$relatif existe déjà : gardé tel quel."
+    if ($notesPretes) {
+        Write-Warning "$relatifNotes existe déjà : gardé tel quel."
         return
     }
     $modele = Lire '.github\release-notes.md'
@@ -191,7 +195,7 @@ function Preparer-Appli {
         $contenu = $section.Groups[1]
         $notes = $notes.Remove($contenu.Index, $contenu.Length).Insert($contenu.Index, "$fin$($nouveautes -join $fin)$fin$fin")
     }
-    $aEcrire[$relatif] = $notes
+    $aEcrire[$relatifNotes] = $notes
 }
 
 $modifs = Lancer-Git @('status', '--porcelain')
@@ -202,6 +206,8 @@ if (-not $Montrer -and $modifs.Count -gt 0) {
 
 $dansLeModele = Test-Path -LiteralPath (Join-Path $racine 'socle\coeur\Cargo.toml') -PathType Leaf
 if ($dansLeModele) { Preparer-Modele } else { Preparer-Appli }
+# Un numéro préparé tel quel laisse Cargo.toml et Cargo.lock comme ils sont.
+foreach ($relatif in @($aEcrire.Keys)) { if ($aEcrire[$relatif] -ceq (Lire $relatif)) { $aEcrire.Remove($relatif) } }
 
 Write-Host "Version $Version, fichiers $(if ($Montrer) { 'qui changeraient' } else { 'préparés' }) :"
 foreach ($relatif in $aEcrire.Keys) { Write-Host "  $relatif" }
