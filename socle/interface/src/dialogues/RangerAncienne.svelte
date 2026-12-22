@@ -49,7 +49,8 @@
   {#if bilan === null}
     <ASavoir>
       Rien n'est supprimé : tout est déplacé dans <span class="code">sauvegardes\ancienne-version-…</span>, d'où tu
-      peux le remettre à la main. Les entrées de démarrage y sont notées avant d'être retirées.
+      peux le remettre à la main. Les entrées de démarrage y sont notées avant d'être retirées, ou reprises au nom de
+      l'appli.
     </ASavoir>
 
     {#if apercu.avertissement}

@@ -32,6 +32,9 @@ pub struct Identite {
 /// Les réglages propres de l'appli sont-ils privés (`Appli::diagnostic_sans_reglages_propres`) ?
 pub struct ReglagesPrives(pub bool);
 
+/// L'appli reprend-elle à son nom le démarrage avec Windows de l'ancienne version (`Appli::reprendre_demarrage`) ?
+pub struct DemarrageRepris(pub bool);
+
 /// Un dossier gardé à l'effacement des données.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,10 +252,18 @@ pub fn bilan_reprise(etat: State<'_, Etat>) -> Option<reprise::Bilan> {
 /// Ce qui reste de l'ancienne version, si l'appli en déclare (`Appli::ancienne_version`) ; rien sinon. Hors du fil
 /// de l'interface : les tailles et la liste des processus se lisent sur le disque et dans Windows.
 #[tauri::command(async, rename = "socle_apercu_ancienne_version")]
-pub fn apercu_ancienne_version(etat: State<'_, Etat>) -> Option<ancienne_version::Apercu> {
+pub fn apercu_ancienne_version(
+    etat: State<'_, Etat>,
+    repris: State<'_, DemarrageRepris>,
+) -> Option<ancienne_version::Apercu> {
+    let apercu = if repris.0 {
+        ancienne_version::apercu_en_reprenant
+    } else {
+        ancienne_version::apercu
+    };
     etat.ancienne.as_ref().map(|restes| ancienne_version::Apercu {
         avertissement: etat.avertissement_ancienne.clone(),
-        ..ancienne_version::apercu(&etat.dossier, restes)
+        ..apercu(&etat.dossier, restes)
     })
 }
 
@@ -267,12 +278,25 @@ pub fn ancienne_version_proposee(etat: State<'_, Etat>) -> Result<(), String> {
 /// Range ce qui reste de l'ancienne version dans `sauvegardes\ancienne-version-<date>\`, à la demande de
 /// l'utilisateur ; rien n'est supprimé.
 #[tauri::command(async, rename = "socle_ranger_ancienne_version")]
-pub fn ranger_ancienne_version(etat: State<'_, Etat>) -> Result<ancienne_version::Rangement, String> {
+pub fn ranger_ancienne_version(
+    app: AppHandle,
+    etat: State<'_, Etat>,
+    repris: State<'_, DemarrageRepris>,
+) -> Result<ancienne_version::Rangement, String> {
     let restes = etat
         .ancienne
         .as_ref()
         .ok_or_else(|| "cette appli ne déclare pas d'ancienne version".to_owned())?;
-    ancienne_version::ranger(&etat.dossier, restes).map_err(|e| format!("rien n'a été rangé : {e}"))
+    let range = if repris.0 {
+        let range = ancienne_version::ranger_en_reprenant(&etat.dossier, restes);
+        // « Démarrer avec Windows » a pu passer au nom de l'appli : sa case et l'alerte de l'icône se relisent.
+        super::icone::relire_demarrage(&app);
+        let _ = app.emit_to(super::icone::MENU, "etat-icone", ());
+        range
+    } else {
+        ancienne_version::ranger(&etat.dossier, restes)
+    };
+    range.map_err(|e| format!("rien n'a été rangé : {e}"))
 }
 
 /// Les modules en option activés, par leur nom.

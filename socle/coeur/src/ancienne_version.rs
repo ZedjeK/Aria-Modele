@@ -4,7 +4,8 @@
 //!
 //! L'appli déclare ces restes ([`Restes`]) ; le socle ne range rien de lui-même. Avec l'accord de l'utilisateur,
 //! tout est déplacé dans `sauvegardes\ancienne-version-<date>\` : rien n'est supprimé, tout se restaure à la main.
-//! Les entrées de démarrage y sont notées (`demarrage.json`) avant d'être retirées.
+//! Les entrées de démarrage y sont notées (`demarrage.json`) avant d'être retirées. Celle qui lance déjà l'exe installé
+//! peut passer au nom de l'appli au lieu de partir, si l'appli le demande ([`ranger_en_reprenant`]).
 //!
 //! Garde-fous : rien tant que la reprise n'est pas faite (témoin de [`crate::reprise`]), ni tant qu'un processus
 //! tourne depuis un reste ; un nom qui sortirait du dossier, ou que le socle gère (réglages, journal, sauvegardes,
@@ -22,7 +23,7 @@ use crate::donnees::{
     DOSSIER_CACHE, DOSSIER_PROGRAMME, DOSSIER_SAUVEGARDES, DOSSIER_SECRETS, FICHIER_JOURNAL, FICHIER_RECENTS,
     FICHIER_REGLAGES,
 };
-use crate::{Dossier, demarrage, installation, journal, reprise};
+use crate::{Dossier, demarrage, identite, installation, journal, reprise};
 
 /// Le début du nom du dossier de rangement, dans `sauvegardes\`.
 pub const PREFIXE: &str = "ancienne-version-";
@@ -30,7 +31,7 @@ pub const PREFIXE: &str = "ancienne-version-";
 /// Le bilan écrit dans le dossier de rangement.
 pub const NOTE: &str = "rangement.json";
 
-/// Les entrées de démarrage retirées, notées dans le dossier de rangement.
+/// Les entrées de démarrage retirées ou reprises, notées dans le dossier de rangement.
 pub const NOTE_DEMARRAGE: &str = "demarrage.json";
 
 /// Ce que l'ancienne version a laissé, déclaré par l'appli (`Appli::ancienne_version`).
@@ -42,6 +43,7 @@ pub struct Restes {
     pub ailleurs: Vec<PathBuf>,
     /// Noms des entrées de démarrage avec Windows (`HKCU\…\Run`) de l'ancienne version, quand ils diffèrent du nom
     /// de l'appli. Celle qui porte le nom de l'appli est reprise par l'exe installé (`demarrage::windows::suivre`).
+    /// Elles sont retirées ; `Appli::reprendre_demarrage` garde le démarrage de celle qui lance déjà l'exe installé.
     pub demarrage: Vec<String>,
 }
 
@@ -113,6 +115,22 @@ pub struct Rangement {
 pub struct EntreeDemarrage {
     pub nom: String,
     pub commande: String,
+}
+
+/// Une ligne de `demarrage.json` pour une appli qui reprend le démarrage : l'entrée, et de quoi la remettre comme elle
+/// était.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NoteDemarrage {
+    #[serde(flatten)]
+    entree: EntreeDemarrage,
+    /// Ce que Windows en notait sous `StartupApproved` (premier octet impair : désactivée), dans la forme d'un fichier
+    /// `.reg` ; absent s'il n'en notait rien.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    etat: Option<String>,
+    /// Le nom sous lequel l'entrée est reprise ; absent si elle est retirée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reprise_sous: Option<&'static str>,
 }
 
 /// Un chemin sous une forme qui se compare, qu'il existe ou non. Le plus long de ses ancêtres qui existe est canonisé
@@ -250,9 +268,91 @@ fn lances_depuis(chemins: &[PathBuf], processus: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// Les entrées de démarrage de l'utilisateur, une à une, pour en reprendre une : leur commande sous `Run`, et l'état
+/// que Windows en note sous `StartupApproved` (rien tant que l'utilisateur n'y a pas touché).
+pub(crate) trait Registre {
+    fn commande(&self, nom: &str) -> io::Result<Option<String>>;
+    fn etat(&self, nom: &str) -> io::Result<Option<Vec<u8>>>;
+    /// Écrit la commande, ou retire l'entrée.
+    fn poser_commande(&self, nom: &str, commande: Option<&str>) -> io::Result<()>;
+    /// Écrit l'état, ou le retire.
+    fn poser_etat(&self, nom: &str, etat: Option<&[u8]>) -> io::Result<()>;
+}
+
 /// Ce qui reste de l'ancienne version, et ce qui empêcherait de le ranger.
 pub fn apercu(dossier: &Dossier, restes: &Restes) -> Apercu {
-    apercu_avec(dossier, restes, demarrage::CLE_RUN, &systeme::processus())
+    apercu_avec(dossier, restes, demarrage::CLE_RUN, &systeme::processus(), None)
+}
+
+/// [`apercu`], pour une appli qui reprend à son nom le démarrage avec Windows de l'ancienne version : l'entrée reprise
+/// le dit (voir [`ranger_en_reprenant`]).
+pub fn apercu_en_reprenant(dossier: &Dossier, restes: &Restes) -> Apercu {
+    apercu_avec(
+        dossier,
+        restes,
+        demarrage::CLE_RUN,
+        &systeme::processus(),
+        registre_de(dossier),
+    )
+}
+
+/// L'appli peut-elle reprendre à son nom le démarrage de l'ancienne version ? Pas si elle n'est pas en arrière-plan :
+/// elle n'a pas de case pour montrer ce démarrage ni pour le couper. Ni si elle est élevée en permanence : Windows ne
+/// lance pas un tel exe depuis `Run`, son démarrage est une tâche planifiée.
+fn demarrage_se_reprend(en_fond: bool, dossier: &Dossier) -> bool {
+    en_fond && dossier.reserve().is_none()
+}
+
+/// Les entrées de démarrage de l'utilisateur, si l'appli peut en reprendre une.
+fn registre_de(dossier: &Dossier) -> Option<&'static dyn Registre> {
+    demarrage_se_reprend(identite::en_fond(), dossier).then_some(&systeme::CLES)
+}
+
+/// Une entrée de démarrage de l'ancienne version, vue par une appli qui peut en reprendre une.
+struct Entree {
+    nom: String,
+    commande: String,
+    etat: Option<Vec<u8>>,
+    /// Elle passe au nom de l'appli ; les autres sont retirées.
+    reprise: bool,
+}
+
+impl Entree {
+    fn active(&self) -> bool {
+        demarrage::est_actif(Some(&self.commande), self.etat.as_deref())
+    }
+}
+
+fn exe_installe(dossier: &Dossier) -> PathBuf {
+    dossier.programme().join(installation::nom_exe())
+}
+
+/// Les entrées déclarées encore là. Une seule passe au nom de l'appli : une qui lance déjà l'exe installé, et de
+/// plusieurs, la première activée. Aucune si l'appli a déjà la sienne, qui l'emporte.
+fn entrees_a_ranger(dossier: &Dossier, restes: &Restes, registre: &dyn Registre) -> io::Result<Vec<Entree>> {
+    let mut entrees = Vec::new();
+    for nom in &restes.demarrage {
+        if let Some(commande) = registre.commande(nom)? {
+            entrees.push(Entree {
+                nom: nom.clone(),
+                commande,
+                etat: registre.etat(nom)?,
+                reprise: false,
+            });
+        }
+    }
+    let sienne = registre.commande(demarrage::nom_valeur())?;
+    if sienne.is_none_or(|commande| commande.trim().is_empty()) {
+        let installe = exe_installe(dossier);
+        let choisie = entrees
+            .iter_mut()
+            .filter(|entree| demarrage::lance(&entree.commande, &installe))
+            .min_by_key(|entree| !entree.active());
+        if let Some(entree) = choisie {
+            entree.reprise = true;
+        }
+    }
+    Ok(entrees)
 }
 
 pub(crate) fn apercu_avec(
@@ -260,6 +360,7 @@ pub(crate) fn apercu_avec(
     restes: &Restes,
     cle_run: &str,
     processus: &[PathBuf],
+    registre: Option<&dyn Registre>,
 ) -> Apercu {
     let mut liste = Vec::new();
     for chemin in restes.chemins(dossier) {
@@ -277,16 +378,31 @@ pub(crate) fn apercu_avec(
             taille: taille(&chemin),
         });
     }
-    for nom in &restes.demarrage {
-        if let Some(commande) = systeme::lire_demarrage(cle_run, nom) {
-            liste.push(Reste {
-                genre: Genre::Demarrage,
-                chemin: nom.clone(),
-                detail: commande,
-                taille: 0,
-            });
-        }
-    }
+    let demarrages: Vec<(String, String)> =
+        match registre.and_then(|registre| entrees_a_ranger(dossier, restes, registre).ok()) {
+            Some(entrees) => entrees
+                .into_iter()
+                .map(|entree| {
+                    let suite = if entree.reprise {
+                        ", repris au nom de l'appli"
+                    } else {
+                        ""
+                    };
+                    (entree.nom, format!("{}{suite}", entree.commande))
+                })
+                .collect(),
+            None => restes
+                .demarrage
+                .iter()
+                .filter_map(|nom| Some((nom.clone(), systeme::lire_demarrage(cle_run, nom)?)))
+                .collect(),
+        };
+    liste.extend(demarrages.into_iter().map(|(nom, detail)| Reste {
+        genre: Genre::Demarrage,
+        chemin: nom,
+        detail,
+        taille: 0,
+    }));
     Apercu {
         reprise_faite: reprise::bilan(dossier).is_some(),
         en_cours: lances_depuis(&restes.chemins(dossier), processus),
@@ -395,7 +511,166 @@ fn deplacer_en_copiant(de: &Path, vers: &Path) -> io::Result<()> {
 /// Les restes sont refusés ([`Restes::verifier`]), la reprise n'est pas faite, un processus tourne depuis un reste,
 /// ou le dossier de rangement ne peut pas être écrit : rien n'est rangé.
 pub fn ranger(dossier: &Dossier, restes: &Restes) -> Result<Rangement, String> {
-    ranger_avec(dossier, restes, demarrage::CLE_RUN, &systeme::processus())
+    ranger_avec(dossier, restes, demarrage::CLE_RUN, &systeme::processus(), None)
+}
+
+/// [`ranger`], pour une appli qui reprend à son nom le démarrage avec Windows de l'ancienne version
+/// (`Appli::reprendre_demarrage`). L'entrée déclarée qui lance déjà l'exe installé, sous un autre nom, passe au nom de
+/// l'appli, activée ou désactivée comme elle l'était ; elle n'est retirée qu'une fois la nouvelle écrite et relue.
+///
+/// L'entrée est retirée, comme par [`ranger`], si l'appli a déjà la sienne, si elle n'est pas en arrière-plan ou si
+/// elle est élevée en permanence.
+///
+/// # Errors
+/// Celles de [`ranger`], ou des entrées de démarrage qui ne se lisent pas : rien n'est rangé.
+pub fn ranger_en_reprenant(dossier: &Dossier, restes: &Restes) -> Result<Rangement, String> {
+    ranger_avec(
+        dossier,
+        restes,
+        demarrage::CLE_RUN,
+        &systeme::processus(),
+        registre_de(dossier),
+    )
+}
+
+/// Note les entrées de démarrage dans le dossier de rangement, avant d'en changer une.
+fn noter_demarrage(cible: &Path, entrees: &impl Serialize) -> Result<(), String> {
+    let note = serde_json::to_string_pretty(entrees).map_err(|e| e.to_string())?;
+    crate::donnees::ecrire_entier(&cible.join(NOTE_DEMARRAGE), note.as_bytes())
+        .map_err(|e| format!("les entrées de démarrage n'ont pas pu être notées : {e}"))
+}
+
+/// Écrit l'entrée au nom de l'appli, puis la relit. L'état d'abord : sans lui, une entrée désactivée démarrerait.
+///
+/// # Errors
+/// Une écriture refusée, ou une entrée relue autrement qu'écrite : ce qui était là avant est remis.
+fn reprendre_entree(registre: &dyn Registre, commande: &str, etat: Option<&[u8]>) -> io::Result<()> {
+    let nom = demarrage::nom_valeur();
+    let (commande_avant, etat_avant) = (registre.commande(nom)?, registre.etat(nom)?);
+    let ecrite = registre
+        .poser_etat(nom, etat)
+        .and_then(|()| registre.poser_commande(nom, Some(commande)))
+        .and_then(|()| {
+            let relue = (registre.commande(nom)?, registre.etat(nom)?);
+            if (relue.0.as_deref(), relue.1.as_deref()) == (Some(commande), etat) {
+                Ok(())
+            } else {
+                Err(io::Error::other("l'entrée relue n'est pas celle écrite"))
+            }
+        });
+    ecrite.map_err(|e| {
+        // La commande avant l'état, pour la même raison qu'à l'écriture.
+        let remise = registre
+            .poser_commande(nom, commande_avant.as_deref())
+            .and_then(|()| registre.poser_etat(nom, etat_avant.as_deref()));
+        match remise {
+            Ok(()) => e,
+            Err(suite) => io::Error::other(format!("{e} ; la nouvelle n'a pas pu être défaite : {suite}")),
+        }
+    })
+}
+
+/// Retire une entrée, puis son état : dans l'autre ordre, une entrée désactivée qui reste redémarrerait.
+///
+/// # Errors
+/// Ce qui en reste, en clair.
+fn retirer_entree(registre: &dyn Registre, nom: &str) -> Result<(), String> {
+    registre
+        .poser_commande(nom, None)
+        .map_err(|e| format!("l'ancienne entrée n'a pas pu être retirée : {e}"))?;
+    registre.poser_etat(nom, None).map_err(|e| {
+        format!("l'ancienne entrée est retirée, mais pas la note que Windows en garde (sans effet) : {e}")
+    })
+}
+
+/// Note les entrées de démarrage, puis les retire, sauf celle qui passe au nom de l'appli. Où que l'opération s'arrête,
+/// l'exe installé démarre comme l'utilisateur l'avait choisi : au pire deux entrées de même état le lancent, et le
+/// rangement suivant retire l'ancienne.
+fn ranger_le_demarrage(
+    dossier: &Dossier,
+    registre: &dyn Registre,
+    entrees: &[Entree],
+    cible: &Path,
+    bilan: &mut Rangement,
+) -> Result<(), String> {
+    if entrees.is_empty() {
+        return Ok(());
+    }
+    let notes: Vec<NoteDemarrage> = entrees
+        .iter()
+        .map(|entree| NoteDemarrage {
+            entree: EntreeDemarrage {
+                nom: entree.nom.clone(),
+                commande: entree.commande.clone(),
+            },
+            etat: entree.etat.as_ref().map(|octets| {
+                let octets: Vec<String> = octets.iter().map(|octet| format!("{octet:02x}")).collect();
+                octets.join(",")
+            }),
+            reprise_sous: entree.reprise.then(demarrage::nom_valeur),
+        })
+        .collect();
+    noter_demarrage(cible, &notes)?;
+    let commande = demarrage::commande_pour(&exe_installe(dossier));
+    for entree in entrees {
+        let nom = format!("démarrage avec Windows « {} »", entree.nom);
+        let fait = if entree.reprise {
+            if let Err(e) = reprendre_entree(registre, &commande, entree.etat.as_deref()) {
+                bilan.non_ranges.push(format!(
+                    "{nom} : pas repris au nom de l'appli, l'entrée reste telle quelle : {e}"
+                ));
+                continue;
+            }
+            let fait = format!(
+                "{nom} repris au nom de l'appli (« {} »), toujours {}",
+                demarrage::nom_valeur(),
+                if entree.active() { "activé" } else { "désactivé" }
+            );
+            // Sans attendre le bilan : un arrêt pendant que les fichiers se rangent laisse cette ligne.
+            journal::consigner(dossier, "ancienne version", &fait);
+            fait
+        } else {
+            format!("{nom} ({})", entree.commande)
+        };
+        match retirer_entree(registre, &entree.nom) {
+            Ok(()) => bilan.ranges.push(fait),
+            Err(e) => bilan.non_ranges.push(format!("{fait} ; {e}")),
+        }
+    }
+    Ok(())
+}
+
+/// Note les entrées de démarrage, puis les retire.
+fn retirer_le_demarrage(
+    cle_run: &str,
+    restes: &[Reste],
+    cible: &Path,
+    bilan: &mut Rangement,
+) -> Result<(), String> {
+    let entrees: Vec<EntreeDemarrage> = restes
+        .iter()
+        .filter(|r| r.genre == Genre::Demarrage)
+        .map(|r| EntreeDemarrage {
+            nom: r.chemin.clone(),
+            commande: r.detail.clone(),
+        })
+        .collect();
+    if entrees.is_empty() {
+        return Ok(());
+    }
+    noter_demarrage(cible, &entrees)?;
+    for entree in &entrees {
+        match systeme::retirer_demarrage(cle_run, &entree.nom) {
+            Ok(()) => bilan.ranges.push(format!(
+                "démarrage avec Windows « {} » ({})",
+                entree.nom, entree.commande
+            )),
+            Err(e) => bilan
+                .non_ranges
+                .push(format!("démarrage avec Windows « {} » : {e}", entree.nom)),
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn ranger_avec(
@@ -403,9 +678,14 @@ pub(crate) fn ranger_avec(
     restes: &Restes,
     cle_run: &str,
     processus: &[PathBuf],
+    registre: Option<&dyn Registre>,
 ) -> Result<Rangement, String> {
     restes.verifier(dossier)?;
-    let apercu = apercu_avec(dossier, restes, cle_run, processus);
+    let a_reprendre = registre
+        .map(|registre| Ok((registre, entrees_a_ranger(dossier, restes, registre)?)))
+        .transpose()
+        .map_err(|e: io::Error| format!("les entrées de démarrage ne se lisent pas : {e}"))?;
+    let apercu = apercu_avec(dossier, restes, cle_run, processus, registre);
     if !apercu.reprise_faite {
         return Err("la reprise des données de l'ancienne version n'est pas encore faite".to_owned());
     }
@@ -426,30 +706,9 @@ pub(crate) fn ranger_avec(
     };
 
     // Les entrées de démarrage d'abord : notées, puis retirées. Sans note écrite, aucune n'est retirée.
-    let entrees: Vec<EntreeDemarrage> = apercu
-        .restes
-        .iter()
-        .filter(|r| r.genre == Genre::Demarrage)
-        .map(|r| EntreeDemarrage {
-            nom: r.chemin.clone(),
-            commande: r.detail.clone(),
-        })
-        .collect();
-    if !entrees.is_empty() {
-        let note = serde_json::to_string_pretty(&entrees).map_err(|e| e.to_string())?;
-        crate::donnees::ecrire_entier(&cible.join(NOTE_DEMARRAGE), note.as_bytes())
-            .map_err(|e| format!("les entrées de démarrage n'ont pas pu être notées : {e}"))?;
-        for entree in &entrees {
-            match systeme::retirer_demarrage(cle_run, &entree.nom) {
-                Ok(()) => bilan.ranges.push(format!(
-                    "démarrage avec Windows « {} » ({})",
-                    entree.nom, entree.commande
-                )),
-                Err(e) => bilan
-                    .non_ranges
-                    .push(format!("démarrage avec Windows « {} » : {e}", entree.nom)),
-            }
-        }
+    match a_reprendre {
+        Some((registre, entrees)) => ranger_le_demarrage(dossier, registre, &entrees, &cible, &mut bilan)?,
+        None => retirer_le_demarrage(cle_run, &apercu.restes, &cible, &mut bilan)?,
     }
 
     for nom in &restes.dans_le_dossier {
@@ -504,10 +763,10 @@ pub mod windows {
     use std::io;
     use std::path::PathBuf;
 
-    use winreg::RegKey;
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE, RegType};
+    use winreg::{RegKey, RegValue};
 
-    use crate::demarrage::CLE_APPROUVES;
+    use crate::demarrage::{CLE_APPROUVES, CLE_RUN};
 
     /// La commande de l'entrée `nom` sous la clé `cle_run` de HKCU ; rien si elle n'existe pas.
     pub fn lire_demarrage(cle_run: &str, nom: &str) -> Option<String> {
@@ -522,23 +781,79 @@ pub mod windows {
     /// # Errors
     /// L'erreur du registre ; une entrée déjà absente n'en est pas une.
     pub fn retirer_demarrage(cle_run: &str, nom: &str) -> io::Result<()> {
-        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let retirer = |cle: &str| match hkcu.open_subkey_with_flags(cle, KEY_SET_VALUE) {
-            Ok(cle) => match cle.delete_value(nom) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        };
-        let run = retirer(cle_run);
+        let run = retirer_valeur(cle_run, nom);
         // La note de « Applications de démarrage » n'existe que sous la vraie clé `Run`.
-        let approuves = if cle_run == crate::demarrage::CLE_RUN {
-            retirer(CLE_APPROUVES)
+        let approuves = if cle_run == CLE_RUN {
+            retirer_valeur(CLE_APPROUVES, nom)
         } else {
             Ok(())
         };
         run.and(approuves)
+    }
+
+    /// Retire une valeur ; sans effet si elle, ou sa clé, n'existe pas.
+    fn retirer_valeur(cle: &str, nom: &str) -> io::Result<()> {
+        let retiree = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(cle, KEY_SET_VALUE)
+            .and_then(|cle| cle.delete_value(nom));
+        s_il_existe(retiree).map(|_| ())
+    }
+
+    /// Une clé ou une valeur absente n'est pas une erreur.
+    fn s_il_existe<T>(lu: io::Result<T>) -> io::Result<Option<T>> {
+        match lu {
+            Ok(lu) => Ok(Some(lu)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Les deux clés de HKCU où se trouvent les entrées de démarrage et leur état.
+    pub(crate) struct Cles<'a> {
+        pub run: &'a str,
+        pub approuves: &'a str,
+    }
+
+    /// Celles que lit Windows.
+    pub(crate) const CLES: Cles<'static> = Cles {
+        run: CLE_RUN,
+        approuves: CLE_APPROUVES,
+    };
+
+    impl super::Registre for Cles<'_> {
+        fn commande(&self, nom: &str) -> io::Result<Option<String>> {
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            s_il_existe(hkcu.open_subkey(self.run).and_then(|cle| cle.get_value(nom)))
+        }
+
+        fn etat(&self, nom: &str) -> io::Result<Option<Vec<u8>>> {
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            let lu = s_il_existe(
+                hkcu.open_subkey(self.approuves)
+                    .and_then(|cle| cle.get_raw_value(nom)),
+            )?;
+            Ok(lu.map(|valeur| valeur.bytes.to_vec()))
+        }
+
+        fn poser_commande(&self, nom: &str, commande: Option<&str>) -> io::Result<()> {
+            let Some(commande) = commande else {
+                return retirer_valeur(self.run, nom);
+            };
+            let (cle, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(self.run)?;
+            cle.set_value(nom, &commande)
+        }
+
+        fn poser_etat(&self, nom: &str, etat: Option<&[u8]>) -> io::Result<()> {
+            let Some(etat) = etat else {
+                return retirer_valeur(self.approuves, nom);
+            };
+            let (cle, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(self.approuves)?;
+            let valeur = RegValue {
+                vtype: RegType::REG_BINARY,
+                bytes: etat.into(),
+            };
+            cle.set_raw_value(nom, &valeur)
+        }
     }
 
     /// Les exes des processus qui tournent sous ce compte et dont Windows donne le chemin, sauf celui-ci.
@@ -609,6 +924,28 @@ mod systeme {
 
     pub fn retirer_demarrage(_cle_run: &str, _nom: &str) -> io::Result<()> {
         Ok(())
+    }
+
+    pub(crate) struct Cles;
+
+    pub(crate) const CLES: Cles = Cles;
+
+    impl super::Registre for Cles {
+        fn commande(&self, _nom: &str) -> io::Result<Option<String>> {
+            Ok(None)
+        }
+
+        fn etat(&self, _nom: &str) -> io::Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+
+        fn poser_commande(&self, _nom: &str, _commande: Option<&str>) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn poser_etat(&self, _nom: &str, _etat: Option<&[u8]>) -> io::Result<()> {
+            Ok(())
+        }
     }
 
     pub fn processus() -> Vec<PathBuf> {
@@ -846,7 +1183,7 @@ mod tests {
     fn l_apercu_liste_ce_qui_reste_avec_sa_taille() {
         let (temp, dossier) = dossier_repris();
         let restes = restes_de(&dossier, &temp.path().join("AriaEssai"));
-        let apercu = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]);
+        let apercu = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None);
         assert!(apercu.reprise_faite);
         assert!(apercu.en_cours.is_empty());
         let resume: Vec<(Genre, u64)> = apercu.restes.iter().map(|r| (r.genre, r.taille)).collect();
@@ -865,10 +1202,10 @@ mod tests {
     fn le_rangement_n_est_propose_qu_une_fois() {
         let (temp, dossier) = dossier_repris();
         let restes = restes_de(&dossier, &temp.path().join("AriaEssai"));
-        let avant = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]);
+        let avant = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None);
         assert!(!avant.proposee);
         noter_proposee(&dossier).unwrap();
-        let apres = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]);
+        let apres = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None);
         assert!(apres.proposee);
         // Le témoin ne fait pas partie des restes, et ne change rien à ce qui se range.
         assert_eq!(apres.restes, avant.restes);
@@ -885,9 +1222,22 @@ mod tests {
             dossier.programme().join("Aria-Essai.exe"),
             temp.path().join("AriaEssaiAutre").join("x.exe"),
         ];
-        let apercu = apercu_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &processus);
+        let apercu = apercu_avec(
+            &dossier,
+            &restes,
+            r"Software\Aria-Essais-sans-cle",
+            &processus,
+            None,
+        );
         assert_eq!(apercu.en_cours.len(), 2);
-        let refus = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &processus).unwrap_err();
+        let refus = ranger_avec(
+            &dossier,
+            &restes,
+            r"Software\Aria-Essais-sans-cle",
+            &processus,
+            None,
+        )
+        .unwrap_err();
         assert!(refus.contains("tourne encore"), "{refus}");
         assert!(
             dossier.racine().join("Aria-Essai.exe").is_file(),
@@ -901,7 +1251,7 @@ mod tests {
         let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
         dossier.preparer().unwrap();
         let restes = restes_de(&dossier, &temp.path().join("AriaEssai"));
-        let refus = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]).unwrap_err();
+        let refus = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None).unwrap_err();
         assert!(refus.contains("reprise"), "{refus}");
         assert!(dossier.racine().join("config.json").is_file());
     }
@@ -911,7 +1261,7 @@ mod tests {
         let (temp, dossier) = dossier_repris();
         let ailleurs = temp.path().join("AriaEssai");
         let restes = restes_de(&dossier, &ailleurs);
-        let bilan = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]).unwrap();
+        let bilan = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None).unwrap();
         assert!(bilan.non_ranges.is_empty(), "{:?}", bilan.non_ranges);
         assert_eq!(bilan.ranges.len(), 4);
         let cible = PathBuf::from(&bilan.dossier);
@@ -945,9 +1295,383 @@ mod tests {
                 .any(|o| o.genre == "ancienne version")
         );
         // Une seconde fois : plus rien à ranger, aucun dossier créé, rien de touché.
-        let encore = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[]).unwrap();
+        let encore = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &[], None).unwrap();
         assert_eq!(encore, Rangement::default());
         assert!(cible.join("Aria-Essai.exe").is_file());
+    }
+
+    /// La reprise du démarrage avec Windows, sur un registre en mémoire qui sait tomber en panne à chaque écriture.
+    mod demarrage_repris {
+        use super::*;
+        use std::cell::{Cell, RefCell};
+        use std::collections::BTreeMap;
+
+        /// L'entrée de l'ancienne version : un autre nom que celui de l'appli, « Aria-Essai » dans les essais.
+        const ANCIEN: &str = "Aria Essai";
+        /// Ce que Windows note d'une entrée désactivée : un premier octet impair, puis la date.
+        const DESACTIVEE: [u8; 12] = [3, 0, 0, 0, 0x5a, 0x10, 0x9f, 0x2c, 0x41, 0x77, 0xdb, 0x01];
+
+        /// Ce qui arrive à une écriture.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Panne {
+            /// Refusée ; les suivantes passent.
+            Refus,
+            /// Refusée, et toutes les suivantes aussi.
+            RefusDesormais,
+            /// Acceptée, mais rien n'est écrit.
+            Perte,
+            /// Le PC s'éteint juste avant.
+            Coupure,
+        }
+
+        #[derive(Default)]
+        struct Memoire {
+            run: RefCell<BTreeMap<String, String>>,
+            etats: RefCell<BTreeMap<String, Vec<u8>>>,
+            ecritures: Cell<usize>,
+            panne: Cell<Option<(usize, Panne)>>,
+            illisible: Cell<bool>,
+        }
+
+        impl Memoire {
+            fn avec(entrees: &[(&str, &str, Option<&[u8]>)]) -> Self {
+                let memoire = Self::default();
+                for (nom, commande, etat) in entrees {
+                    memoire
+                        .run
+                        .borrow_mut()
+                        .insert((*nom).to_owned(), (*commande).to_owned());
+                    if let Some(etat) = etat {
+                        memoire
+                            .etats
+                            .borrow_mut()
+                            .insert((*nom).to_owned(), etat.to_vec());
+                    }
+                }
+                memoire
+            }
+
+            /// La panne prévue arrive-t-elle à cette écriture ? Vrai si elle passe.
+            fn passe(&self) -> io::Result<bool> {
+                let rang = self.ecritures.replace(self.ecritures.get() + 1);
+                let refus = || Err(io::Error::from(io::ErrorKind::PermissionDenied));
+                match self.panne.get() {
+                    Some((n, Panne::Refus)) if n == rang => refus(),
+                    Some((n, Panne::RefusDesormais)) if n <= rang => refus(),
+                    Some((n, Panne::Perte)) if n == rang => Ok(false),
+                    Some((n, Panne::Coupure)) if n == rang => panic!("coupure"),
+                    _ => Ok(true),
+                }
+            }
+
+            fn lire<T: Clone>(&self, ou: &RefCell<BTreeMap<String, T>>, nom: &str) -> io::Result<Option<T>> {
+                if self.illisible.get() {
+                    return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+                }
+                Ok(ou.borrow().get(nom).cloned())
+            }
+
+            fn poser<T>(
+                &self,
+                ou: &RefCell<BTreeMap<String, T>>,
+                nom: &str,
+                valeur: Option<T>,
+            ) -> io::Result<()> {
+                if self.passe()? {
+                    match valeur {
+                        Some(valeur) => ou.borrow_mut().insert(nom.to_owned(), valeur),
+                        None => ou.borrow_mut().remove(nom),
+                    };
+                }
+                Ok(())
+            }
+
+            fn noms(&self) -> Vec<String> {
+                self.run.borrow().keys().cloned().collect()
+            }
+        }
+
+        impl Registre for Memoire {
+            fn commande(&self, nom: &str) -> io::Result<Option<String>> {
+                self.lire(&self.run, nom)
+            }
+
+            fn etat(&self, nom: &str) -> io::Result<Option<Vec<u8>>> {
+                self.lire(&self.etats, nom)
+            }
+
+            fn poser_commande(&self, nom: &str, commande: Option<&str>) -> io::Result<()> {
+                self.poser(&self.run, nom, commande.map(str::to_owned))
+            }
+
+            fn poser_etat(&self, nom: &str, etat: Option<&[u8]>) -> io::Result<()> {
+                self.poser(&self.etats, nom, etat.map(<[u8]>::to_vec))
+            }
+        }
+
+        fn installe(dossier: &Dossier) -> PathBuf {
+            dossier.programme().join(installation::nom_exe())
+        }
+
+        /// La commande qu'écrivait l'ancienne version, installée à la même place que la nouvelle.
+        fn ancienne_commande(dossier: &Dossier) -> String {
+            format!("\"{}\" -tray", installe(dossier).display())
+        }
+
+        fn restes_du_demarrage(noms: &[&str]) -> Restes {
+            Restes {
+                demarrage: noms.iter().map(|nom| (*nom).to_owned()).collect(),
+                ..Restes::default()
+            }
+        }
+
+        fn ranger_ici(dossier: &Dossier, noms: &[&str], registre: &Memoire) -> Result<Rangement, String> {
+            let restes = restes_du_demarrage(noms);
+            ranger_avec(
+                dossier,
+                &restes,
+                r"Software\Aria-Essais-sans-cle",
+                &[],
+                Some(registre),
+            )
+        }
+
+        fn note(bilan: &Rangement) -> serde_json::Value {
+            let texte = fs::read_to_string(Path::new(&bilan.dossier).join(NOTE_DEMARRAGE)).unwrap();
+            serde_json::from_str(&texte).unwrap()
+        }
+
+        #[test]
+        fn une_entree_qui_lance_l_exe_installe_passe_au_nom_de_l_appli() {
+            let (_t, dossier) = dossier_repris();
+            let commande = ancienne_commande(&dossier);
+            let registre = Memoire::avec(&[(ANCIEN, &commande, None), ("Autre", "autre.exe", None)]);
+            let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+            assert_eq!(registre.noms(), ["Aria-Essai", "Autre"]);
+            assert_eq!(
+                registre.commande("Aria-Essai").unwrap(),
+                Some(demarrage::commande_pour(&installe(&dossier))),
+                "la commande de l'appli, pas celle de l'ancienne version"
+            );
+            assert!(registre.etats.borrow().is_empty(), "jamais désactivée");
+            assert!(bilan.non_ranges.is_empty(), "{bilan:?}");
+            assert_eq!(
+                bilan.ranges,
+                [
+                    "démarrage avec Windows « Aria Essai » repris au nom de l'appli (« Aria-Essai »), toujours activé"
+                ]
+            );
+            assert_eq!(
+                note(&bilan),
+                serde_json::json!([{ "nom": ANCIEN, "commande": commande, "repriseSous": "Aria-Essai" }])
+            );
+            let lignes: Vec<String> = journal::lire(&dossier).into_iter().map(|o| o.bilan).collect();
+            assert!(lignes.contains(&bilan.ranges[0]), "{lignes:?}");
+        }
+
+        #[test]
+        fn une_entree_desactivee_dans_windows_le_reste() {
+            let (_t, dossier) = dossier_repris();
+            let commande = ancienne_commande(&dossier);
+            let registre = Memoire::avec(&[(ANCIEN, &commande, Some(&DESACTIVEE))]);
+            let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+            assert_eq!(registre.noms(), ["Aria-Essai"]);
+            assert_eq!(registre.etat("Aria-Essai").unwrap(), Some(DESACTIVEE.to_vec()));
+            assert_eq!(registre.etat(ANCIEN).unwrap(), None);
+            assert!(bilan.ranges[0].ends_with("toujours désactivé"), "{bilan:?}");
+            // De quoi la remettre comme elle était, dans la forme d'un fichier `.reg`.
+            assert_eq!(note(&bilan)[0]["etat"], "03,00,00,00,5a,10,9f,2c,41,77,db,01");
+        }
+
+        /// L'utilisateur a désactivé un jour l'entrée de l'appli, qui a été retirée depuis : Windows garde sa note.
+        #[test]
+        fn une_note_perimee_au_nom_de_l_appli_ne_desactive_pas_l_entree_reprise() {
+            let (_t, dossier) = dossier_repris();
+            let registre = Memoire::avec(&[(ANCIEN, &ancienne_commande(&dossier), None)]);
+            registre
+                .etats
+                .borrow_mut()
+                .insert("Aria-Essai".to_owned(), DESACTIVEE.to_vec());
+            ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+            assert_eq!(registre.noms(), ["Aria-Essai"]);
+            assert!(registre.etats.borrow().is_empty());
+        }
+
+        #[test]
+        fn l_entree_de_l_appli_l_emporte_sur_l_ancienne() {
+            let (_t, dossier) = dossier_repris();
+            let ancienne = ancienne_commande(&dossier);
+            let sienne = demarrage::commande_pour(&installe(&dossier));
+            let registre = Memoire::avec(&[
+                (ANCIEN, &ancienne, None),
+                ("Aria-Essai", &sienne, Some(&DESACTIVEE)),
+            ]);
+            let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+            assert_eq!(registre.noms(), ["Aria-Essai"]);
+            assert_eq!(registre.commande("Aria-Essai").unwrap(), Some(sienne));
+            assert_eq!(registre.etat("Aria-Essai").unwrap(), Some(DESACTIVEE.to_vec()));
+            assert_eq!(
+                bilan.ranges,
+                [format!("démarrage avec Windows « {ANCIEN} » ({ancienne})")],
+                "l'ancienne est retirée, comme sans l'option"
+            );
+        }
+
+        #[test]
+        fn une_entree_qui_lance_l_ancien_exe_est_retiree() {
+            let (_t, dossier) = dossier_repris();
+            let ancien_exe = dossier.racine().join(installation::nom_exe());
+            let commande = demarrage::commande_pour(&ancien_exe);
+            let registre = Memoire::avec(&[(ANCIEN, &commande, None)]);
+            let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+            assert!(registre.noms().is_empty(), "{:?}", registre.noms());
+            assert!(note(&bilan)[0].get("repriseSous").is_none());
+        }
+
+        /// Deux anciens noms pour le même exe : celui qui démarrait compte, l'autre part.
+        #[test]
+        fn de_deux_entrees_celle_qui_demarrait_est_reprise() {
+            let (_t, dossier) = dossier_repris();
+            let commande = ancienne_commande(&dossier);
+            let registre = Memoire::avec(&[
+                ("Aria Essai 1", &commande, Some(&DESACTIVEE)),
+                ("Aria Essai 2", &commande, None),
+            ]);
+            let bilan = ranger_ici(&dossier, &["Aria Essai 1", "Aria Essai 2"], &registre).unwrap();
+            assert_eq!(registre.noms(), ["Aria-Essai"]);
+            assert_eq!(
+                registre.etat("Aria-Essai").unwrap(),
+                None,
+                "elle démarre toujours"
+            );
+            assert_eq!(bilan.ranges.len(), 2, "{bilan:?}");
+        }
+
+        #[test]
+        fn l_apercu_dit_repris_seulement_avec_l_option() {
+            let (_t, dossier) = dossier_repris();
+            let commande = ancienne_commande(&dossier);
+            let registre = Memoire::avec(&[(ANCIEN, &commande, None), ("Aria Ancien", "ancien.exe", None)]);
+            let restes = restes_du_demarrage(&[ANCIEN, "Aria Ancien"]);
+            let sans_cle = r"Software\Aria-Essais-sans-cle";
+            let apercu = apercu_avec(&dossier, &restes, sans_cle, &[], Some(&registre));
+            let details: Vec<&str> = apercu.restes.iter().map(|r| r.detail.as_str()).collect();
+            assert_eq!(
+                details,
+                [
+                    format!("{commande}, repris au nom de l'appli").as_str(),
+                    "ancien.exe"
+                ]
+            );
+        }
+
+        /// Windows lance-t-il l'exe installé au démarrage ? L'entrée qui garde le choix de l'utilisateur doit être là.
+        fn demarre(registre: &Memoire, dossier: &Dossier) -> bool {
+            let exe = installe(dossier);
+            let etats = registre.etats.borrow();
+            let actives: Vec<bool> = registre
+                .run
+                .borrow()
+                .iter()
+                .filter(|(_, commande)| demarrage::lance(commande, &exe))
+                .map(|(nom, commande)| {
+                    demarrage::est_actif(Some(commande), etats.get(nom).map(Vec::as_slice))
+                })
+                .collect();
+            assert!(!actives.is_empty(), "le choix de l'utilisateur est perdu");
+            actives.contains(&true)
+        }
+
+        /// Une écriture refusée, ou le PC qui s'éteint, à chaque étape : le démarrage choisi n'est ni perdu ni changé,
+        /// et le rangement suivant finit le travail.
+        #[test]
+        fn aucune_panne_ne_perd_ni_ne_change_le_demarrage_choisi() {
+            for etat in [None, Some(&DESACTIVEE[..])] {
+                for panne in [Panne::Refus, Panne::RefusDesormais, Panne::Coupure] {
+                    for rang in 0..4 {
+                        let cas = format!("{panne:?} à l'écriture {rang}, état {etat:?}");
+                        let (_t, dossier) = dossier_repris();
+                        let registre = Memoire::avec(&[(ANCIEN, &ancienne_commande(&dossier), etat)]);
+                        registre.panne.set(Some((rang, panne)));
+                        let bilan = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            ranger_ici(&dossier, &[ANCIEN], &registre).unwrap()
+                        }));
+                        assert_eq!(bilan.is_err(), panne == Panne::Coupure, "{cas}");
+                        if let Ok(bilan) = bilan {
+                            assert_eq!(bilan.non_ranges.len(), 1, "{cas} : la panne se dit, {bilan:?}");
+                        }
+                        assert_eq!(demarre(&registre, &dossier), etat.is_none(), "{cas}");
+
+                        registre.panne.set(None);
+                        ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+                        assert_eq!(registre.noms(), ["Aria-Essai"], "{cas}");
+                        assert_eq!(demarre(&registre, &dossier), etat.is_none(), "{cas}");
+                    }
+                }
+            }
+        }
+
+        /// L'ancienne entrée partie, il peut rester la note que Windows en gardait : le bilan ne les confond pas.
+        #[test]
+        fn le_bilan_dit_ce_qui_reste_de_l_ancienne_entree() {
+            for (rang, attendu) in [
+                (2, "l'ancienne entrée n'a pas pu être retirée"),
+                (3, "l'ancienne entrée est retirée, mais pas la note"),
+            ] {
+                let (_t, dossier) = dossier_repris();
+                let registre = Memoire::avec(&[(ANCIEN, &ancienne_commande(&dossier), Some(&DESACTIVEE))]);
+                registre.panne.set(Some((rang, Panne::Refus)));
+                let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+                assert_eq!(registre.commande(ANCIEN).unwrap().is_some(), rang == 2);
+                assert!(bilan.non_ranges[0].contains(attendu), "{bilan:?}");
+            }
+        }
+
+        /// Une écriture que le registre accepte sans la garder ne se voit qu'à la relecture.
+        #[test]
+        fn une_entree_relue_autrement_est_defaite_et_l_ancienne_reste() {
+            for rang in 0..2 {
+                let (_t, dossier) = dossier_repris();
+                let commande = ancienne_commande(&dossier);
+                let registre = Memoire::avec(&[(ANCIEN, &commande, Some(&DESACTIVEE))]);
+                registre.panne.set(Some((rang, Panne::Perte)));
+                let bilan = ranger_ici(&dossier, &[ANCIEN], &registre).unwrap();
+                assert_eq!(registre.noms(), [ANCIEN], "écriture {rang}");
+                assert_eq!(registre.etat(ANCIEN).unwrap(), Some(DESACTIVEE.to_vec()));
+                assert_eq!(registre.etat("Aria-Essai").unwrap(), None, "rien ne traîne");
+                assert!(
+                    bilan.non_ranges[0].contains("l'entrée reste telle quelle"),
+                    "{bilan:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn des_entrees_qui_ne_se_lisent_pas_arretent_le_rangement() {
+            let (_t, dossier) = dossier_repris();
+            fs::write(dossier.racine().join("config.json"), "{}").unwrap();
+            let registre = Memoire::avec(&[(ANCIEN, &ancienne_commande(&dossier), None)]);
+            registre.illisible.set(true);
+            let restes = Restes {
+                dans_le_dossier: vec!["config.json".to_owned()],
+                ..restes_du_demarrage(&[ANCIEN])
+            };
+            let sans_cle = r"Software\Aria-Essais-sans-cle";
+            let refus = ranger_avec(&dossier, &restes, sans_cle, &[], Some(&registre)).unwrap_err();
+            assert!(refus.contains("démarrage"), "{refus}");
+            assert!(dossier.racine().join("config.json").is_file(), "rien n'est rangé");
+        }
+
+        /// Sans icône ni case pour le couper, ou quand le démarrage de l'appli est une tâche planifiée, l'entrée ne se
+        /// reprend pas : elle est retirée, comme sans l'option.
+        #[test]
+        fn seule_une_appli_en_arriere_plan_et_sans_droits_reprend_le_demarrage() {
+            let dossier = Dossier::a("donnees");
+            assert!(demarrage_se_reprend(true, &dossier));
+            assert!(!demarrage_se_reprend(false, &dossier));
+            let elevee = dossier.avec_programme_reserve("programme");
+            assert!(!demarrage_se_reprend(true, &elevee));
+        }
     }
 
     #[cfg(windows)]
@@ -978,12 +1702,12 @@ mod tests {
                 demarrage: vec!["AriaEssaiAncien".to_owned()],
                 ..Restes::default()
             };
-            let apercu = apercu_avec(&dossier, &restes, &cle.0, &[]);
+            let apercu = apercu_avec(&dossier, &restes, &cle.0, &[], None);
             assert_eq!(apercu.restes.len(), 1);
             assert_eq!(apercu.restes[0].genre, Genre::Demarrage);
             assert_eq!(apercu.restes[0].detail, commande);
 
-            let bilan = ranger_avec(&dossier, &restes, &cle.0, &[]).unwrap();
+            let bilan = ranger_avec(&dossier, &restes, &cle.0, &[], None).unwrap();
             assert_eq!(bilan.ranges.len(), 1, "{bilan:?}");
             assert!(run.get_raw_value("AriaEssaiAncien").is_err());
             assert!(
@@ -1003,6 +1727,76 @@ mod tests {
             );
         }
 
+        /// Sans l'option, rien ne change : l'entrée part même si elle lance l'exe installé, et sa note est la même.
+        #[test]
+        fn sans_l_option_l_entree_qui_lance_l_exe_installe_est_retiree() {
+            let cle = CleDeTest(format!(
+                r"Software\Aria-Essais-{}-sans-option",
+                std::process::id()
+            ));
+            let (run, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(&cle.0).unwrap();
+            let (_t, dossier) = dossier_repris();
+            let commande = demarrage::commande_pour(&dossier.programme().join(installation::nom_exe()));
+            run.set_value("Aria Essai", &commande).unwrap();
+            let restes = Restes {
+                demarrage: vec!["Aria Essai".to_owned()],
+                ..Restes::default()
+            };
+            let bilan = ranger_avec(&dossier, &restes, &cle.0, &[], None).unwrap();
+            assert!(run.get_raw_value("Aria Essai").is_err());
+            assert!(run.get_raw_value("Aria-Essai").is_err());
+            let entree = EntreeDemarrage {
+                nom: "Aria Essai".to_owned(),
+                commande,
+            };
+            assert_eq!(
+                fs::read_to_string(PathBuf::from(&bilan.dossier).join(NOTE_DEMARRAGE)).unwrap(),
+                serde_json::to_string_pretty(&[entree]).unwrap()
+            );
+        }
+
+        /// Le vrai registre, sous des clés d'essai : Windows et la case de l'appli lisent l'entrée reprise.
+        #[test]
+        fn l_entree_reprise_se_relit_dans_le_registre() {
+            let cle = CleDeTest(format!(r"Software\Aria-Essais-{}-reprise", std::process::id()));
+            let (cle_run, cle_approuves) = (format!(r"{}\Run", cle.0), format!(r"{}\Approuves", cle.0));
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            let (run, _) = hkcu.create_subkey(&cle_run).unwrap();
+            let (approuves, _) = hkcu.create_subkey(&cle_approuves).unwrap();
+            let (_t, dossier) = dossier_repris();
+            let installe = dossier.programme().join(installation::nom_exe());
+            run.set_value("Aria Essai", &format!("\"{}\"", installe.display()))
+                .unwrap();
+            let desactivee = winreg::RegValue {
+                vtype: winreg::enums::RegType::REG_BINARY,
+                bytes: vec![3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8].into(),
+            };
+            approuves.set_raw_value("Aria Essai", &desactivee).unwrap();
+            let restes = Restes {
+                demarrage: vec!["Aria Essai".to_owned()],
+                ..Restes::default()
+            };
+            let cles = super::super::windows::Cles {
+                run: &cle_run,
+                approuves: &cle_approuves,
+            };
+            let bilan = ranger_avec(&dossier, &restes, &cle_run, &[], Some(&cles)).unwrap();
+            assert!(bilan.non_ranges.is_empty(), "{bilan:?}");
+            assert_eq!(
+                run.get_value::<String, _>("Aria-Essai").unwrap(),
+                demarrage::commande_pour(&installe)
+            );
+            let etat = approuves.get_raw_value("Aria-Essai").unwrap();
+            assert_eq!(etat.vtype, winreg::enums::RegType::REG_BINARY);
+            assert_eq!(etat.bytes, desactivee.bytes);
+            for parti in [
+                run.get_raw_value("Aria Essai"),
+                approuves.get_raw_value("Aria Essai"),
+            ] {
+                assert!(parti.is_err(), "l'ancienne entrée part, avec son état");
+            }
+        }
+
         #[test]
         fn un_vrai_processus_lance_depuis_un_reste_bloque_le_rangement() {
             let (temp, dossier) = dossier_repris();
@@ -1018,7 +1812,13 @@ mod tests {
                 .spawn()
                 .unwrap();
             let processus = super::super::windows::processus();
-            let refus = ranger_avec(&dossier, &restes, r"Software\Aria-Essais-sans-cle", &processus);
+            let refus = ranger_avec(
+                &dossier,
+                &restes,
+                r"Software\Aria-Essais-sans-cle",
+                &processus,
+                None,
+            );
             let _ = enfant.kill();
             let _ = enfant.wait();
             let refus = refus.unwrap_err();
