@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::identite;
 use crate::presence::{self, EtatIcone, Ton};
+use crate::{identite, journal};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -28,11 +28,16 @@ const ICONE: &str = "principale";
 /// L'étiquette de la fenêtre du menu, citée par capabilities\menu.json.
 pub const MENU: &str = "menu";
 
-/// L'événement qui demande au menu de relire son état.
+/// L'événement qui demande au menu de relire son état. Sa charge vaut `true` quand le menu s'ouvre : le clavier y part
+/// alors de la première ligne.
 const RELIRE: &str = "etat-icone";
 
 /// La largeur du menu ; sa hauteur suit son contenu (commande `taille_menu`).
 const LARGEUR_MENU: f64 = 300.0;
+
+/// La hauteur maximale du menu, qui tient sur un petit écran. La même que `.menu` dans MenuIcone.svelte : au-delà, son
+/// bloc « État » défile, et « Quitter » reste à l'écran.
+const HAUTEUR_MENU_MAX: f64 = 640.0;
 
 /// Le bloc d'une ligne propre à l'appli dans le menu de l'icône.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -282,7 +287,11 @@ pub fn creer(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
         icone = icone.icon(image);
     }
     icone.build(app)?;
+    creer_menu(app, cache_webview)
+}
 
+/// Crée la fenêtre du menu, cachée.
+fn creer_menu(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
     let menu = WebviewWindowBuilder::new(app, MENU, WebviewUrl::default())
         .title(identite::nom())
         .inner_size(LARGEUR_MENU, 240.0)
@@ -297,23 +306,47 @@ pub fn creer(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
         .data_directory(cache_webview)
         .build()?;
     let fenetre = menu.clone();
-    menu.on_window_event(move |evenement| {
+    menu.on_window_event(move |evenement| match evenement {
         // Comme un menu : un clic ailleurs le range.
-        if let WindowEvent::Focused(false) = evenement {
+        WindowEvent::Focused(false) => {
             let _ = fenetre.hide();
         }
+        // Alt+F4 aussi : détruite, la fenêtre manquerait au prochain clic droit.
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = fenetre.hide();
+        }
+        _ => {}
     });
     Ok(())
 }
 
+/// Recrée la fenêtre du menu pour le prochain clic. Sur un fil à part : sous Windows, une fenêtre créée depuis un
+/// événement de l'interface la bloque (`WebviewWindowBuilder`).
+fn recreer_menu(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let etat = app.state::<Etat>();
+        if let Err(e) = creer_menu(&app, etat.cache_webview.clone()) {
+            journal::consigner(
+                &etat.dossier,
+                "icône",
+                &format!("le menu n'a pas pu être recréé : {e}"),
+            );
+        }
+    });
+}
+
 /// Ouvre le menu près du clic : au-dessus et à gauche, ou de l'autre côté si l'écran s'arrête là (barre des
-/// tâches en haut ou à gauche).
+/// tâches en haut ou à gauche). Si sa fenêtre manque malgré tout, le clic ouvre l'appli au lieu de rester sans réponse.
 fn ouvrir_menu(app: &AppHandle, clic: PhysicalPosition<f64>) {
     let Some(menu) = app.get_webview_window(MENU) else {
+        ramener(app);
+        recreer_menu(app);
         return;
     };
     relire_demarrage(app);
-    let _ = app.emit_to(MENU, RELIRE, ());
+    let _ = app.emit_to(MENU, RELIRE, true);
     let taille = menu.outer_size().unwrap_or_default();
     let (largeur, hauteur) = (f64::from(taille.width), f64::from(taille.height));
     let (mut x, mut y) = (clic.x - largeur, clic.y - hauteur);
@@ -417,6 +450,8 @@ pub fn etat_menu(
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ActionMenu {
+    /// Rien de plus que ranger le menu (Échap).
+    Ranger,
     Ouvrir,
     Parametres,
     MiseAJour,
@@ -429,6 +464,7 @@ pub fn action_menu(app: AppHandle, action: ActionMenu) {
         let _ = menu.hide();
     }
     match action {
+        ActionMenu::Ranger => {}
         ActionMenu::Ouvrir => ramener(&app),
         ActionMenu::Parametres => {
             ramener(&app);
@@ -473,8 +509,11 @@ pub fn taille_menu(app: AppHandle, hauteur: f64) -> Result<(), String> {
     let menu = app
         .get_webview_window(MENU)
         .ok_or_else(|| "fenêtre du menu introuvable".to_owned())?;
-    menu.set_size(LogicalSize::new(LARGEUR_MENU, hauteur.clamp(80.0, 640.0)))
-        .map_err(|e| e.to_string())
+    menu.set_size(LogicalSize::new(
+        LARGEUR_MENU,
+        hauteur.clamp(80.0, HAUTEUR_MENU_MAX),
+    ))
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -486,6 +525,13 @@ mod tests {
         EntreeMenu::aller_a("sauvegardes", "Sauvegardes"),
         EntreeMenu::agir("sauvegarder", "Sauvegarder maintenant"),
     ];
+
+    /// Le menu se range au clavier par la commande qu'il a déjà : ni commande ni permission de plus.
+    #[test]
+    fn l_interface_peut_seulement_ranger_le_menu() {
+        let action = serde_json::from_str::<ActionMenu>("\"ranger\"").map(|a| format!("{a:?}"));
+        assert_eq!(action.map_err(|e| e.to_string()), Ok("Ranger".to_owned()));
+    }
 
     #[test]
     fn des_lignes_bien_declarees_passent() {

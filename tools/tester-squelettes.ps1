@@ -92,6 +92,37 @@ function Reussit([scriptblock]$commande) {
     return ($code -eq 0)
 }
 
+# La fenêtre tient-elle dans l'écran ? Son contenu et sa barre de titre doivent être entiers dans la zone de travail :
+# au-dessus de l'écran ou sous la barre des tâches, on ne peut plus la déplacer, la fermer ni cliquer sur ses boutons.
+function Verifier-Ecran([Diagnostics.Process]$processus, [string]$quoi) {
+    if (-not ('AriaSquelette.Fenetres' -as [type])) {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        Add-Type -Namespace AriaSquelette -Name Fenetres -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr fenetre, out Rect cadre);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr fenetre, out Rect zone);
+[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr fenetre, ref Coin coin);
+public struct Rect { public int Gauche; public int Haut; public int Droite; public int Bas; }
+public struct Coin { public int X; public int Y; }
+'@
+    }
+    $processus.Refresh()
+    $fenetre = $processus.MainWindowHandle
+    $cadre = New-Object AriaSquelette.Fenetres+Rect
+    $zone = New-Object AriaSquelette.Fenetres+Rect
+    $coin = New-Object AriaSquelette.Fenetres+Coin
+    $lue = $fenetre -ne [IntPtr]::Zero -and [AriaSquelette.Fenetres]::GetWindowRect($fenetre, [ref]$cadre) -and
+        [AriaSquelette.Fenetres]::GetClientRect($fenetre, [ref]$zone) -and
+        [AriaSquelette.Fenetres]::ClientToScreen($fenetre, [ref]$coin)
+    Verifier $lue "$quoi a une fenêtre dont la place se lit"
+    if (-not $lue) { return }
+    # Le cadre de Windows déborde de quelques pixels invisibles sur les côtés et en bas, jamais en haut : c'est là qu'est
+    # la barre de titre.
+    $visible = New-Object Drawing.Rectangle $coin.X, $cadre.Haut, $zone.Droite, ($coin.Y + $zone.Bas - $cadre.Haut)
+    $ecran = [Windows.Forms.Screen]::FromHandle($fenetre).WorkingArea
+    Verifier ($visible.Width -gt 0 -and $ecran.Contains($visible)) `
+        "$quoi tient dans l'écran : fenêtre $visible, zone de travail $ecran"
+}
+
 # Lance l'exe, vérifie qu'il tient 15 secondes et qu'il note son lancement dans son journal, puis l'arrête. Avec
 # -Interface (fenêtre principale), vérifie aussi que l'interface s'est montée : une fenêtre vide (une dépendance qui
 # échoue au chargement) laisse l'exe tourner et noter son lancement, sans rien afficher. Avec -Proposition (zip
@@ -112,6 +143,7 @@ function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Q
         Verifier ($titre -eq 'Installer Aria Essai') "$quoi ouvre la fenêtre d'installation (titre lu : « $titre »)"
         $apres = if (Test-Path $journal) { (Get-Item $journal).LastWriteTimeUtc } else { [datetime]::MinValue }
         Verifier ($apres -eq $avant) "$quoi n'écrit rien au journal avant l'accord"
+        if ($tient) { Verifier-Ecran $processus $quoi }
     }
     else { Verifier $ecrit "$quoi note son lancement dans son journal" }
     if ($Interface -and $tient) {
@@ -123,6 +155,7 @@ function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Q
             if (-not $montee) { Start-Sleep -Seconds 2 }
         }
         Verifier $montee "$quoi monte son interface (pas de fenêtre vide)"
+        Verifier-Ecran $processus $quoi
     }
     if ($Quitter -and $tient) {
         # « --quitter » passe par l'instance unique : l'appli ouverte se ferme d'elle-même, sans qu'on la tue.

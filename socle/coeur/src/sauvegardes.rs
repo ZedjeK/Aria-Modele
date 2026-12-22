@@ -4,9 +4,9 @@
 //! réécrit souvent.
 //!
 //! `sauvegardes\index.json` note d'où vient chaque copie : c'est ce qui permet de la restaurer. Une restauration
-//! commence par sauvegarder l'état actuel, puis remet l'ancien : elle ne supprime rien.
+//! commence par sauvegarder l'état actuel, puis remet l'ancien : elle ne supprime rien. Abîmé, ce registre est mis de
+//! côté une fois (`index.illisible.json`) avant de repartir de zéro ; les copies, elles, restent.
 
-use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::num::NonZeroUsize;
@@ -20,10 +20,17 @@ use time::OffsetDateTime;
 use time::format_description::BorrowedFormatItem;
 use time::macros::format_description;
 
-use crate::{Dossier, Erreur, donnees, journal};
+use crate::{Dossier, Erreur, donnees, journal, reprise};
 
 /// Le registre des copies : nom de la copie → chemin d'origine.
 pub const INDEX: &str = "index.json";
+
+/// Le nom sous lequel un registre abîmé est mis de côté.
+const INDEX_ILLISIBLE: &str = "index.illisible.json";
+
+/// Le registre, valeur par valeur : celle qui n'est pas un chemin (écrite par une version plus récente, ou à la main)
+/// reste telle quelle, et ne fait pas perdre les autres.
+type Index = serde_json::Map<String, serde_json::Value>;
 
 /// Deux sauvegardes en même temps n'écrivent pas le registre l'une sur l'autre.
 static VERROU: Mutex<()> = Mutex::new(());
@@ -56,9 +63,9 @@ pub fn elaguer(dossier: &Dossier, origine: &Path, garder: NonZeroUsize) -> usize
     let cle = |chemin: &Path| chemin.to_string_lossy().to_lowercase();
     let voulu = cle(&complet);
     let mut copies: Vec<(String, SystemTime)> = index
-        .iter()
-        .filter(|(nom, chemin)| cle(chemin) == voulu && nom_de_copie(nom))
-        .filter_map(|(nom, _)| {
+        .keys()
+        .filter(|nom| nom_de_copie(nom) && origine_de(&index, nom).is_some_and(|o| cle(o) == voulu))
+        .filter_map(|nom| {
             let infos = fs::metadata(racine.join(nom)).ok()?;
             let ecrite = infos.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             infos.is_file().then(|| (nom.clone(), ecrite))
@@ -87,9 +94,12 @@ pub fn elaguer(dossier: &Dossier, origine: &Path, garder: NonZeroUsize) -> usize
     retirees
 }
 
-/// Un nom simple de `sauvegardes\`, jamais un chemin ni le registre lui-même.
+/// Un nom simple de `sauvegardes\`, jamais un chemin ni un fichier que le socle pose là pour lui-même : le registre, le
+/// témoin de la reprise, un reste d'écriture coupée.
 fn nom_de_copie(nom: &str) -> bool {
-    nom != INDEX && Path::new(nom).file_name().is_some_and(|n| n == nom)
+    Path::new(nom).file_name().is_some_and(|n| n == nom)
+        && ![INDEX, INDEX_ILLISIBLE, reprise::TEMOIN].contains(&nom)
+        && !donnees::est_provisoire(nom)
 }
 
 /// La date en tête du nom d'une copie (`2026-11-21_19-05-00`).
@@ -98,25 +108,33 @@ fn horodatage_de(nom: &str) -> &str {
 }
 
 /// Le registre des copies ; vide s'il manque ou ne se lit pas.
-fn lire_index(dossier: &Path) -> BTreeMap<String, PathBuf> {
-    fs::read_to_string(dossier.join(INDEX))
-        .ok()
-        .and_then(|texte| serde_json::from_str(&texte).ok())
-        .unwrap_or_default()
+fn lire_index(dossier: &Path) -> Index {
+    donnees::lire_registre(&dossier.join(INDEX), None).unwrap_or_default()
 }
 
-/// Note d'où vient une copie. Un registre qui ne s'écrit pas ne fait pas échouer la sauvegarde : la copie existe,
-/// elle ne pourra seulement pas se restaurer d'un clic.
+/// Le fichier d'où vient une copie, si le registre le sait.
+fn origine_de<'a>(index: &'a Index, nom: &str) -> Option<&'a Path> {
+    index.get(nom)?.as_str().map(Path::new)
+}
+
+/// Note d'où vient une copie. Un registre qui ne se lit pas ou ne s'écrit pas ne fait pas échouer la sauvegarde : la
+/// copie existe, elle ne pourra seulement pas se restaurer d'un clic.
 fn noter_origine(dossier: &Path, copie: &Path, origine: &Path) {
     let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(nom) = copie.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return;
     };
     let complet = fs::canonicalize(origine).unwrap_or_else(|_| origine.to_path_buf());
-    let mut index = lire_index(dossier);
+    let Ok(complet) = serde_json::to_value(complet) else {
+        return;
+    };
+    let registre = dossier.join(INDEX);
+    let Ok(mut index) = donnees::lire_registre::<Index>(&registre, Some(INDEX_ILLISIBLE)) else {
+        return;
+    };
     index.insert(nom, complet);
     if let Ok(texte) = serde_json::to_string_pretty(&index) {
-        let _ = donnees::ecrire_entier(&dossier.join(INDEX), texte.as_bytes());
+        let _ = donnees::ecrire_entier(&registre, texte.as_bytes());
     }
 }
 
@@ -132,7 +150,7 @@ pub struct Sauvegarde {
 }
 
 /// Les copies, la plus récente d'abord (leur nom commence par la date). Les versions gardées du programme
-/// (`sauvegardes\versions\`) et les dossiers ne sont pas listés.
+/// (`sauvegardes\versions\`), les dossiers et les fichiers du socle lui-même ne sont pas listés.
 pub fn lister(dossier: &Dossier) -> Vec<Sauvegarde> {
     let racine = dossier.sauvegardes();
     let index = lire_index(&racine);
@@ -143,10 +161,10 @@ pub fn lister(dossier: &Dossier) -> Vec<Sauvegarde> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|nom| nom != INDEX)
+        .filter(|nom| nom_de_copie(nom))
         .map(|nom| Sauvegarde {
             taille: fs::metadata(racine.join(&nom)).map(|m| m.len()).unwrap_or(0),
-            origine: index.get(&nom).map(|o| donnees::chemin_lisible(o)),
+            origine: origine_de(&index, &nom).map(donnees::chemin_lisible),
             nom,
         })
         .collect();
@@ -166,14 +184,15 @@ pub struct Comparaison {
 /// La copie `nom` et le fichier d'origine, s'ils sont tous deux connus et lisibles.
 fn copie_et_origine(dossier: &Dossier, nom: &str) -> Result<(PathBuf, PathBuf), String> {
     let racine = dossier.sauvegardes();
-    let simple = Path::new(nom).file_name().is_some_and(|n| n == nom);
     let copie = racine.join(nom);
-    if !simple || nom == INDEX || !copie.is_file() {
+    if !nom_de_copie(nom) || !copie.is_file() {
         return Err(format!("« {nom} » n'est pas une sauvegarde"));
     }
-    let origine = lire_index(&racine)
-        .get(nom)
-        .cloned()
+    let index: Index = donnees::lire_registre(&racine.join(INDEX), None).map_err(|e| {
+        format!("le registre des sauvegardes ne se lit pas pour l'instant ({e}) : réessaie un peu plus tard")
+    })?;
+    let origine = origine_de(&index, nom)
+        .map(Path::to_path_buf)
         .ok_or_else(|| format!("on ne sait pas d'où vient « {nom} » : restaure-la à la main"))?;
     Ok((copie, origine))
 }
@@ -263,7 +282,7 @@ pub fn sauvegarder_a(dossier: &Path, fichier: &Path, quand: OffsetDateTime) -> R
     // Deux sauvegardes du même fichier dans la même seconde : un suffixe, jamais un écrasement.
     for n in 1u32.. {
         let suffixe = if n == 1 { String::new() } else { format!("_{n}") };
-        let cible = dossier.join(format!("{horodatage}_{base}{suffixe}{extension}"));
+        let cible = dossier.join(nom_de_la_copie(&horodatage, &base, &suffixe, &extension));
         match copier_sans_ecraser(fichier, &cible) {
             Ok(()) => return Ok(cible),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
@@ -273,12 +292,45 @@ pub fn sauvegarder_a(dossier: &Path, fichier: &Path, quand: OffsetDateTime) -> R
     unreachable!("la boucle ne se termine que par un retour")
 }
 
-/// Copie seulement si la cible n'existe pas encore, sans course possible entre le test et la création.
+/// Le plus long nom de fichier que Windows accepte, en unités UTF-16.
+const NOM_MAX: usize = 255;
+
+/// Le nom d'une copie : la date, puis le nom du fichier. Trop long avec elle, c'est ce nom qui se raccourcit : la date,
+/// le numéro et l'extension restent, et le registre garde l'origine en entier.
+fn nom_de_la_copie(horodatage: &str, base: &str, suffixe: &str, extension: &str) -> String {
+    let unites = |texte: &str| texte.encode_utf16().count();
+    let place = NOM_MAX.saturating_sub(unites(horodatage) + 1 + unites(suffixe));
+    let extension = debut(extension, place);
+    let base = debut(base, place.saturating_sub(unites(extension)));
+    let nom = format!("{horodatage}_{base}{suffixe}{extension}");
+    // Un nom coupé juste après une espace ou un point : Windows l'écrirait sans, et le registre ne le retrouverait pas.
+    nom.trim_end_matches([' ', '.']).to_owned()
+}
+
+/// Le début d'un texte : `place` unités UTF-16 au plus, sans couper un caractère en deux.
+fn debut(texte: &str, place: usize) -> &str {
+    let mut prises = 0;
+    for (position, caractere) in texte.char_indices() {
+        prises += caractere.len_utf16();
+        if prises > place {
+            return texte.get(..position).unwrap_or_default();
+        }
+    }
+    texte
+}
+
+/// Copie seulement si la cible n'existe pas encore, sans course possible entre le test et la création. Un échec ne
+/// laisse rien : une copie vide ou coupée passerait pour une sauvegarde.
 fn copier_sans_ecraser(source: &Path, cible: &Path) -> io::Result<()> {
-    let mut sortie = OpenOptions::new().write(true).create_new(true).open(cible)?;
     let mut entree = fs::File::open(source)?;
-    io::copy(&mut entree, &mut sortie)?;
-    sortie.sync_all()
+    let mut sortie = OpenOptions::new().write(true).create_new(true).open(cible)?;
+    let copie = io::copy(&mut entree, &mut sortie).and_then(|_| sortie.sync_all());
+    drop(sortie);
+    if copie.is_err() {
+        // Créée ici, à l'instant : elle est à nous.
+        let _ = fs::remove_file(cible);
+    }
+    copie
 }
 
 #[cfg(test)]
@@ -412,6 +464,145 @@ mod tests {
             .collect();
         assert!(contenus.contains(&"nouveau".to_owned()));
         assert!(contenus.contains(&"ancien".to_owned()));
+    }
+
+    /// Un dossier de données prêt, et un fichier de l'utilisateur à côté.
+    fn dossier_et_notes(contenu: &str) -> (tempfile::TempDir, Dossier, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let notes = temp.path().join("notes.md");
+        fs::write(&notes, contenu).unwrap();
+        (temp, dossier, notes)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_source_tenue_ne_laisse_pas_de_copie_vide() {
+        let (_temp, dossier, notes) = dossier_et_notes("à garder");
+        let tenu = donnees::tenir(&notes).unwrap();
+        assert!(sauvegarder(&dossier, &notes).is_err());
+        drop(tenu);
+        assert_eq!(lister(&dossier), []);
+    }
+
+    /// Le fichier s'ouvre, puis sa lecture est refusée : un verrou est posé sur son contenu.
+    #[cfg(windows)]
+    #[test]
+    fn une_copie_coupee_en_route_ne_laisse_rien() {
+        let (_temp, dossier, notes) = dossier_et_notes("à garder");
+        let verrou = fs::File::open(&notes).unwrap();
+        verrou.lock().unwrap();
+        assert!(sauvegarder(&dossier, &notes).is_err());
+        drop(verrou);
+        assert_eq!(lister(&dossier), []);
+    }
+
+    #[test]
+    fn les_fichiers_du_socle_ne_sont_pas_des_sauvegardes() {
+        let (_temp, dossier, notes) = dossier_et_notes("n");
+        let copie = sauvegarder(&dossier, &notes).unwrap();
+        for nom in ["reprise.json", "index.illisible.json", ".aria-4242-7.tmp"] {
+            fs::write(dossier.sauvegardes().join(nom), "{}").unwrap();
+            let refus = restaurer(&dossier, nom).unwrap_err();
+            assert!(refus.contains("n'est pas une sauvegarde"), "{refus}");
+        }
+        let noms: Vec<String> = lister(&dossier).into_iter().map(|s| s.nom).collect();
+        assert_eq!(noms, [copie.file_name().unwrap().to_string_lossy()]);
+    }
+
+    /// Les copies dont le registre connaît l'origine.
+    fn avec_origine(dossier: &Dossier) -> usize {
+        lister(dossier).iter().filter(|s| s.origine.is_some()).count()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_registre_tenu_n_est_pas_reecrit() {
+        let (_temp, dossier, notes) = dossier_et_notes("n");
+        copie_au(&dossier, &notes, 1);
+        copie_au(&dossier, &notes, 2);
+        let tenu = donnees::tenir(&dossier.sauvegardes().join(INDEX)).unwrap();
+        copie_au(&dossier, &notes, 3);
+        drop(tenu);
+        // La troisième copie existe ; seule son origine manque.
+        assert_eq!(lister(&dossier).len(), 3);
+        assert_eq!(avec_origine(&dossier), 2);
+    }
+
+    #[test]
+    fn une_valeur_d_une_autre_forme_n_efface_pas_les_autres_origines() {
+        let (_temp, dossier, notes) = dossier_et_notes("n");
+        copie_au(&dossier, &notes, 1);
+        let index = dossier.sauvegardes().join(INDEX);
+        let mut brut: serde_json::Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+        let etrangere = serde_json::json!({ "origine": "ailleurs", "empreinte": "abc" });
+        brut["2026-11-09_10-00-00_plan.md"] = etrangere.clone();
+        fs::write(&index, brut.to_string()).unwrap();
+        copie_au(&dossier, &notes, 2);
+        assert_eq!(avec_origine(&dossier), 2);
+        // Écrite par une version plus récente, peut-être : elle reste telle quelle.
+        let relu: serde_json::Value = serde_json::from_slice(&fs::read(&index).unwrap()).unwrap();
+        assert_eq!(relu["2026-11-09_10-00-00_plan.md"], etrangere);
+    }
+
+    #[test]
+    fn un_registre_abime_est_mis_de_cote_une_seule_fois() {
+        let (_temp, dossier, notes) = dossier_et_notes("n");
+        let index = dossier.sauvegardes().join(INDEX);
+        fs::write(&index, "{ coupé").unwrap();
+        copie_au(&dossier, &notes, 1);
+        assert_eq!(avec_origine(&dossier), 1);
+        fs::write(&index, "abîmé ensuite").unwrap();
+        copie_au(&dossier, &notes, 2);
+        let cote = dossier.sauvegardes().join("index.illisible.json");
+        assert_eq!(fs::read_to_string(cote).unwrap(), "{ coupé");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_nom_tres_long_se_sauvegarde_et_se_restaure() {
+        let (temp, dossier, _) = dossier_et_notes("n");
+        // 252 unités UTF-16, dont des caractères qui en prennent deux : Windows en accepte 255, date comprise.
+        let long = temp
+            .path()
+            .join(format!("a{}{}.md", "é".repeat(148), "😀".repeat(50)));
+        fs::write(&long, "ancien").unwrap();
+        let noms = [1, 1].map(|jour| {
+            let copie = copie_au(&dossier, &long, jour);
+            copie.file_name().unwrap().to_string_lossy().into_owned()
+        });
+        assert!(
+            noms.iter().all(|n| n.starts_with("2026-11-01_19-05-00_aéé")),
+            "{noms:?}"
+        );
+        assert!(
+            noms[0].ends_with("😀.md") && noms[1].ends_with("😀_2.md"),
+            "{noms:?}"
+        );
+        fs::write(&long, "nouveau").unwrap();
+        restaurer(&dossier, &noms[1]).unwrap();
+        assert_eq!(fs::read_to_string(&long).unwrap(), "ancien");
+    }
+
+    #[test]
+    fn seul_le_nom_du_fichier_se_raccourcit_et_seulement_s_il_le_faut() {
+        let a = |combien: usize| "a".repeat(combien);
+        let nom = |base: &str, suffixe: &str, extension: &str| {
+            nom_de_la_copie("2026-11-21_19-05-00", base, suffixe, extension)
+        };
+        let date = "2026-11-21_19-05-00_";
+        // Vingt unités pour la date et son trait, trois pour l'extension : 232 tiennent tout juste.
+        assert_eq!(nom(&a(232), "", ".md"), format!("{date}{}.md", a(232)));
+        assert_eq!(nom(&a(233), "", ".md"), format!("{date}{}.md", a(232)));
+        assert_eq!(nom(&a(233), "_12", ".md"), format!("{date}{}_12.md", a(229)));
+        // Coupé juste après une espace, sans extension : elle part aussi.
+        assert_eq!(
+            nom(&format!("{} fin", a(234)), "", ""),
+            format!("{date}{}", a(234))
+        );
+        // Ce qui suit le dernier point n'est pas toujours une extension.
+        assert_eq!(nom("1", "", &format!(". {}", a(250))).len(), 255);
     }
 
     #[test]

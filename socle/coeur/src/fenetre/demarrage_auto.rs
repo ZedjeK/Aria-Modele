@@ -156,22 +156,53 @@ pub fn lire_demarrage_auto(etat: State<'_, Etat>) -> bool {
 // Sur un fil à part : une appli élevée attend la réponse à la demande de Windows, puis la fin de la copie élevée.
 #[tauri::command(async, rename = "socle_regler_demarrage_auto")]
 pub fn regler_demarrage_auto(app: AppHandle, etat: State<'_, Etat>, actif: bool) -> Result<bool, String> {
-    inscrire(&etat.dossier, actif)
-        .map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))?;
-    let bilan = if actif {
-        "démarrage avec Windows activé"
-    } else {
-        "démarrage avec Windows désactivé"
-    };
-    journal::consigner(&etat.dossier, "démarrage auto", bilan);
+    changer(&etat.dossier, actif, inscrire)?;
     // L'alerte « ne démarrera pas avec Windows » suit la case, pour une appli qui attend de démarrer avec lui.
     super::icone::relire_demarrage(&app);
     let _ = app.emit_to(MENU, "etat-icone", ());
     Ok(est_actif(&etat.dossier))
 }
 
+/// Change le démarrage par `inscrire`, et le note au journal, refus compris : sans cette ligne, le diagnostic d'une appli
+/// qui ne démarre pas avec Windows ne disait rien.
+fn changer(
+    dossier: &crate::Dossier,
+    actif: bool,
+    inscrire: impl FnOnce(&crate::Dossier, bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let fait = inscrire(dossier, actif);
+    let voulu = if actif { "activé" } else { "désactivé" };
+    let bilan = match &fait {
+        Ok(()) => format!("démarrage avec Windows {voulu}"),
+        Err(e) => format!("démarrage avec Windows pas {voulu} : {e}"),
+    };
+    journal::consigner(dossier, "démarrage auto", &bilan);
+    fait.map_err(|e| format!("le démarrage avec Windows n'a pas pu être changé : {e}"))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::Dossier;
+
+    /// Registre fermé, tâche planifiée refusée, demande de Windows écartée : le refus se lit au journal, comme une
+    /// réussite.
+    #[test]
+    fn un_demarrage_refuse_va_au_journal() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        changer(&dossier, false, |_, _| Ok(())).unwrap();
+        let e = changer(&dossier, true, |_, _| Err("accès refusé".to_owned())).unwrap_err();
+        assert!(e.contains("accès refusé"), "{e}");
+        let bilans: Vec<String> = journal::lire(&dossier).into_iter().map(|l| l.bilan).collect();
+        for attendu in [
+            "démarrage avec Windows désactivé",
+            "démarrage avec Windows pas activé : accès refusé",
+        ] {
+            assert!(bilans.iter().any(|b| b == attendu), "{attendu} : {bilans:?}");
+        }
+    }
+
     /// `inscrire` peut attendre la réponse à la demande de Windows, puis la fin de la copie élevée (jusqu'à 300 s) : sur
     /// le fil de la fenêtre, cocher « Démarrer avec Windows » la figerait, avec son menu et son icône. Comme
     /// `installer` et `desinstaller`, la commande tourne sur un fil à part.

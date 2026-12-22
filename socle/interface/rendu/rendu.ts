@@ -1,5 +1,6 @@
 // Banc de rendu : simule les réponses de Tauri, puis monte l'appli d'essai. Les données ressemblent à celles d'une
 // vraie appli, longues de préférence : c'est ce qui casse une mise en page.
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { demarrer } from '../src/demarrer';
 import App from './App.svelte';
@@ -77,6 +78,10 @@ const reponses: Record<string, unknown> = {
     { extension: 'md', description: 'Document Markdown', associee: true, parDefaut: false },
     { extension: 'jdr', description: 'Partie de jeu de rôle', associee: false, parDefaut: false },
   ],
+  // Refusée à chaque demande, comme dans une appli pas encore installée.
+  get socle_regler_association(): Promise<never> {
+    return Promise.reject("l'appli n'est pas installée : elle ne peut pas encore s'associer à des fichiers");
+  },
   socle_lire_raccourcis: [
     {
       id: 'capturer',
@@ -129,10 +134,39 @@ const horsLigne =
   'recherche impossible : Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée. ' +
   '(os error 10061). Vérifie ta connexion, ton pare-feu et ton mandataire, puis recommence dans quelques minutes.';
 
+/** Les commandes que le cœur refuse, avec le message de l'erreur. */
+const refus = new Map<string, string>([['socle_chercher_mise_a_jour', horsLigne]]);
+
+/** Les commandes reçues, dans l'ordre. */
+const appels: { commande: string; args: unknown }[] = [];
+
+/** Ce que gestes.mjs change ou lit pendant un essai : la réponse d'une commande, son refus, un événement du cœur. */
+const banc = {
+  lire: (commande: string): unknown => reponses[commande],
+  repondre: (commande: string, valeur: unknown): void => {
+    refus.delete(commande);
+    reponses[commande] = valeur;
+  },
+  refuser: (commande: string, message: string): void => void refus.set(commande, message),
+  accepter: (commande: string): void => void refus.delete(commande),
+  emettre: (evenement: string, charge: unknown): Promise<void> => emit(evenement, charge),
+  /** Les arguments de chaque appel d'une commande, dans l'ordre. */
+  appels: (commande: string): unknown[] => appels.filter((a) => a.commande === commande).map((a) => a.args),
+};
+
+declare global {
+  interface Window {
+    banc: typeof banc;
+  }
+}
+window.banc = banc;
+
 // Comme le cœur, l'enregistrement rend les réglages reçus : les réglages de l'appli gardent leur valeur à l'écran.
 mockIPC(
   (commande, args) => {
-    if (commande === 'socle_chercher_mise_a_jour') return Promise.reject(horsLigne);
+    appels.push({ commande, args });
+    const message = refus.get(commande);
+    if (message !== undefined) return Promise.reject(message);
     if (commande === 'socle_lire_recents' && args && 'liste' in args && args.liste === 'dossiers') return dossiersRecents;
     return commande === 'socle_enregistrer_reglages' && args && 'reglages' in args
       ? args.reglages

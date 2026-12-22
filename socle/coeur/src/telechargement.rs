@@ -1,6 +1,7 @@
 //! Le téléchargement vérifié (décision 0009, contrat « Modules en option ») : une source épinglée en HTTPS, la taille
 //! et l'empreinte SHA-256 connues d'avance, contrôlées avant tout usage, et la reprise d'un téléchargement coupé. Le
-//! fichier n'apparaît sous son nom qu'une fois vérifié ; avant, il s'appelle `<nom>.partiel`.
+//! fichier n'apparaît sous son nom qu'une fois vérifié ; avant, il s'appelle `<nom>.partiel`. Un partiel complet
+//! (appli quittée pendant la vérification, renommage refusé) se vérifie et prend son nom sans réseau.
 //!
 //! **Source à compte** ([`telecharger_avec_jeton`]) : le jeton de l'utilisateur (un modèle réservé de Hugging Face)
 //! part en en-tête `Authorization`, seulement vers l'hôte déclaré avec lui. Une redirection vers un autre hôte (le
@@ -8,7 +9,7 @@
 //! retire lui-même (`RedirectAuthHeaders::SameHost`). Le jeton n'apparaît ni dans un message d'erreur ni au journal.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -95,30 +96,92 @@ pub fn partiel(cible: &Path) -> PathBuf {
 /// # Errors
 /// Le fichier ne se lit pas, ou n'est pas celui attendu.
 pub fn verifier(fichier: &Path, attendu: &Attendu) -> Result<(), String> {
-    let taille = fs::metadata(fichier)
-        .map_err(|e| format!("{} : {e}", fichier.display()))?
-        .len();
+    match relire(fichier, attendu, &|| false) {
+        Ok(Verdict::Attendu) => Ok(()),
+        Ok(Verdict::Different(ecart)) => Err(ecart),
+        Ok(Verdict::Annule) => Err(ANNULE.to_owned()),
+        Err(e) => Err(format!("{} : {e}", fichier.display())),
+    }
+}
+
+/// Ce que donne la relecture d'un fichier.
+enum Verdict {
+    Attendu,
+    /// Ce qui le distingue de celui attendu.
+    Different(String),
+    /// Arrêtée en route : on ne sait pas si c'est le bon.
+    Annule,
+}
+
+/// Relit un fichier en entier et le compare à celui attendu. `annulee` est lue entre deux morceaux : un gros modèle se
+/// relit en dizaines de secondes. Une erreur dit qu'il ne se lit pas : on ne sait alors pas si c'est le bon.
+fn relire(fichier: &Path, attendu: &Attendu, annulee: &dyn Fn() -> bool) -> io::Result<Verdict> {
+    let taille = fs::metadata(fichier)?.len();
     if taille != attendu.taille {
-        return Err(format!("taille {taille} au lieu de {}", attendu.taille));
+        let ecart = format!("taille {taille} au lieu de {}", attendu.taille);
+        return Ok(Verdict::Different(ecart));
     }
     let mut empreinte = Sha256::new();
-    let mut lecture = File::open(fichier).map_err(|e| e.to_string())?;
+    let mut lecture = File::open(fichier)?;
     let mut tampon = vec![0u8; 256 * 1024];
     loop {
-        let lu = lecture.read(&mut tampon).map_err(|e| e.to_string())?;
+        if annulee() {
+            return Ok(Verdict::Annule);
+        }
+        let lu = lecture.read(&mut tampon)?;
         if lu == 0 {
             break;
         }
         empreinte.update(&tampon[..lu]);
     }
     let obtenue = hexa(&empreinte.finalize());
-    if !obtenue.eq_ignore_ascii_case(attendu.sha256.trim()) {
-        return Err(format!(
-            "empreinte {obtenue} au lieu de {}",
-            attendu.sha256.trim()
-        ));
+    let voulue = attendu.sha256.trim();
+    if !obtenue.eq_ignore_ascii_case(voulue) {
+        return Ok(Verdict::Different(format!(
+            "empreinte {obtenue} au lieu de {voulue}"
+        )));
     }
-    Ok(())
+    Ok(Verdict::Attendu)
+}
+
+/// Pourquoi un partiel complet n'est pas devenu le fichier.
+enum Refus {
+    /// Ce n'est pas le fichier attendu : il est effacé, il ne servirait à rien de le reprendre.
+    Different(String),
+    /// Il ne se lit pas, Windows ne le laisse pas prendre son nom, ou l'utilisateur a annulé : il est peut-être bon, il
+    /// reste.
+    Garde(String),
+}
+
+/// Vérifie un partiel complet, puis lui donne son nom.
+fn terminer(
+    partiel: &Path,
+    cible: &Path,
+    attendu: &Attendu,
+    annulee: &dyn Fn() -> bool,
+) -> Result<(), Refus> {
+    match relire(partiel, attendu, annulee) {
+        Ok(Verdict::Attendu) => {}
+        Ok(Verdict::Different(ecart)) => {
+            let _ = fs::remove_file(partiel);
+            return Err(Refus::Different(ecart));
+        }
+        Ok(Verdict::Annule) => return Err(Refus::Garde(ANNULE.to_owned())),
+        Err(e) => {
+            return Err(Refus::Garde(format!(
+                "vérification impossible, {} ne se lit pas : {e}. Il est gardé : réessaie, rien ne sera téléchargé de \
+                 nouveau. Si cela recommence, efface-le",
+                partiel.display()
+            )));
+        }
+    }
+    fs::rename(partiel, cible).map_err(|e| {
+        Refus::Garde(format!(
+            "{} ne peut pas être mis en place : {e}. Le fichier reçu est vérifié et gardé : ferme ce qui peut s'en \
+             servir et réessaie, rien ne sera téléchargé de nouveau",
+            cible.display()
+        ))
+    })
 }
 
 /// Des octets en hexadécimal minuscule.
@@ -145,13 +208,15 @@ fn client() -> Agent {
         .into()
 }
 
-/// Télécharge `attendu` vers `cible`, en reprenant un `.partiel` laissé par un téléchargement coupé. `avancer` reçoit
-/// les octets reçus et le total ; `annulee` est lue entre deux morceaux, et une annulation garde le partiel pour une
-/// reprise. Le fichier n'est renommé en `cible` qu'une fois sa taille et son empreinte vérifiées.
+/// Télécharge `attendu` vers `cible`, en reprenant un `.partiel` laissé par un téléchargement coupé ; s'il est déjà
+/// complet, il est vérifié et renommé sans réseau. `avancer` reçoit les octets reçus et le total ; `annulee` est lue
+/// entre deux morceaux, pendant la vérification aussi, et une annulation garde le partiel pour une reprise. Le fichier
+/// n'est renommé en `cible` qu'une fois sa taille et son empreinte vérifiées.
 ///
 /// # Errors
 /// Adresse hors HTTPS, réponse refusée, annulation, fichier trop long, ou fichier différent de celui attendu (le
-/// partiel est alors effacé : il ne servirait à rien de le reprendre).
+/// partiel est alors effacé : il ne servirait à rien de le reprendre). Un fichier complet qui ne se lit pas, ou qui
+/// ne peut pas prendre son nom (l'ancien est ouvert ailleurs), garde son partiel : l'essai suivant reprend là.
 pub fn telecharger(
     attendu: &Attendu,
     cible: &Path,
@@ -191,8 +256,18 @@ fn telecharger_par(
         fs::create_dir_all(dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
     }
     let partiel = partiel(cible);
-    let deja = fs::metadata(&partiel).map(|m| m.len()).unwrap_or(0);
-    let deja = if deja >= attendu.taille { 0 } else { deja };
+    let mut deja = fs::metadata(&partiel).map(|m| m.len()).unwrap_or(0);
+    // Tout était arrivé : l'appli a été quittée pendant la vérification, ou le renommage a été refusé. (Sans partiel,
+    // un fichier attendu vide se demande comme un autre.)
+    if deja > 0 && deja >= attendu.taille {
+        avancer(attendu.taille, attendu.taille);
+        match terminer(&partiel, cible, attendu, &annulee) {
+            Ok(()) => return Ok(()),
+            Err(Refus::Garde(raison)) => return Err(raison),
+            // Effacé : tout repart de zéro.
+            Err(Refus::Different(_)) => deja = 0,
+        }
+    }
     let mut requete = client().get(&attendu.adresse);
     if deja > 0 {
         requete = requete.header("Range", format!("bytes={deja}-"));
@@ -240,15 +315,18 @@ fn telecharger_par(
     }
     sortie.sync_all().map_err(|e| e.to_string())?;
     drop(sortie);
-    if let Err(e) = verifier(&partiel, attendu) {
-        let _ = fs::remove_file(&partiel);
-        return Err(format!("fichier refusé : {e}"));
-    }
-    fs::rename(&partiel, cible).map_err(|e| format!("{} : {e}", cible.display()))
+    terminer(&partiel, cible, attendu, &annulee).map_err(|refus| match refus {
+        Refus::Different(ecart) => format!("fichier refusé : {ecart}"),
+        Refus::Garde(raison) => raison,
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -372,5 +450,118 @@ mod tests {
     #[test]
     fn le_partiel_porte_son_nom() {
         assert!(partiel(Path::new("modeles/m.gguf")).ends_with("m.gguf.partiel"));
+    }
+
+    /// Un téléchargement de « poids » vers `m.gguf`, dont `recu` est déjà là. Son adresse, sur la boucle locale,
+    /// raccroche dès qu'on l'appelle : ce qui réussit n'a rien demandé au réseau.
+    fn deja_recu(recu: &str) -> (tempfile::TempDir, Attendu, PathBuf) {
+        let ecouteur = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = ecouteur.local_addr().unwrap().port();
+        thread::spawn(move || ecouteur.incoming().for_each(drop));
+        let attendu = Attendu {
+            adresse: format!("https://127.0.0.1:{port}/m.gguf"),
+            taille: 5,
+            sha256: hexa(&Sha256::digest(b"poids")),
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let cible = temp.path().join("m.gguf");
+        fs::write(partiel(&cible), recu).unwrap();
+        (temp, attendu, cible)
+    }
+
+    /// L'appli a été quittée pendant la vérification finale : tout était arrivé, rien n'est à redemander.
+    #[test]
+    fn un_partiel_deja_complet_prend_son_nom_sans_reseau() {
+        let (_temp, attendu, cible) = deja_recu("poids");
+        let mut avancees = Vec::new();
+        telecharger(
+            &attendu,
+            &cible,
+            |recu, total| avancees.push((recu, total)),
+            || false,
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&cible).unwrap(), "poids");
+        assert!(!partiel(&cible).exists());
+        assert_eq!(avancees, [(5, 5)]);
+    }
+
+    /// Un gros modèle se relit en dizaines de secondes : « Annuler » est entendu avant la fin, et rien n'est perdu.
+    #[test]
+    fn une_annulation_pendant_la_verification_garde_le_partiel() {
+        let (_temp, attendu, cible) = deja_recu("");
+        let poids = vec![7u8; 600 * 1024];
+        fs::write(partiel(&cible), &poids).unwrap();
+        let attendu = Attendu {
+            taille: 600 * 1024,
+            sha256: hexa(&Sha256::digest(&poids)),
+            ..attendu
+        };
+        let demandes = Cell::new(0);
+        let au_deuxieme_morceau = || demandes.replace(demandes.get() + 1) == 1;
+        let erreur = telecharger(&attendu, &cible, |_, _| {}, au_deuxieme_morceau).unwrap_err();
+        assert_eq!(erreur, ANNULE);
+        assert_eq!(demandes.get(), 2, "arrêtée aussitôt");
+        assert!(partiel(&cible).exists() && !cible.exists());
+        telecharger(&attendu, &cible, |_, _| {}, || false).unwrap();
+        assert_eq!(fs::read(&cible).unwrap(), poids);
+    }
+
+    #[test]
+    fn un_partiel_qui_n_est_pas_le_bon_s_efface_et_tout_repart_de_zero() {
+        for mauvais in ["pires", "poids en trop"] {
+            let (_temp, attendu, cible) = deja_recu(mauvais);
+            let erreur = telecharger(&attendu, &cible, |_, _| {}, || false).unwrap_err();
+            assert!(
+                erreur.contains("téléchargement impossible"),
+                "redemandé : {erreur}"
+            );
+            assert!(!partiel(&cible).exists(), "{mauvais}");
+            assert!(!cible.exists(), "{mauvais}");
+        }
+    }
+
+    #[test]
+    fn un_fichier_attendu_vide_se_demande_au_serveur() {
+        let (_temp, attendu, cible) = deja_recu("");
+        fs::remove_file(partiel(&cible)).unwrap();
+        let vide = Attendu { taille: 0, ..attendu };
+        let erreur = telecharger(&vide, &cible, |_, _| {}, || false).unwrap_err();
+        assert!(erreur.contains("téléchargement impossible"), "{erreur}");
+    }
+
+    /// Ouvre un fichier sans partage, comme un antivirus ou un moteur qui s'en sert : Windows refuse de le lire et de
+    /// le remplacer tant qu'il est tenu.
+    #[cfg(windows)]
+    fn tenir(fichier: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        OpenOptions::new().read(true).share_mode(0).open(fichier).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_partiel_complet_qui_ne_se_lit_pas_reste_pour_l_essai_suivant() {
+        let (_temp, attendu, cible) = deja_recu("poids");
+        let tenu = tenir(&partiel(&cible));
+        let erreur = telecharger(&attendu, &cible, |_, _| {}, || false).unwrap_err();
+        drop(tenu);
+        assert!(erreur.contains("gardé"), "{erreur}");
+        assert!(!cible.exists());
+        telecharger(&attendu, &cible, |_, _| {}, || false).unwrap();
+        assert_eq!(fs::read_to_string(&cible).unwrap(), "poids");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_renommage_refuse_garde_le_partiel_pour_l_essai_suivant() {
+        let (_temp, attendu, cible) = deja_recu("poids");
+        fs::write(&cible, "ancien").unwrap();
+        let tenue = tenir(&cible);
+        let erreur = telecharger(&attendu, &cible, |_, _| {}, || false).unwrap_err();
+        drop(tenue);
+        assert!(erreur.contains("gardé"), "{erreur}");
+        assert_eq!(fs::read_to_string(&cible).unwrap(), "ancien");
+        telecharger(&attendu, &cible, |_, _| {}, || false).unwrap();
+        assert_eq!(fs::read_to_string(&cible).unwrap(), "poids");
     }
 }

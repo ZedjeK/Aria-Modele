@@ -9,6 +9,7 @@
 //!
 //! Les règles se testent partout ; l'accès au registre ([`windows`]) seulement sous Windows.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::{identite, installation};
@@ -86,6 +87,80 @@ where
     arguments
         .into_iter()
         .any(|a| a.as_ref().eq_ignore_ascii_case(ARGUMENT_QUITTER))
+}
+
+/// Ce que devient un argument d'une version d'avant le socle, que ses tâches planifiées donnent encore à l'exe
+/// (`Appli::argument_ancien`). Les autres effets du socle (`--quitter`, copie élevée, fin de désinstallation) ne se
+/// déclarent pas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgumentAncien {
+    /// Comme [`ARGUMENT_SILENCIEUX`] : une appli en arrière-plan démarre fenêtre rangée, une autre s'ouvre comme
+    /// d'habitude.
+    Silencieux,
+    /// L'exe se termine sans rien faire : ce que lançait l'ancienne version n'existe plus.
+    SansEffet,
+}
+
+/// Les arguments que le socle se donne à lui-même, ou qu'un script lui donne : une appli n'en change pas le sens.
+#[cfg_attr(not(feature = "fenetre"), allow(dead_code))]
+const RESERVES: [&str; 7] = [
+    ARGUMENT_SILENCIEUX,
+    ARGUMENT_QUITTER,
+    crate::desinstallation::ARGUMENT_FINIR,
+    crate::desinstallation::ARGUMENT_EFFACER,
+    installation::ARGUMENT_RETIRER_PROFIL,
+    // Ceux de `droits` et `canal`, réservés même à une appli compilée sans la fonction `droits`.
+    "--operation-elevee",
+    "--processus-eleve",
+];
+
+/// Contrôle les arguments qu'une appli déclare, au lancement.
+///
+/// # Errors
+/// Un nom vide, sans tiret, ou réservé au socle.
+#[cfg_attr(not(feature = "fenetre"), allow(dead_code))]
+pub(crate) fn verifier_les_anciens(anciens: &[(&str, ArgumentAncien)]) -> Result<(), String> {
+    for (nom, _) in anciens {
+        let refus = |raison: &str| Err(format!("argument d'une ancienne version « {nom} » : {raison}"));
+        if !nom.starts_with('-') || nom.trim_matches('-').is_empty() || nom.contains(char::is_whitespace) {
+            return refus("un seul argument est attendu, avec son tiret, comme « --tray »");
+        }
+        if RESERVES.iter().any(|reserve| reserve.eq_ignore_ascii_case(nom)) {
+            return refus("ce nom est réservé au socle");
+        }
+    }
+    Ok(())
+}
+
+/// Les arguments d'un lancement, sans le nom du programme. Windows accepte un nom de fichier mal formé, que l'Unicode ne
+/// sait pas écrire : lu tel quel, il arrêtait l'appli avant sa première ligne, sans un mot. Ses caractères fautifs sont
+/// remplacés : ce fichier-là ne s'ouvre pas, l'appli si.
+#[cfg_attr(not(feature = "fenetre"), allow(dead_code))]
+pub(crate) fn arguments_en_texte(
+    arguments: impl IntoIterator<Item = OsString>,
+) -> impl Iterator<Item = String> {
+    let texte = |argument: OsString| argument.to_string_lossy().into_owned();
+    arguments.into_iter().skip(1).map(texte)
+}
+
+/// Les arguments d'un lancement, ceux d'une ancienne version traduits. Rien si l'un d'eux est sans effet : ce lancement
+/// s'arrête là.
+#[cfg_attr(not(feature = "fenetre"), allow(dead_code))]
+pub(crate) fn traduire_les_anciens(
+    arguments: impl IntoIterator<Item = String>,
+    anciens: &[(&str, ArgumentAncien)],
+) -> Option<Vec<String>> {
+    let traduire = |argument: String| {
+        let declare = anciens
+            .iter()
+            .find(|(nom, _)| nom.eq_ignore_ascii_case(&argument));
+        match declare {
+            Some((_, ArgumentAncien::Silencieux)) => Some(ARGUMENT_SILENCIEUX.to_owned()),
+            Some((_, ArgumentAncien::SansEffet)) => None,
+            None => Some(argument),
+        }
+    };
+    arguments.into_iter().map(traduire).collect()
 }
 
 /// Le démarrage d'une appli élevée en permanence (décision 0017) : une tâche planifiée aux privilèges les plus
@@ -729,6 +804,108 @@ pub mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Les arguments d'Aria Cockpit d'avant le socle.
+    const ANCIENS: [(&str, ArgumentAncien); 2] = [
+        ("--tray", ArgumentAncien::Silencieux),
+        ("--limite-charge", ArgumentAncien::SansEffet),
+    ];
+
+    fn traduire(arguments: &[&str]) -> Option<Vec<String>> {
+        traduire_les_anciens(arguments.iter().map(|a| (*a).to_owned()), &ANCIENS)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_nom_de_fichier_mal_forme_n_arrete_pas_l_appli() {
+        use std::os::windows::ffi::OsStringExt;
+        // La moitié d'un caractère : Windows accepte un tel nom, l'Unicode non.
+        let mal_forme = OsString::from_wide(&[0x61, 0xD800, 0x62]);
+        let arguments = [
+            OsString::from("appli.exe"),
+            OsString::from("--silencieux"),
+            mal_forme,
+        ];
+        let texte: Vec<String> = arguments_en_texte(arguments).collect();
+        assert_eq!(texte, ["--silencieux", "a\u{FFFD}b"]);
+    }
+
+    #[test]
+    fn un_ancien_argument_silencieux_devient_celui_du_socle() {
+        for ancien in ["--tray", "--TRAY"] {
+            let traduits = traduire(&[r"C:\Aria-Cockpit.exe", ancien, "autre"]).unwrap();
+            assert_eq!(traduits, [r"C:\Aria-Cockpit.exe", ARGUMENT_SILENCIEUX, "autre"]);
+            assert!(est_silencieux(&traduits));
+        }
+    }
+
+    #[test]
+    fn un_ancien_argument_sans_effet_arrete_le_lancement() {
+        assert_eq!(traduire(&["--limite-charge"]), None);
+        assert_eq!(traduire(&["--quitter", "--Limite-Charge", "80"]), None);
+    }
+
+    #[test]
+    fn les_autres_arguments_passent_tels_quels() {
+        // Un nom qui commence pareil n'est pas l'ancien argument.
+        let arguments = ["--quitter", "--tray-2", "tray", r"D:\photo.png", ""];
+        assert_eq!(traduire(&arguments).unwrap(), arguments);
+        assert_eq!(traduire(&[]).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn un_ancien_argument_bien_declare_passe() {
+        assert_eq!(verifier_les_anciens(&ANCIENS), Ok(()));
+        assert_eq!(verifier_les_anciens(&[("-t", ArgumentAncien::SansEffet)]), Ok(()));
+        assert_eq!(verifier_les_anciens(&[]), Ok(()));
+    }
+
+    #[test]
+    fn un_ancien_argument_vide_ou_sans_tiret_est_refuse() {
+        for nom in ["", " ", "-", "--", "tray", "/tray", " --tray", "--tray 1"] {
+            let refus = verifier_les_anciens(&[(nom, ArgumentAncien::SansEffet)]).expect_err(nom);
+            assert!(refus.contains(&format!("« {nom} »")), "{refus}");
+            assert!(refus.contains("tiret"), "{refus}");
+        }
+    }
+
+    #[test]
+    fn un_argument_du_socle_ne_se_declare_pas() {
+        for nom in RESERVES {
+            for ecrit in [nom.to_owned(), nom.to_uppercase()] {
+                let refus = verifier_les_anciens(&[(&ecrit, ArgumentAncien::SansEffet)]).expect_err(&ecrit);
+                assert!(refus.contains("réservé au socle"), "{refus}");
+            }
+        }
+    }
+
+    /// Un argument ajouté au socle sans être réservé pourrait être repris par une appli : ce test relit les sources.
+    #[test]
+    fn tous_les_arguments_du_socle_sont_reserves() {
+        fn sources(dossier: &Path, textes: &mut Vec<String>) {
+            for entree in std::fs::read_dir(dossier).unwrap() {
+                let chemin = entree.unwrap().path();
+                if chemin.is_dir() {
+                    sources(&chemin, textes);
+                } else if chemin.extension().is_some_and(|e| e == "rs") {
+                    textes.push(std::fs::read_to_string(chemin).unwrap());
+                }
+            }
+        }
+        let mut textes = Vec::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut textes);
+        let mut du_socle: Vec<&str> = textes
+            .iter()
+            .flat_map(|texte| texte.lines())
+            .filter_map(|ligne| ligne.split_once(": &str = \""))
+            .filter(|(avant, _)| avant.contains("const ARGUMENT_"))
+            .filter_map(|(_, apres)| apres.split('"').next())
+            .collect();
+        du_socle.sort_unstable();
+        let mut reserves = RESERVES.to_vec();
+        reserves.sort_unstable();
+        assert_eq!(du_socle, reserves);
+    }
 
     #[test]
     fn la_commande_met_l_exe_entre_guillemets() {

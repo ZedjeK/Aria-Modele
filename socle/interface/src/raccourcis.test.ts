@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combinaisonDe, nomDeTouche } from './raccourcis';
+import { combinaisonDe, nomDeTouche, refusAppui } from './raccourcis';
 
 const appui = (code: string, mods: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>> = {}) => ({
   code,
@@ -39,6 +39,22 @@ describe('raccourcis', () => {
     expect(azerty('KeyM', 188)).toBeNull();
     // Les chiffres du haut gardent leur nom, même sans Maj.
     expect(azerty('Digit1', 49)).toBe('Ctrl+Alt+1');
+  });
+
+  it('dit ce qui manque à une touche sans Ctrl, Alt ni Win', () => {
+    expect(refusAppui(appui('KeyK'))).toBe('Il manque Ctrl, Alt ou Win : tiens-en une en appuyant sur K.');
+    expect(refusAppui(appui('F5', { shiftKey: true }))).toBe('Il manque Ctrl, Alt ou Win : tiens-en une en appuyant sur F5.');
+  });
+
+  it('dit qu’une touche ne peut pas servir', () => {
+    expect(refusAppui(appui('Semicolon', { ctrlKey: true }))).toMatch(/^Cette touche ne peut pas servir/);
+    expect(refusAppui(appui('Enter'))).toMatch(/^Cette touche ne peut pas servir/);
+  });
+
+  it('ne refuse ni une combinaison complète, ni un modificateur tenu en attendant la touche', () => {
+    expect(refusAppui(appui('KeyK', { ctrlKey: true, altKey: true }))).toBeNull();
+    expect(refusAppui(appui('ControlLeft', { ctrlKey: true }))).toBeNull();
+    expect(refusAppui(appui('ShiftRight', { shiftKey: true }))).toBeNull();
   });
 
   it('nomme les touches prises en charge', () => {

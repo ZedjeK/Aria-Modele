@@ -18,9 +18,9 @@
 > et une PR de montée par semaine le met à jour.
 >
 > Le modèle fournit aussi les outils communs de `tools/` : protéger le dépôt,
-> préparer une version, contrôler puis publier son brouillon, essayer un exe dans
-> un profil jetable. Ce qui change d'une version à l'autre est dans
-> [docs/MODELE-JOURNAL.md](docs/MODELE-JOURNAL.md).
+> fusionner une pull request, préparer une version, contrôler puis publier son
+> brouillon, essayer un exe dans un profil jetable. Ce qui change d'une version à
+> l'autre est dans [docs/MODELE-JOURNAL.md](docs/MODELE-JOURNAL.md).
 >
 > Le contrat des applis Aria, [docs/CONTRAT.md](docs/CONTRAT.md), fait foi : en
 > cas de doute, c'est lui qui tranche, pour le modèle comme pour chaque appli.
@@ -166,8 +166,8 @@ retire tout ce que l'appli a écrit hors de son dossier de données :
   ton compte) ;
 - le raccourci du Bureau, seulement s'il pointe vers l'appli ;
 - les fichiers de l'appli dans `programme\`, une fois l'appli fermée ; ce que tu
-  y as ajouté toi-même reste. Pour cela, l'appli laisse une copie de son exe
-  dans `cache\` : elle part avec le dossier de données.
+  y as ajouté toi-même reste. Pour cela, une copie de l'exe travaille un instant
+  depuis `cache\`, puis s'efface.
 
 Tes données restent dans `%USERPROFILE%\.Aria-{{NOM}}`, et l'appli te dit où
 elles sont : pour tout effacer, supprime ce dossier une fois l'appli fermée.
@@ -260,7 +260,9 @@ publié lui-même, compare l'empreinte du zip à son fichier `.sha256` et lance
 
 Les compilations de Rust prennent vite plusieurs gigaoctets : `.\tools\nettoyer.ps1` libère
 cette place (il montre ce qu'il supprimerait et demande ton accord ; la compilation suivante
-sera plus longue).
+sera plus longue). Avec `-ArbresDeTravail`, il retire à la place les arbres de travail de git
+(`git worktree`) dont le travail est déjà dans la branche par défaut ; au moindre doute, il
+garde l'arbre et dit pourquoi.
 
 ## Structure
 

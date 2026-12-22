@@ -1,4 +1,5 @@
-// Le menu déroulant (MenuDeroulant.svelte) : le déplacement au clavier entre ses choix, sans le DOM.
+// Le menu déroulant (MenuDeroulant.svelte) : la place de sa liste et le déplacement au clavier entre ses choix, sans le
+// DOM.
 
 /** Un choix du menu déroulant. */
 export interface ChoixMenu<T extends string = string> {
@@ -7,6 +8,35 @@ export interface ChoixMenu<T extends string = string> {
   libelle: string;
   /** Un choix pas encore possible : visible, mais grisé et sauté au clavier. */
   desactive?: boolean;
+}
+
+/** Entre un bouton et sa liste, en pixels. */
+const ECART = 6;
+/** Entre la liste et le bord de la fenêtre, en pixels. */
+const BORD = 8;
+
+/** Où ouvrir une liste, en pixels de la fenêtre. */
+export interface PlaceListe {
+  haut: number;
+  gauche: number;
+  /** Plus longue, elle défile. */
+  hauteurMax: number;
+}
+
+/**
+ * La place d'une liste : sous son bouton, ou au-dessus quand elle n'y tient pas et qu'il y a plus de place en haut. Elle
+ * reste entière dans la fenêtre.
+ */
+export function placeListe(
+  bouton: { top: number; bottom: number; left: number },
+  liste: { width: number; height: number },
+  fenetre: { width: number; height: number },
+): PlaceListe {
+  const dessous = fenetre.height - bouton.bottom - ECART - BORD;
+  const dessus = bouton.top - ECART - BORD;
+  const gauche = Math.min(bouton.left, Math.max(BORD, fenetre.width - liste.width - BORD));
+  if (liste.height <= dessous || dessous >= dessus) return { haut: bouton.bottom + ECART, gauche, hauteurMax: dessous };
+  return { haut: bouton.top - ECART - Math.min(liste.height, dessus), gauche, hauteurMax: dessus };
 }
 
 /**

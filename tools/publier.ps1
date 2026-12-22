@@ -30,10 +30,11 @@ fichiers.txt qui dit exactement ce qu'il contient, et un exe dont Windows accept
 Une appli qui livre exprès un fichier hors de cette liste, ou dans un sous-dossier, le déclare dans
 tools\zip-en-plus.txt (un chemin par ligne, écrit depuis le dossier du zip, « # » pour un commentaire) : le contrôle
 l'accepte, sans l'extraire, et reste strict pour tout le reste.
-Avec -Secrets, l'exe du zip est aussi lancé dans un profil jetable (tools\essai-profil.ps1) et doit rester ouvert.
+Avec -Secrets, l'exe du zip est aussi lancé dans un profil jetable (tools\essai-profil.ps1) : un plantage arrête tout.
 « -Publier -WhatIf » joue tous ces contrôles sans rien publier. Une version d'essai
 (1.4.0-essai.2, décision 0014) part toujours en préversion ; -Prerelease y envoie aussi une version normale, pour
-la tester sans prévenir les utilisateurs.
+la tester sans prévenir les utilisateurs. Relancé ensuite sans -Prerelease, il la rend courante, après les mêmes
+contrôles et la même question.
 
 Avec -AttendreChecks (et -Publier), le script attend d'abord, au plus -AttenteMinutes, les checks du commit du tag que
 le ruleset n'exige pas mais qui peuvent finir après lui : « squelettes » s'il y a ce workflow, et les analyses CodeQL
@@ -59,7 +60,7 @@ param(
     [ValidatePattern('\A\d+\.\d+\.\d+(-essai\.[1-9]\d*)?\z')]
     [string]$Version,
 
-    # Publie le brouillon de cette version au lieu de poser le tag.
+    # Publie le brouillon de cette version, ou rend courante sa préversion déjà publiée, au lieu de poser le tag.
     [switch]$Publier,
 
     # Reprend le suivi des runs d'un tag déjà poussé, puis affiche le brouillon. N'écrit rien.
@@ -127,8 +128,9 @@ function Lancer([string]$programme, [string[]]$arguments, [switch]$PeutEchouer, 
     }
 }
 
+# $quoi dit ce qui est attendu : le même texte sert à la réussite et, annoncé comme manqué, à l'arrêt.
 function Verifier([bool]$condition, [string]$quoi) {
-    if (-not $condition) { throw "Arrêt : $quoi" }
+    if (-not $condition) { throw "Arrêt, contrôle manqué : $quoi" }
     Write-Host "  ok  $quoi"
 }
 
@@ -280,7 +282,7 @@ function Suivre-Tag([string]$depot, [string]$sha, [int]$attente) {
     Write-Host "$(if ($release.draft) { 'Brouillon' } else { 'Déjà publiée' }) : $($release.html_url)"
     foreach ($fichier in $release.assets) { Write-Host ("  {0}  {1:N0} octets" -f $fichier.name, $fichier.size) }
     if (-not $release.draft) { return }
-    Write-Host "Relis-le, puis : .\tools\publier.ps1 -Version $Version -Publier"
+    Write-Host "Relis-le, puis : .\tools\publier.ps1 -Version $Version -Publier$(if (-not $essai) { ' (avec -Prerelease pour l''essayer d''abord)' })"
 }
 
 # Le zip d'une appli : un seul dossier, des fichiers à sa racine, et fichiers.txt qui les liste tous (l'installation et
@@ -392,7 +394,7 @@ function Essayer-Exe([string]$exe, [bool]$lancer) {
     # L'essai écrit dans son profil jetable, -WhatIf compris : il ne publie rien.
     $WhatIfPreference = $false
     & (Join-Path $PSScriptRoot 'essai-profil.ps1') -Exe $exe -Secrets $Secrets
-    Verifier $true "$nom démarre et reste ouvert dans un profil jetable"
+    Verifier $true "$nom démarre sans plantage et se ferme à la demande, dans un profil jetable"
 }
 
 # Le brouillon d'une appli porte son zip, ce que déclare tools\release-en-plus.txt, et rien d'autre (les .sha256
@@ -471,13 +473,23 @@ function Attendre-ChecksDuTag([string]$depot, [int]$attente) {
     foreach ($check in $jugement.Retenus) { Verifier $true "$($check.name) : $($check.conclusion) sur $sha" }
 }
 
+# Ce qu'il reste à faire d'une release : « publier » son brouillon, ou « rendre courante » sa préversion déjà publiée.
+# $null sinon : une version publiée ne change plus.
+function Juger-Release($release, [bool]$enPreversion) {
+    if ($release.draft) { return 'publier' }
+    if ($release.prerelease -and -not $enPreversion) { return 'rendre courante' }
+    return $null
+}
+
 function Publier-Release {
     [CmdletBinding(SupportsShouldProcess)]
     param([string]$depot, [bool]$forcerPreversion, [bool]$lancerExe)
     Write-Host "Contrôles avant la publication de $tag"
     $release = Lire-Release $depot
     Verifier ($null -ne $release) "release $tag trouvée"
-    Verifier ([bool]$release.draft) 'elle est encore en brouillon'
+    $preversion = $essai -or $forcerPreversion
+    $geste = Juger-Release $release $preversion
+    Verifier ($null -ne $geste) "elle est encore en brouillon$(if (-not $preversion) { ', ou publiée en préversion' })"
     if ($AttendreChecks) { Attendre-ChecksDuTag $depot $AttenteMinutes }
     $noms = @($release.assets | ForEach-Object { $_.name })
     $livres = @($noms | Where-Object { $_ -notlike '*.sha256' })
@@ -512,12 +524,15 @@ function Publier-Release {
         }
     }
 
-    $preversion = $essai -or $forcerPreversion
-    $action = if ($preversion) { 'Publier en préversion (aucun utilisateur prévenu)' } else { 'Publier : les utilisateurs seront prévenus' }
+    $action = if ($preversion) { 'Publier en préversion (aucun utilisateur prévenu)' }
+    elseif ($geste -eq 'publier') { 'Publier : les utilisateurs seront prévenus' }
+    else { 'Passer la préversion en version courante : les utilisateurs seront prévenus' }
     if (-not $PSCmdlet.ShouldProcess("$depot, release $tag", $action)) { return }
     if (-not (Confirmer-Version "$action ($depot, release $tag)")) { return }
 
-    $options = @('release', 'edit', $tag, '--repo', $depot, '--draft=false')
+    $options = @('release', 'edit', $tag, '--repo', $depot)
+    if ($geste -eq 'rendre courante') { $options += '--prerelease=false', '--latest' }
+    else { $options += '--draft=false' }
     if ($preversion) { $options += '--prerelease' }
     $null = Lancer gh $options
 

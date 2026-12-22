@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -15,8 +15,8 @@ Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans s
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
-     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; le version.ps1 de la stack rust-tauri
-     lit une version d'essai ;
+     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; il ne renvoie jamais vers un outil de
+     licences absent ; le version.ps1 de la stack rust-tauri lit une version d'essai ;
   7. les actions recopiées dans les _socle\outils*.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
@@ -24,9 +24,11 @@ Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans s
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée, et
      la référence est le tag qu'épingle l'appli ;
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
-      une écriture, et seule une réponse 404 vaut une absence ; verifier-socle.ps1 relit de même ;
+      une écriture, et seule une réponse 404 vaut une absence ; un brouillon part en préversion ou en version courante,
+      une préversion devient courante, et rien d'autre ne change ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
-      n'est écrit avec -Montrer ni sur un dépôt modifié ;
+      n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
+      une appli neuve prépare la version qu'elle porte déjà ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
@@ -39,6 +41,10 @@ Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans s
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
       chacun, absents, en cours ou en échec ;
+  19. nettoyer.ps1 ne supprime que ce qui se reconstruit, et ne retire un arbre de travail que s'il est fini : tout
+      autre est gardé, avec la raison ;
+  20. fusionner.ps1 ne fusionne qu'une PR que ses checks prouvent, une seule fois et sur la tête lue, puis range le
+      poste sans rien forcer ;
   23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
       socle qui la sépare.
 
@@ -431,6 +437,21 @@ try {
     Verifier ($sortie -match "sections du squelette : Premiers pas") "une section du squelette retirée est signalée"
     [IO.File]::WriteAllText($readmeEssai, $readmeOrigine)
 
+    # Le rappel de la capture lit la section de la version. « Non publié » ne vaut qu'à défaut : preparer-version.ps1 en
+    # laisse un vide au-dessus de la version qu'il prépare.
+    [IO.File]::WriteAllText((Join-Path $c 'docs\capture.png'), '')
+    $changelogOrigine = Texte $c 'CHANGELOG.md'
+    $ajoute = "### Ajouté`n`n- Un écran.`n`n"
+    foreach ($cas in @(
+            @("## Non publié`n`n## 1.2.3`n`n$ajoute", $true, 'un « Non publié » vide au-dessus de la version : la capture est rappelée'),
+            @("## Non publié`n`n$ajoute", $true, 'sans section de la version : « Non publié » est lu'),
+            @("## Non publié`n`n$($ajoute)## 11.2.3`n`n$($ajoute)## 1.2.3`n`n### Corrigé`n`n- Un défaut.`n", $false, 'une version qui ne fait que corriger : aucun rappel, quoi que disent les autres sections'))) {
+        [IO.File]::WriteAllText((Join-Path $c 'CHANGELOG.md'), "# Journal`n`n$($cas[0])")
+        $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+        Verifier ($LASTEXITCODE -eq 0 -and ($sortie -match 'ajoute ou modifie quelque chose') -eq $cas[1]) $cas[2]
+    }
+    [IO.File]::WriteAllText((Join-Path $c 'CHANGELOG.md'), $changelogOrigine)
+
     # Une version d'essai (vX.Y.Z-essai.N, décision 0014) a ses propres notes et le même contrôle ; un autre suffixe, ou
     # un numéro d'essai nul, n'est pas un tag de version.
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3-essai.1 | Out-Host
@@ -468,9 +489,13 @@ try {
     # Avec un Cargo.lock, la liste des crates Rust de LICENCES-TIERS.txt doit porter son empreinte (fins de ligne LF).
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes)
     $verrou = Join-Path $c 'Cargo.lock'
+    # Cette appli n'a pas tools\licences-rust.ps1, comme celles qui génèrent leur liste avec un autre outil (#292) : elle
+    # est refusée de même, sans être renvoyée vers un script absent.
     [IO.File]::WriteAllText($verrou, "# essai`r`nversion = 4`r`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock sans liste des crates Rust : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste absente, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
     $sha = [Security.Cryptography.SHA256]::Create()
     $empreinte = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("# essai`nversion = 4`n")) | ForEach-Object { $_.ToString('x2') })
     $sha.Dispose()
@@ -483,8 +508,14 @@ try {
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
     Verifier ($LASTEXITCODE -eq 0) "la même empreinte avec des fins de ligne LF : accepté"
     [IO.File]::WriteAllText($verrou, "# essai`nversion = 4`n[[package]]`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock modifié après la liste : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste périmée, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
+    # Avec le script de la stack, le même refus le nomme.
+    [IO.File]::WriteAllText((Join-Path $c 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'relance \.\\tools\\licences-rust\.ps1') "liste périmée, avec tools\licences-rust.ps1 : refusé, et le refus le nomme"
 
     Write-Host "7. Les actions des blocs de stack gardent le SHA des workflows"
     # Dependabot ne lit que .github\workflows : un SHA recopié dans un bloc d'outils resterait en arrière.
@@ -631,54 +662,6 @@ try {
         Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '8' }) -eq 2) 'un fichier différent et un fichier absent : deux en retard'
     }
 
-    Write-Host "10. nettoyer.ps1 ne supprime que ce qui se reconstruit"
-    # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
-    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-nettoyer-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    $copies.Add($jetable)
-    $depot = Join-Path $jetable 'Aria-Essai'
-    $creer = {
-        param([string]$relatif, [string]$texte = 'x')
-        $chemin = Join-Path $depot $relatif
-        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
-        [IO.File]::WriteAllText($chemin, $texte)
-    }
-    & $creer '.git\HEAD' 'ref: refs/heads/main'
-    & $creer 'target\CACHEDIR.TAG' 'Signature: 8a477f597d28d172789f06886806bc55'
-    & $creer 'target\release\gros.bin' ('x' * 4096)
-    & $creer 'socle\coeur\target\CACHEDIR.TAG'
-    & $creer '.work\sortie\Aria-Essai.exe'
-    & $creer 'interface\dist\index.html'
-    & $creer '.work\protection-avant-2026-12-10T08-00-00.json' '{}'
-    & $creer 'autre\target\a-garder.txt'
-    & $creer 'interface\node_modules\paquet\target\CACHEDIR.TAG'
-    & $creer 'src\main.rs' 'fn main() {}'
-    New-Item -ItemType Directory -Path (Join-Path $depot 'tools') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination (Join-Path $depot 'tools')
-    # Une jonction à la place de .work\release, vers un dossier hors du dépôt : ni suivie ni supprimée.
-    $dehors = Join-Path $jetable 'dehors'
-    New-Item -ItemType Directory -Path $dehors -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $dehors 'precieux.txt'), 'à garder')
-    $null = & cmd.exe /c mklink /J (Join-Path $depot '.work\release') $dehors 2>&1
-    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
-    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Montrer 2>&1 | Out-String
-    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $depot 'target\release\gros.bin'))) "l'essai à blanc ne supprime rien"
-    Verifier ($sortie -match 'Place gagnée') "l'essai à blanc dit la place gagnée"
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -SansDemander | Out-Host
-    Verifier ($LASTEXITCODE -eq 0) "nettoyer.ps1 se termine sans erreur"
-    foreach ($parti in 'target', 'socle\coeur\target', '.work\sortie', 'interface\dist') {
-        Verifier (-not (Test-Path -LiteralPath (Join-Path $depot $parti))) "$parti est supprimé"
-    }
-    foreach ($reste in '.work\protection-avant-2026-12-10T08-00-00.json', 'autre\target\a-garder.txt', 'interface\node_modules\paquet\target\CACHEDIR.TAG', 'src\main.rs', '.git\HEAD') {
-        Verifier (Test-Path -LiteralPath (Join-Path $depot $reste)) "$reste est gardé"
-    }
-    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) "une jonction n'est ni suivie ni vidée"
-    # -Dossier : chaque dépôt Aria-* du dossier.
-    & $creer 'target\CACHEDIR.TAG'
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Dossier $jetable -SansDemander | Out-Host
-    Verifier (-not (Test-Path -LiteralPath (Join-Path $depot 'target'))) "-Dossier nettoie les dépôts Aria-* du dossier"
-    # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
-    $jonction = Join-Path $depot '.work\release'
-    if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
     Write-Host "`n10. publier.ps1 ne publie jamais sur une simple touche Entrée"
     $publier = Join-Path $racine 'tools\publier.ps1'
     $arbre = [Management.Automation.Language.Parser]::ParseFile($publier, [ref]$null, [ref]$null)
@@ -700,6 +683,13 @@ try {
     $texte = [IO.File]::ReadAllText($publier)
     Verifier ($texte -notmatch "ConfirmImpact") 'aucune confirmation de PowerShell, dont le choix par défaut est « Oui »'
     Verifier (([regex]::Matches($texte, 'Confirmer-Version "')).Count -eq 2) 'le tag et la publication la demandent'
+    # Un contrôle est nommé par ce qu'il attend : manqué, il doit le dire, et non afficher sa réussite.
+    $fonctionVerifier = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier' }, $true)
+    $dit = & {
+        . ([scriptblock]::Create($fonctionVerifier.Extent.Text))
+        try { Verifier $false 'aucune modification en cours' } catch { $_.Exception.Message }
+    }
+    Verifier ($dit -match 'contrôle manqué.*aucune modification en cours') "un contrôle manqué se dit manqué ($dit)"
 
     # Un faux gh : il échoue avec les messages donnés, dans l'ordre, puis répond.
     $fonctionLancer = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lancer' }, $true)
@@ -741,6 +731,55 @@ try {
     # Sous Windows PowerShell 5.1, la sortie d'erreur redirigée d'un programme arrêterait les tests.
     & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -ExecutionPolicy Bypass -File $publier -Version 1.4.0 -Suivre -Publier 2>&1 | Out-Null }
     Verifier ($LASTEXITCODE -ne 0) '-Suivre et -Publier ensemble sont refusés'
+
+    # La publication jouée avec un faux gh, dans un dépôt jetable qui a la forme du modèle (aucun zip d'appli à ouvrir).
+    $depotPublie = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-publier-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($depotPublie)
+    New-Item -ItemType Directory -Path (Join-Path $depotPublie 'socle\coeur') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $depotPublie 'socle\coeur\Cargo.toml'), '')
+    # Renvoie les options de chaque écriture demandée à GitHub, puis le refus s'il y en a un.
+    function Jouer-Publication([string]$numero, [bool]$brouillon, [bool]$preversion, [hashtable]$reglages = @{}) {
+        $dits = New-Object Collections.Generic.List[string]
+        foreach ($nom in 'Verifier', 'Juger-Release', 'Publier-Release') {
+            $f = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nom }, $true)
+            if ($null -ne $f) { . ([scriptblock]::Create($f.Extent.Text)) }
+        }
+        function Lire-Release {
+            $fichiers = @([pscustomobject]@{ name = 'paquet.tgz' }, [pscustomobject]@{ name = 'paquet.tgz.sha256' })
+            [pscustomobject]@{ draft = $brouillon -and $dits.Count -eq 0; prerelease = $preversion; assets = $fichiers; html_url = '' }
+        }
+        function Confirmer-Version { return -not $reglages['Refuser'] }
+        function Lancer {
+            $demande = $args[1]
+            if ($demande[1] -eq 'download') {
+                $paquet = Join-Path $demande[[Array]::IndexOf($demande, '--dir') + 1] 'paquet.tgz'
+                [IO.File]::WriteAllText($paquet, 'x')
+                [IO.File]::WriteAllText("$paquet.sha256", (Get-FileHash -LiteralPath $paquet -Algorithm SHA256).Hash)
+            }
+            elseif ($demande[1] -eq 'edit') {
+                $dits.Add(($demande | Select-Object -Skip 5) -join ' ')
+                if ($reglages['Couper']) { throw 'connexion coupée' }
+            }
+            elseif ($demande[0] -eq 'api') { "v$numero" }
+        }
+        Set-Variable -Name racine -Value $depotPublie
+        Set-Variable -Name tag -Value "v$numero"
+        Set-Variable -Name essai -Value ($numero -match 'essai')
+        Set-Variable -Name AttendreChecks -Value $false
+        try { Publier-Release 'essai/essai' ([bool]$reglages['Prerelease']) $false 6>$null }
+        catch { $dits.Add("refus : $($_.Exception.Message)") }
+        return $dits -join ' | '
+    }
+    Verifier ((Jouer-Publication '1.4.0' $true $false @{ Prerelease = $true }) -ceq '--draft=false --prerelease') 'un brouillon part en préversion avec -Prerelease'
+    Verifier ((Jouer-Publication '1.4.0' $true $false) -ceq '--draft=false') 'un brouillon part en version courante sans -Prerelease'
+    Verifier ((Jouer-Publication '1.4.0' $false $true) -ceq '--prerelease=false --latest') 'une préversion publiée devient la version courante'
+    Verifier ((Jouer-Publication '1.4.0' $false $true @{ Refuser = $true }) -ceq '') 'sans confirmation, elle reste en préversion'
+    Verifier ((Jouer-Publication '1.4.0' $false $true @{ Couper = $true }) -ceq '--prerelease=false --latest | refus : connexion coupée') 'une écriture coupée n''est pas refaite'
+    foreach ($cas in @(@('1.4.0', $false, @{}, 'une version déjà courante ne se republie pas'),
+            @('1.4.0', $true, @{ Prerelease = $true }, 'une préversion publiée ne repart pas en préversion'),
+            @('1.4.0-essai.1', $true, @{}, 'une version d''essai ne devient jamais la version courante'))) {
+        Verifier ((Jouer-Publication $cas[0] $false $cas[1] $cas[2]) -match '\Arefus : .*contrôle manqué.*brouillon') $cas[3]
+    }
 
     # verifier-socle.ps1 lit le modèle fichier par fichier : même règle, avec un faux gh.
     $arbreSocle = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\verifier-socle.ps1'), [ref]$null, [ref]$null)
@@ -789,6 +828,9 @@ try {
     Verifier ((Texte $c 'docs\MODELE-JOURNAL.md') -match '(?m)^## v99\.0\.0\r?$') "modèle : le journal a sa section"
     & $hote -NoProfile -ExecutionPolicy Bypass -File $preparer -Version 99.0.1 | Out-Host
     Verifier ($LASTEXITCODE -ne 0) "un dépôt aux modifications en cours est refusé"
+    $refus = ''
+    try { & $preparer -Version 99.0.0 -Montrer *>&1 | Out-Null } catch { $refus = $_.Exception.Message }
+    Verifier ($refus -match 'déjà en version 99\.0\.0') "modèle : sa version actuelle est refusée"
 
     # Une appli réduite à ce que le script lit, avec la version.ps1 de la stack rust-tauri.
     $a = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-appli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -802,8 +844,29 @@ try {
     git -C $a init --quiet
     git -C $a add -A
     git -C $a -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m essai
-    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $a 'tools\preparer-version.ps1') -Version 0.2.0 | Out-Host
+    # Cette appli a un Cargo.lock, mais pas tools\licences-rust.ps1 : la liste des crates reste à régénérer, et c'est dit
+    # (#292). Un avertissement est coupé à la largeur de la console : les blancs sont ramenés à un seul.
+    $preparerAppli = Join-Path $a 'tools\preparer-version.ps1'
+    # Une appli neuve porte déjà le numéro de sa première release : il se prépare, tant qu'il n'a pas ses notes.
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.1.0 | Out-String
+    Write-Host $sortie
+    $relatif = 'docs\releases\v0.1.0.md'
+    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $a $relatif)) -and (Texte $a $relatif).Contains('- Une nouveauté accentuée.')) "appli neuve : sa version actuelle se prépare, notes comprises"
+    $changes = @(git -C $a status --porcelain --untracked-files=all | ForEach-Object { $_.Substring(3) } | Sort-Object)
+    Verifier (($changes -join ' ') -ceq 'CHANGELOG.md docs/releases/v0.1.0.md' -and $sortie -notmatch '(?m)^  Cargo\.') "appli neuve : ni Cargo.toml ni Cargo.lock ne changent, et ils ne sont pas annoncés ($($changes -join ', '))"
+    $refus = ''
+    try { & $preparerAppli -Version 0.1.0 -Montrer *>&1 | Out-Null } catch { $refus = $_.Exception.Message }
+    Verifier ($refus -match 'déjà en version 0\.1\.0.*v0\.1\.0\.md') "une version qui a ses notes est refusée, et le refus les nomme"
+    git -C $a restore .
+    git -C $a clean -fdq
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 -Montrer | Out-String
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 0 -and -not (git -C $a status --porcelain)) "appli : -Montrer n'écrit rien"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : -Montrer dit que la liste des licences reste à régénérer"
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -eq 0) "appli : la préparation se termine sans erreur"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : la préparation le dit aussi"
     $verrou = Texte $a 'Cargo.lock'
     Verifier ((Texte $a 'Cargo.toml') -match 'version = "0\.2\.0"') "appli : Cargo.toml porte la version"
     Verifier ($verrou -match 'name = "aria-appli"\nversion = "0\.2\.0"' -and $verrou -match 'name = "autre"\nversion = "0\.1\.0"') "appli : seules les crates de l'appli changent dans Cargo.lock"
@@ -811,6 +874,10 @@ try {
     $notes = Texte $a 'docs\releases\v0.2.0.md'
     Verifier ($notes.Contains('- Une nouveauté accentuée.') -and -not $notes.Contains('{VERSION}')) "appli : les notes reprennent le CHANGELOG"
     Verifier ($notes.Contains('<!--')) "appli : le commentaire du modèle reste, la relecture est exigée"
+    # Avec le script de la stack, la liste des licences est parmi les fichiers qui changent.
+    [IO.File]::WriteAllText((Join-Path $a 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 -Montrer | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'LICENCES-TIERS\.txt \(tools\\licences-rust\.ps1\)' -and $sortie -notmatch 'commande de licences') "appli avec tools\licences-rust.ps1 : la liste des licences est prévue, sans avertissement"
 
     Write-Host "`n12. publier.ps1 contrôle le contenu du zip"
     $fonction = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-Zip' }, $true)
@@ -1154,16 +1221,36 @@ try {
         $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer)
         Verifier ((@($vus | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') "Fichiers -Montrer : le fichier neuf et la liste changent, le contrat déjà à jour non ($($vus -join ', '))"
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md'))) 'Fichiers -Montrer : rien n''est posé'
+        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+
+        # Une retouche que git n'a pas encore serait écrasée sans copie : la reprise s'arrête avant de rien poser.
+        & $poser $appliEssai 'docs/CONTRAT.md' "Contrat retouché, pas encore commité`n"
+        & $poser $appliEssai 'docs/decisions/0099-neuve.md' "Un brouillon que git ne suit pas`n"
+        $message = ''
+        try { $null = & $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'docs/CONTRAT\.md' -and $message -match '0099-neuve\.md' -and $message -notmatch 'socle\.txt') "Fichiers : des retouches non commitées arrêtent la reprise, qui les nomme ($message)"
+        Verifier ((& $lireAppli 'docs/CONTRAT.md') -ceq "Contrat retouché, pas encore commité`n") 'Fichiers : la retouche d''un fichier suivi est intacte'
+        Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Un brouillon que git ne suit pas`n") 'Fichiers : le brouillon que git ne suit pas est intact'
+        Verifier (-not (& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : arrêtée, la reprise n''a posé aucun autre fichier'
+        $avertis = $null
+        $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer -WarningVariable avertis -WarningAction SilentlyContinue)
+        Verifier ($vus.Count -eq 2 -and "$avertis" -match 'docs/CONTRAT\.md') 'Fichiers -Montrer : la liste reste la même, un avertissement nomme les retouches'
+        & $git $appliEssai checkout --quiet -- docs/CONTRAT.md
+        Remove-Item -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md')
+
         $repris = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
         Verifier ($repris.Count -eq 2) "Fichiers : deux chemins repris ($($repris -join ', '))"
-        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+        $encore = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
+        Verifier ($encore.Count -eq 2) 'Fichiers : rejouée avant le commit, la reprise passe, le contenu est déjà celui du tag'
         Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Une décision neuve`n") 'Fichiers : le fichier neuf est posé tel quel'
         Verifier ((& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : la liste du socle est reprise elle aussi'
         Verifier (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/ancienne.md')) 'Fichiers : un fichier que la liste ne nomme plus reste'
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/propre-au-modele.md'))) 'Fichiers : un fichier du modèle hors de la liste n''est pas posé'
         $ErrorActionPreference = 'Continue'
         $indexes = @(git -C $appliEssai -c core.quotepath=false diff --cached --name-only 2>$null)
+        $partiel = "$(git -C $appliEssai rev-parse --is-shallow-repository 2>$null)".Trim()
         $ErrorActionPreference = 'Stop'
+        Verifier ($partiel -ceq 'false') 'Fichiers : le clone de l''appli garde son historique entier, git ne le tient pas pour partiel'
         Verifier ((@($indexes | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') 'Fichiers : les fichiers repris sont dans l''index, prêts pour le commit de la montée'
 
         # Un tag dont la liste nomme un fichier absent : refus, rien n'est posé. Une version absente : refus.
@@ -1261,6 +1348,389 @@ try {
         Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
     }
 
+    Write-Host "`n19. nettoyer.ps1 ne supprime que ce qui se reconstruit"
+    # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-nettoyer-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($jetable)
+    $depot = Join-Path $jetable 'Aria-Essai'
+    $creer = {
+        param([string]$relatif, [string]$texte = 'x')
+        $chemin = Join-Path $depot $relatif
+        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+        [IO.File]::WriteAllText($chemin, $texte)
+    }
+    & $creer '.git\HEAD' 'ref: refs/heads/main'
+    & $creer 'target\CACHEDIR.TAG' 'Signature: 8a477f597d28d172789f06886806bc55'
+    & $creer 'target\release\gros.bin' ('x' * 4096)
+    & $creer 'socle\coeur\target\CACHEDIR.TAG'
+    & $creer '.work\sortie\Aria-Essai.exe'
+    & $creer 'interface\dist\index.html'
+    & $creer '.work\protection-avant-2026-12-10T08-00-00.json' '{}'
+    & $creer 'autre\target\a-garder.txt'
+    & $creer 'interface\node_modules\paquet\target\CACHEDIR.TAG'
+    & $creer 'src\main.rs' 'fn main() {}'
+    New-Item -ItemType Directory -Path (Join-Path $depot 'tools') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination (Join-Path $depot 'tools')
+    # Une jonction à la place de .work\release, vers un dossier hors du dépôt : ni suivie ni supprimée.
+    $dehors = Join-Path $jetable 'dehors'
+    New-Item -ItemType Directory -Path $dehors -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dehors 'precieux.txt'), 'à garder')
+    $null = & cmd.exe /c mklink /J (Join-Path $depot '.work\release') $dehors 2>&1
+    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Montrer 2>&1 | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $depot 'target\release\gros.bin'))) "l'essai à blanc ne supprime rien"
+    Verifier ($sortie -match 'Place gagnée') "l'essai à blanc dit la place gagnée"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -SansDemander | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "nettoyer.ps1 se termine sans erreur"
+    foreach ($parti in 'target', 'socle\coeur\target', '.work\sortie', 'interface\dist') {
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $depot $parti))) "$parti est supprimé"
+    }
+    foreach ($reste in '.work\protection-avant-2026-12-10T08-00-00.json', 'autre\target\a-garder.txt', 'interface\node_modules\paquet\target\CACHEDIR.TAG', 'src\main.rs', '.git\HEAD') {
+        Verifier (Test-Path -LiteralPath (Join-Path $depot $reste)) "$reste est gardé"
+    }
+    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) "une jonction n'est ni suivie ni vidée"
+    # -Dossier : chaque dépôt Aria-* du dossier.
+    & $creer 'target\CACHEDIR.TAG'
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Dossier $jetable -SansDemander | Out-Host
+    Verifier (-not (Test-Path -LiteralPath (Join-Path $depot 'target'))) "-Dossier nettoie les dépôts Aria-* du dossier"
+    # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
+    $jonction = Join-Path $depot '.work\release'
+    if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
+
+    # Les arbres de travail finis (-ArbresDeTravail) : un dépôt jetable et un arbre par cas. gh et la question sont
+    # remplacés ; aucun arbre de ce dépôt n'est touché.
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-arbres-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($jetable)
+    $depot = Join-Path $jetable 'Aria-Essai'
+    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
+    & $creer '.gitignore' "target/`nnode_modules/`n.work/`n*.local`n"
+    & $creer 'suivi.txt'
+    & $creer 'tools\nettoyer.ps1'
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination $nettoyer -Force
+    git init --quiet -b main $depot
+    foreach ($reglage in 'user.name=essai', 'user.email=essai@example.invalid', 'commit.gpgsign=false', 'core.autocrlf=false') {
+        $cle, $valeur = $reglage -split '='
+        git -C $depot config $cle $valeur
+    }
+    git -C $depot add -A
+    git -C $depot commit --quiet -m essai
+    # Ce qu'un clone sait d'origin : la branche par défaut, et où elle en est.
+    git -C $depot update-ref refs/remotes/origin/main HEAD
+    git -C $depot symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+    $faux = @{ Pr = @{}; Muet = $false; Appels = 0; Pauses = @(); Reponse = 'n'; Questions = 0; Pendant = {} }
+    Set-Item -Path function:Read-Host -Value { $faux.Questions++; $null = & $faux.Pendant; return $faux.Reponse }
+    Set-Item -Path function:Start-Sleep -Value { param([int]$Seconds) $faux.Pauses += $Seconds }
+    # Le faux gh ne connaît que les PR fusionnées, par le nom de leur branche.
+    Set-Item -Path function:gh -Value {
+        $faux.Appels++
+        if ($faux.Muet) {
+            Write-Error 'error connecting to api.github.com'
+            $global:LASTEXITCODE = 1
+            return
+        }
+        $global:LASTEXITCODE = 0
+        $branche = $args[[Array]::IndexOf($args, '--head') + 1]
+        if ($faux.Pr.ContainsKey($branche)) { $faux.Pr[$branche] }
+    }
+    # Git écrit ses chemins en UTF-8. Le réglage ne vaut que pour cette lecture : le script essayé doit s'en charger seul.
+    function Lire-Git([string]$ou, [string[]]$arguments) {
+        $encodage = [Console]::OutputEncoding
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+        try { git -C $ou @arguments }
+        finally { [Console]::OutputEncoding = $encodage }
+    }
+    function Poser-Fichier([string]$arbreEssai, [string]$relatif, [string]$texte = 'x') {
+        $chemin = Join-Path $arbreEssai $relatif
+        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+        [IO.File]::WriteAllText($chemin, $texte)
+    }
+    # Un arbre sur sa branche, avec un commit que porte une PR fusionnée en squash : l'ascendance n'en dit rien.
+    function Nouvel-ArbreFusionne([string]$nom, [string]$chemin = (Join-Path $jetable $nom)) {
+        $branche = 'feat/' + ($nom -replace ' ', '-')
+        git -C $depot worktree add --quiet -b $branche $chemin
+        Poser-Fichier $chemin 'travail.txt' $nom
+        git -C $chemin add travail.txt
+        git -C $chemin commit --quiet -m essai
+        $faux.Pr[$branche] = '{"number":7,"headRefOid":"' + (git -C $chemin rev-parse HEAD) + '","baseRefName":"main"}'
+        return $chemin
+    }
+    # Dix jours sans servir : la date de ses fichiers, et de ceux que git tient pour lui.
+    function Vieillir-Arbre([string]$chemin) {
+        foreach ($dossier in $chemin, (Lire-Git $chemin @('rev-parse', '--absolute-git-dir'))) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $dossier -Recurse -File -Force)) { $f.LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-10) }
+        }
+    }
+    # Joue le script dans ce processus, où les faux prennent la place de gh et de la question.
+    function Jouer-Nettoyer([hashtable]$options) {
+        return (@(& $nettoyer -ArbresDeTravail @options *>&1 | ForEach-Object { "$_" }) -join "`n")
+    }
+
+    $dehors = Join-Path $jetable 'dehors'
+    Poser-Fichier $dehors 'precieux.txt'
+    # Un défaut par arbre, et la raison attendue. Sans ce défaut, chacun partirait.
+    $gardes = [ordered]@{
+        'non suivi' = @{ Defaut = { Poser-Fichier $a 'neuf.txt' 'contenu-prive' }; Raison = 'en attente : neuf\.txt' }
+        'modifié' = @{ Defaut = { Poser-Fichier $a 'suivi.txt' 'autre' }; Raison = 'en attente : suivi\.txt' }
+        'ignoré à garder' = @{
+            Defaut = { Poser-Fichier $a 'reglages.local' 'contenu-prive'; Poser-Fichier $a '.work\notes.md' 'contenu-prive' }
+            Raison = 'ignor(?=.*reglages\.local)(?=.*\.work\\notes\.md)'
+        }
+        'faux target' = @{ Defaut = { Poser-Fichier $a 'target\resultats.csv' }; Raison = 'ignor.*target\\resultats\.csv' }
+        'caché à git' = @{ Defaut = { git -C $a update-index --assume-unchanged suivi.txt; Poser-Fichier $a 'suivi.txt' 'autre' }; Raison = 'suivi\.txt' }
+        'verrouillé' = @{ Defaut = { git -C $depot worktree lock --reason essai $a }; Raison = 'verrouill' }
+        'rebasage' = @{ Defaut = { $null = New-Item -ItemType Directory -Path (Join-Path (Lire-Git $a @('rev-parse', '--absolute-git-dir')) 'rebase-merge') }; Raison = 'en cours' }
+        'commit de plus' = @{ Defaut = { git -C $a commit --quiet --allow-empty -m 'jamais poussé' }; Raison = 'non vérifié.*aucune PR' }
+        'autre base' = @{ Defaut = { $faux.Pr['feat/autre-base'] = $faux.Pr['feat/autre-base'].Replace('"main"', '"feat/x"') }; Raison = 'non vérifié.*aucune PR' }
+        'sans PR' = @{ Defaut = { $faux.Pr.Remove('feat/sans-PR') }; Raison = 'non vérifié.*aucune PR' }
+        'jonction' = @{ Defaut = { $null = & cmd.exe /c mklink /J (Join-Path $a 'node_modules') $dehors }; Raison = 'lien.*node_modules' }
+        'servi hier' = @{ Apres = { (Get-Item -LiteralPath (Join-Path (Lire-Git $a @('rev-parse', '--absolute-git-dir')) 'logs\HEAD')).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-1) }; Raison = 'moins de 2 jours' }
+        'compilé hier' = @{ Apres = { (Get-Item -LiteralPath (Join-Path $a 'travail.txt')).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-1) }; Raison = 'moins de 2 jours' }
+    }
+    foreach ($nom in $gardes.Keys) {
+        $a = Nouvel-ArbreFusionne $nom
+        if ($gardes[$nom].Contains('Defaut')) { & $gardes[$nom].Defaut }
+        Vieillir-Arbre $a
+        if ($gardes[$nom].Contains('Apres')) { & $gardes[$nom].Apres }
+    }
+    # Les arbres finis : l'un porte tout ce qui se refait, un autre est détaché sur la branche par défaut.
+    $fini = Nouvel-ArbreFusionne 'fini é'
+    foreach ($refait in 'target\CACHEDIR.TAG', 'target\debug\gros.bin', 'interface\node_modules\.package-lock.json', 'interface\node_modules\paquet\index.js',
+        '.work\sortie\Aria-Essai.exe', '.work\outils.txt') { Poser-Fichier $fini $refait }
+    $ancetre = Join-Path $jetable 'ancêtre'
+    git -C $depot worktree add --quiet --detach $ancetre
+    $occupe = Nouvel-ArbreFusionne 'occupé'
+    $lance = Nouvel-ArbreFusionne 'lancé'
+    Poser-Fichier $lance 'target\CACHEDIR.TAG'
+    $exe = Join-Path $lance 'target\essai.exe'
+    Copy-Item -LiteralPath $env:ComSpec -Destination $exe
+    $repris = Nouvel-ArbreFusionne 'repris'
+    # Rangé dans son dépôt, comme ceux des sessions : sans son fichier .git, c'est le dépôt qui répond à sa place.
+    $perdu = Nouvel-ArbreFusionne 'perdu' (Join-Path $depot '.claude\worktrees\perdu')
+    foreach ($a in $fini, $ancetre, $occupe, $lance, $repris, $perdu) { Vieillir-Arbre $a }
+    [IO.File]::Delete((Join-Path $perdu '.git'))
+    $disparu = Nouvel-ArbreFusionne 'disparu'
+    [IO.Directory]::Move($disparu, (Join-Path $jetable 'ailleurs'))
+
+    # Tout ce que contient le dossier jetable, dépôt compris : noms, tailles et dates.
+    $releve = { @(Get-ChildItem -LiteralPath $jetable -Recurse -File -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+    $avant = & $releve
+    $sortie = Jouer-Nettoyer @{ Montrer = $true }
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 0 -and (& $releve) -ceq $avant) "-Montrer ne demande rien et ne change rien, pas même l'index d'un arbre"
+    $aGarder, $aRetirer = $sortie -split 'À retirer', 2
+    foreach ($nom in $gardes.Keys) {
+        Verifier ($aGarder -match "gardé : .*\\$([regex]::Escape($nom)) .*$($gardes[$nom].Raison)" -and "$aRetirer" -notmatch "\\$([regex]::Escape($nom)) ") "arbre « $nom » : gardé, et la raison est dite"
+    }
+    Verifier ($aGarder -match 'gardé : .*\\Aria-Essai .*arbre principal') "l'arbre principal est gardé"
+    Verifier ($aGarder -match 'gardé : .*\\disparu .*n''existe plus') 'un arbre dont le dossier a disparu est laissé à git'
+    Verifier ($aGarder -match 'gardé : .*\\perdu .*ne le reconnaît pas') 'un arbre qui a perdu son fichier .git est gardé'
+    foreach ($a in $fini, $ancetre, $occupe, $lance, $repris) { Verifier ("$aRetirer" -match "$([regex]::Escape($a)) ") "arbre « $(Split-Path -Leaf $a) » : à retirer" }
+    Verifier ("$aRetirer" -match 'Place gagnée') 'la place gagnée est dite'
+    Verifier ($sortie -notmatch 'contenu-prive') "un fichier gardé est nommé, jamais montré"
+
+    Push-Location -LiteralPath $fini
+    try { $sortie = Jouer-Nettoyer @{ Montrer = $true } }
+    finally { Pop-Location }
+    Verifier ($sortie -match 'gardé : .*\\fini é .*d''ici') "l'arbre d'où le script est lancé est gardé"
+
+    $faux.Muet = $true
+    $faux.Appels = 0
+    $sortie = Jouer-Nettoyer @{ Montrer = $true }
+    Verifier ($sortie -match 'gardé : .*\\fini é .*non vérifié : gh ' -and $sortie -match "À retirer[\s\S]*\\ancêtre ") 'gh muet : un arbre qui a besoin de sa PR est gardé, « non vérifié »'
+    Verifier (($faux.Pauses -join ' ') -ceq '2 5 15') "GitHub est relu trois fois en tout, pas trois fois par arbre"
+    $faux.Muet = $false
+
+    $sortie = Jouer-Nettoyer @{}
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 1 -and (& $releve) -ceq $avant) "l'accord est demandé une fois ; sans lui, rien n'est retiré"
+
+    # Un fichier ouvert dans un arbre, un programme lancé d'un autre, un commit fait dans un troisième pendant la question :
+    # les trois restent entiers, les autres partent.
+    $faux.Reponse = 'o'
+    $faux.Pendant = { git -C $repris commit --quiet --allow-empty -m 'pendant la question' }
+    $ouvert = [IO.File]::Open((Join-Path $occupe 'travail.txt'), 'Open', 'Read', 'ReadWrite, Delete')
+    $programme = Start-Process -FilePath $exe -ArgumentList '/k' -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -PassThru
+    try { $sortie = Jouer-Nettoyer @{} }
+    finally {
+        $ouvert.Dispose()
+        Stop-Process -Id $programme.Id -Force
+        $programme.WaitForExit()
+    }
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 1) 'un arbre annoncé puis gardé : code 1'
+    Verifier (-not (Test-Path -LiteralPath $fini) -and -not (Test-Path -LiteralPath $ancetre)) 'les arbres finis sont retirés'
+    $connus = @(Lire-Git $depot @('worktree', 'list', '--porcelain')) -join "`n"
+    foreach ($a in $occupe, $lance, $repris) {
+        $nom = Split-Path -Leaf $a
+        Verifier ($sortie -match "Gardé : .*\\$nom " -and (Test-Path -LiteralPath (Join-Path $a 'travail.txt')) -and $connus.Contains("/$nom`n")) "arbre « $nom » : gardé entier, à sa place, et git le connaît toujours"
+    }
+    Verifier (Test-Path -LiteralPath $exe) "le programme lancé de l'arbre est toujours là"
+    Verifier ($sortie -match 'Gardé : .*\\repris .*vient de changer') 'un arbre est relu après la question'
+    $restants = @($gardes.Keys | Where-Object { Test-Path -LiteralPath (Join-Path $jetable "$_\travail.txt") })
+    Verifier ($restants.Count -eq $gardes.Count -and (Test-Path -LiteralPath (Join-Path $perdu 'travail.txt'))) 'aucun arbre à garder n''a été touché'
+    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) 'ce que vise une jonction est intact'
+    git -C $depot show-ref --verify --quiet 'refs/heads/feat/fini-é'
+    Verifier ($LASTEXITCODE -eq 0) 'la branche locale reste'
+
+    $sortie = Jouer-Nettoyer @{ SansDemander = $true; Dossier = $jetable }
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 2 -and -not (Test-Path -LiteralPath $occupe) -and -not (Test-Path -LiteralPath $lance)) "une fois fermés, ils partent ; -SansDemander et -Dossier valent aussi ici"
+    # Sans l'option, aucun arbre n'est regardé.
+    $avant = & $releve
+    & $nettoyer -SansDemander *>&1 | Out-Null
+    Verifier ((& $releve) -ceq $avant) 'sans -ArbresDeTravail, aucun arbre de travail n''est touché'
+    [IO.Directory]::Delete((Join-Path $jetable 'jonction\node_modules'))
+    Write-Host "`n20. fusionner.ps1 ne fusionne qu'une PR prouvée, et ne force rien"
+    $fusionner = Join-Path $racine 'tools\fusionner.ps1'
+    $arbreFusion = [Management.Automation.Language.Parser]::ParseFile($fusionner, [ref]$null, [ref]$null)
+    $tete = 'a' * 40
+    # Une PR telle que gh la donne, prête à fusionner ; chaque cas change ce qu'il éprouve.
+    function Nouvelle-Pr([hashtable]$change = @{}) {
+        $valeurs = @{
+            title = 'Essai é'; url = 'https://github.com/essai/Aria-Essai/pull/7'; state = 'OPEN'; isDraft = $false; mergeable = 'MERGEABLE'
+            mergeStateStatus = 'CLEAN'; baseRefName = 'main'; headRefName = 'feat/x'; headRefOid = $tete; statusCheckRollup = @(Nouveau-Check 'tests')
+        }
+        foreach ($cle in $change.Keys) { $valeurs[$cle] = $change[$cle] }
+        return [pscustomobject]$valeurs
+    }
+    function Nouveau-Check([string]$nom, [string]$conclusion = 'SUCCESS', [string]$debut = '2026-12-22T10:00:00Z') {
+        # GitHub ne donne ni conclusion ni vraie date à un passage qui attend son tour.
+        if (-not $conclusion) { return [pscustomobject]@{ name = $nom; workflowName = 'Tests'; status = 'QUEUED'; conclusion = ''; startedAt = '0001-01-01T00:00:00Z' } }
+        return [pscustomobject]@{ name = $nom; workflowName = 'Tests'; status = 'COMPLETED'; conclusion = $conclusion; startedAt = $debut }
+    }
+    & {
+        foreach ($f in $arbreFusion.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $statut = [pscustomobject]@{ context = 'externe'; state = 'PENDING'; startedAt = '2026-12-22T10:00:00Z' }
+        foreach ($cas in @(
+                @('prête', 'une PR verte est prête', @{}, ''),
+                @('prête', 'un check relancé compte par son dernier passage', @{ statusCheckRollup = @((Nouveau-Check 'tests' 'SUCCESS' '2026-12-22T11:00:00Z'), (Nouveau-Check 'tests' 'FAILURE')) }, ''),
+                @('prête', 'un check ignoré que rien n''exige ne retient pas la PR', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' 'SKIPPED')) }, ''),
+                @('refus', 'une PR fermée est refusée', @{ state = 'CLOSED' }, 'fermée'),
+                @('refus', 'une PR déjà fusionnée est refusée', @{ state = 'MERGED' }, 'déjà fusionnée'),
+                @('refus', 'un brouillon est refusé', @{ isDraft = $true }, 'brouillon'),
+                @('refus', 'une PR en conflit est refusée', @{ mergeable = 'CONFLICTING'; mergeStateStatus = 'DIRTY' }, 'conflit'),
+                @('refus', 'un check en échec est refusé, même si rien ne l''exige', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' 'FAILURE')) }, 'en échec.*autre'),
+                @('refus', 'un check annulé est un échec', @{ statusCheckRollup = @(Nouveau-Check 'tests' 'CANCELLED') }, 'en échec.*tests'),
+                @('refus', 'un check exigé mais ignoré ne prouve rien', @{ statusCheckRollup = @(Nouveau-Check 'tests' 'SKIPPED') }, 'ignoré.*tests'),
+                @('refus', 'une branche en retard, quand le dépôt l''exige à jour, est refusée', @{ mergeStateStatus = 'BEHIND' }, 'retard'),
+                @('attente', 'un check en cours fait attendre', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'autre' '')) }, 'autre'),
+                @('attente', 'un check exigé et absent fait attendre', @{ statusCheckRollup = @() }, 'tests'),
+                @('attente', 'un check relancé et pas encore fini fait attendre, malgré son passage vert', @{ statusCheckRollup = @((Nouveau-Check 'tests'), (Nouveau-Check 'tests' '')) }, 'tests'),
+                @('attente', 'un statut de commit en attente fait attendre', @{ statusCheckRollup = @((Nouveau-Check 'tests'), $statut) }, 'externe'),
+                @('attente', 'une fusion que GitHub calcule encore fait attendre', @{ mergeable = 'UNKNOWN'; mergeStateStatus = 'UNKNOWN' }, 'calcule'),
+                @('bloquée', 'une règle du dépôt qui bloque est dite', @{ mergeStateStatus = 'BLOCKED' }, 'règle'))) {
+            $avis = Juger-Pr (Nouvelle-Pr $cas[2]) @('tests')
+            Verifier ($avis.Etat -ceq $cas[0] -and $avis.Raison -match $cas[3]) "$($cas[1])$(if ($avis.Raison) { " ($($avis.Raison))" })"
+        }
+        $avis = Juger-Pr (Nouvelle-Pr) @()
+        Verifier ($avis.Etat -ceq 'refus' -and $avis.Raison -match 'aucun check') 'sans check exigé, rien ne prouve la PR : refusée'
+
+        $regles = '[{"type":"deletion"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests"},{"context":"squelettes"}]}},{"type":"pull_request","parameters":{"allowed_merge_methods":["squash","rebase"]}}]' | ConvertFrom-Json
+        Verifier (((Lister-Exige $regles @('tests', 'ancien')) -join ' ') -ceq 'ancien squelettes tests') 'les checks exigés viennent des règles et de la protection classique'
+        $tout = [pscustomobject]@{ allow_squash_merge = $true; allow_merge_commit = $true; allow_rebase_merge = $true }
+        $sansSquash = [pscustomobject]@{ allow_squash_merge = $false; allow_merge_commit = $true; allow_rebase_merge = $true }
+        Verifier ((Choisir-Methode $tout @()) -ceq 'squash') 'le squash passe devant les autres méthodes'
+        Verifier ((Choisir-Methode $sansSquash $regles) -ceq 'rebase') 'sans squash, la seule méthode que les règles laissent'
+        Verifier ($null -eq (Choisir-Methode $sansSquash @())) 'sans squash et avec deux méthodes, le script ne choisit pas'
+
+        # Le rangement du poste, d'après la branche ouverte ici, celles des autres arbres et la tête de la branche locale.
+        foreach ($cas in @(
+                @('depuis la branche de la PR : retour sur main, à jour, branche supprimée', 'feat/x', @{}, $tete, 'switch main|pull --ff-only|branch -D -- feat/x', '\A\z'),
+                @('depuis main : à jour, branche supprimée', 'main', @{}, $tete, 'pull --ff-only|branch -D -- feat/x', '\A\z'),
+                @('sans branche locale, main seule est mise à jour', 'main', @{}, '', 'pull --ff-only', '\A\z'),
+                @('une branche locale qui n''a pas la tête fusionnée est gardée', 'feat/x', @{}, ('b' * 40), 'switch main|pull --ff-only', 'feat/x.*bbbbbbb'),
+                @('main ouverte ailleurs : rien n''est forcé, le reste est dit', 'feat/x', @{ main = 'C:\depot' }, $tete, '', 'C:\\depot.*pull --ff-only[\s\S]*feat/x'),
+                @('la branche ouverte dans un autre arbre est gardée', 'main', @{ 'feat/x' = 'C:\autre' }, $tete, 'pull --ff-only', 'C:\\autre'),
+                @('une autre branche ouverte ici n''est pas quittée', 'feat/y', @{}, $tete, 'branch -D -- feat/x', 'feat/y.*git switch main'),
+                @('une tête détachée ici non plus', '', @{}, '', '', 'tête détachée.*git switch main'))) {
+            $plan = Choisir-Rangement ([pscustomobject]@{ Ici = $cas[1]; Ailleurs = $cas[2]; Tete = $cas[3] }) 'main' 'feat/x' $tete
+            $gestes = @($plan.Gestes | ForEach-Object { $_ -join ' ' }) -join '|'
+            Verifier ($gestes -ceq $cas[4] -and ($plan.Reste -join "`n") -match $cas[5]) $cas[0]
+        }
+        $plan = Choisir-Rangement ([pscustomobject]@{ Ici = 'feat/y'; Ailleurs = @{}; Tete = $tete }) 'main' 'main' $tete
+        Verifier (@($plan.Gestes).Count -eq 0) 'une PR venue de la branche main d''un fork ne fait pas supprimer main'
+    }
+
+    # Le script entier, avec un faux gh et un faux git qui notent ce qui écrit. Attendre fait passer à l'état suivant.
+    $faux = @{}
+    Set-Item -Path function:Start-Sleep -Value { if ($faux.Suite.Count -gt 0) { $faux.Pr = $faux.Suite.Dequeue() } }
+    Set-Item -Path function:Read-Host -Value { if ($faux.Reponse) { $faux.Reponse } else { throw 'console absente' } }
+    Set-Item -Path function:gh -Value {
+        $global:LASTEXITCODE = 0
+        $demande = $args -join ' '
+        if ($faux.Fusion -eq 'sans réseau' -and $faux.Ecrits.Count -gt 0) { Write-Error 'no such host'; $global:LASTEXITCODE = 1 }
+        elseif ($demande -match '^repo view') { 'essai/Aria-Essai' }
+        elseif ($demande -match '^pr view 7 --repo essai/Aria-Essai ') { ConvertTo-Json $faux.Pr -Compress -Depth 5 }
+        elseif ($demande -match '^api \S+/rules/branches/main ') { '{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests"}]}}' }
+        elseif ($demande -match '^api \S+/branches/main ') { }
+        elseif ($demande -match '^api repos/essai/Aria-Essai ') { '{"default_branch":"main","allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false}' }
+        else {
+            $faux.Ecrits.Add("gh $demande")
+            if ($faux.Fusion -ne 'refusée') { $faux.Pr = Nouvelle-Pr @{ state = 'MERGED' } }
+            if ($faux.Fusion) { Write-Error 'connection reset'; $global:LASTEXITCODE = 1 }
+        }
+    }
+    Set-Item -Path function:git -Value {
+        $global:LASTEXITCODE = 0
+        $demande = $args -join ' '
+        if ($demande -match '^status') { $faux.EnAttente }
+        elseif ($demande -match '^remote get-url') { $faux.Origine }
+        elseif ($demande -match '^branch --show-current') { 'feat/x' }
+        elseif ($demande -match '^worktree list') { 'worktree C:/depot'; "HEAD $tete"; 'branch refs/heads/feat/x' }
+        elseif ($demande -match '^branch --list') { $tete }
+        else { $faux.Ecrits.Add("git $demande") }
+    }
+    # Joue le script : ce qu'il a affiché, puis son refus s'il y en a un.
+    function Jouer-Fusion([hashtable]$options, [hashtable]$etat = @{}) {
+        $faux.Clear()
+        $depart = @{ Pr = Nouvelle-Pr; Suite = @(); Ecrits = New-Object Collections.Generic.List[string]; EnAttente = @(); Origine = 'git@github.com:essai/Aria-Essai.git'; Fusion = ''; Reponse = '' }
+        foreach ($valeurs in $depart, $etat) { foreach ($cle in $valeurs.Keys) { $faux[$cle] = $valeurs[$cle] } }
+        $faux.Suite = New-Object Collections.Generic.Queue[object] (, [object[]]@($faux.Suite))
+        $lignes = New-Object Collections.Generic.List[string]
+        try { & $fusionner -Pr 7 @options *>&1 | ForEach-Object { $lignes.Add("$_") } }
+        catch { $lignes.Add("refus : $($_.Exception.Message)") }
+        return $lignes -join "`n"
+    }
+    $enCours = Nouvelle-Pr @{ statusCheckRollup = @(Nouveau-Check 'tests' ''); mergeStateStatus = 'BLOCKED' }
+    $fusion = "gh pr merge 7 --repo essai/Aria-Essai --squash --match-head-commit $tete"
+    $attendus = @($fusion, 'git switch main', 'git pull --ff-only', 'git branch -D -- feat/x')
+
+    $sortie = Jouer-Fusion @{ Montrer = $true }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'squash' -and $sortie -match 'git branch -D' -and $sortie -match 'rien n''a été') '-Montrer dit la méthode et le rangement, et n''écrit rien'
+    $sortie = Jouer-Fusion @{ Montrer = $true } @{ Pr = $enCours }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'tests' -and $sortie -notmatch 'refus') '-Montrer n''attend pas les checks, il dit lesquels manquent'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Pr = $enCours; Suite = @($enCours, $enCours, (Nouvelle-Pr)) }
+    Verifier (($faux.Ecrits -join "`n") -ceq ($attendus -join "`n")) 'après l''attente : une fusion, sur la tête lue, puis le poste au propre'
+    Verifier (@($sortie -split "`n" | Where-Object { $_ -match 'en attente' }).Count -eq 1) 'l''attente ne dit que ce qui change'
+    $null = Jouer-Fusion @{} @{ Reponse = 'n' }
+    Verifier ($faux.Ecrits.Count -eq 0) 'sans accord, rien n''est fusionné'
+    $null = Jouer-Fusion @{} @{ Reponse = 'o' }
+    Verifier ($faux.Ecrits.Count -eq 4) 'avec l''accord, la PR est fusionnée'
+    $sortie = Jouer-Fusion @{}
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'refus : .*-Oui') 'sans console, la question échoue et cite -Oui'
+
+    $aBouge = Nouvelle-Pr @{ headRefOid = 'c' * 40 }
+    $echoue = Nouvelle-Pr @{ statusCheckRollup = @(Nouveau-Check 'tests' 'FAILURE') }
+    $bloquee = Nouvelle-Pr @{ mergeStateStatus = 'BLOCKED' }
+    foreach ($cas in @(
+            @('une tête qui change pendant l''attente', @{ Pr = $enCours; Suite = @($enCours, $aBouge) }, 'tête a changé'),
+            @('un check qui échoue pendant l''attente', @{ Pr = $enCours; Suite = @($enCours, $echoue) }, 'en échec'),
+            @('une règle qui bloque encore après trois lectures', @{ Pr = $bloquee }, 'règle'),
+            @('des changements en attente', @{ EnAttente = @(' M suivi.txt') }, 'changements'),
+            @('un dépôt local qui n''est pas celui de la PR', @{ Origine = 'https://moi:jeton-prive@github.com/autre/Aria-Essai.git' }, 'autre/Aria-Essai'))) {
+        $sortie = Jouer-Fusion @{ Oui = $true } $cas[1]
+        Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match "refus : .*$($cas[2])") "$($cas[0]) : refus, rien n'est fusionné"
+    }
+    Verifier ($sortie -notmatch 'jeton-prive') 'l''adresse d''origin n''est jamais montrée : elle peut porter un jeton'
+    $sortie = Jouer-Fusion @{ Oui = $true; AttenteMinutes = 0 } @{ Pr = $enCours }
+    Verifier ($faux.Ecrits.Count -eq 0 -and $sortie -match 'refus : .*tests') 'le délai passé, il s''arrête et dit ce qui manque'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'coupée' }
+    Verifier (($faux.Ecrits -join "`n") -ceq ($attendus -join "`n")) 'une réponse perdue : la fusion n''est pas refaite, la PR est relue'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'refusée' }
+    Verifier (($faux.Ecrits -join "`n") -ceq $fusion -and $sortie -match 'refus : .*connection reset') 'une fusion refusée par GitHub : le poste ne change pas'
+    $sortie = Jouer-Fusion @{ Oui = $true } @{ Fusion = 'sans réseau' }
+    Verifier (($faux.Ecrits -join "`n") -ceq $fusion -and $sortie -match 'refus : .*no such host.*avant de relancer') 'réseau perdu après la demande : elle n''est pas refaite, et il dit de regarder la PR'
+    foreach ($nom in 'Start-Sleep', 'Read-Host', 'gh', 'git') { Remove-Item -Path "function:$nom" }
+
     Write-Host "`n23. essai-profil.ps1 à côté de l'appli ouverte"
     $arbreProfil = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-profil.ps1'), [ref]$null, [ref]$null)
     $fonctionAPart = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Est-APart' }, $true)
@@ -1275,6 +1745,23 @@ try {
         Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0')))) 'aucun socle nommé : le doute vaut non'
         Verifier (-not (Est-APart @())) 'journal vide ou absent : le doute vaut non'
     }
+    # Une appli qui plante montre une boîte d'erreur : son processus vit encore, et seul son journal le dit.
+    $fonctionJuger = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Juger-Essai' }, $true)
+    Verifier ($null -ne $fonctionJuger) 'essai-profil.ps1 a une fonction Juger-Essai'
+    if ($null -ne $fonctionJuger) {
+        . ([scriptblock]::Create($fonctionJuger.Extent.Text))
+        $lancement = [pscustomobject]@{ date = '2026-12-22 10:00:00'; type = 'lancement'; bilan = 'Aria Essai 1.0.0 (socle 2.20.0)' }
+        $plantage = [pscustomobject]@{ date = '2026-12-22 10:00:01'; type = 'plantage'; bilan = 'index hors bornes (src/main.rs:12)' }
+        Verifier ($null -eq (Juger-Essai @($lancement) $false)) 'lancée, puis fermée à la demande : réussi'
+        Verifier ((Juger-Essai @($lancement, $plantage) $false) -match 'planté.*index hors bornes') 'une ligne « plantage » : échec, avec sa cause'
+        Verifier ((Juger-Essai @($lancement, $plantage) $true) -match 'planté') 'plantée puis arrêtée de force : c''est le plantage qui se dit'
+        Verifier ((Juger-Essai @($lancement) $true) -match 'arrêt forcé') 'arrêtée de force : échec'
+        Verifier ((Juger-Essai @() $false) -match 'journal') 'aucun journal : échec'
+    }
+    # Le socle dit une fenêtre restée vide au bout de DELAI_INTERFACE : un essai plus court ne la verrait pas.
+    $delai = [regex]::Match((Texte $racine 'socle\coeur\src\fenetre\mod.rs'), 'DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs\((\d+)\)')
+    $attente = $arbreProfil.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Secondes' }
+    Verifier ($delai.Success -and [int]$attente.DefaultValue.Extent.Text -gt [int]$delai.Groups[1].Value) "l'essai dure plus que l'attente de l'interface ($($attente.DefaultValue.Extent.Text) s, contre $($delai.Groups[1].Value) s)"
 }
 finally {
     foreach ($copie in $copies) {

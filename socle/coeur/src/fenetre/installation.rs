@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
 
+use super::avant_ecriture::AvantEcriture;
 use super::{Etat, erreur_fatale, raccourci};
 
 /// L'étiquette de la fenêtre, citée par capabilities\installation.json.
@@ -29,6 +30,8 @@ pub fn ouvrir_fenetre(app: &AppHandle) -> tauri::Result<()> {
         .resizable(false)
         .maximizable(false)
         .center()
+        // Comme la fenêtre principale : « Installer » reste à l'écran, même petit ou agrandi.
+        .prevent_overflow()
         .theme(Some(Theme::Dark))
         .background_color(Color(3, 8, 18, 255))
         .data_directory(cache_webview)
@@ -119,6 +122,34 @@ pub fn est_eleve() -> bool {
     systeme::est_eleve()
 }
 
+/// Le type d'élévation du jeton de ce processus, tel que Windows le donne (`TOKEN_ELEVATION_TYPE`).
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeElevation {
+    /// Un seul jeton pour le compte. Dans un processus élevé, tout ce que lance ce compte a les droits : le contrôle de
+    /// compte est désactivé, ou c'est le compte Administrateur intégré.
+    Unique,
+    /// Le jeton complet, après l'accord de Windows : pour ce lancement seulement.
+    Complet,
+    /// Le jeton réduit d'un compte administrateur : un lancement ordinaire.
+    Reduit,
+}
+
+/// Le refus d'installer avec les droits administrateur, et quoi faire. `elevation` : rien si Windows ne l'a pas dite.
+fn refus_avec_les_droits(elevation: Option<TypeElevation>) -> String {
+    let conseil = match elevation {
+        Some(TypeElevation::Unique) => {
+            "Un double-clic les redonnerait : sur ce PC, le contrôle de compte de Windows est désactivé, ou tu utilises \
+             le compte Administrateur intégré. Réactive le contrôle de compte et redémarre le PC, ou ouvre une session \
+             avec un compte sans droits administrateur, puis relance l'exe."
+        }
+        Some(TypeElevation::Complet | TypeElevation::Reduit) | None => {
+            "Ferme-la et relance l'exe d'un simple double-clic."
+        }
+    };
+    format!("L'appli tourne avec les droits administrateur : l'installation se fait sans eux. {conseil}")
+}
+
 /// Installe, puis relance l'appli depuis `programme\` et arrête ce lancement. En cas d'échec, rien n'a changé et
 /// le message dit pourquoi.
 // Sur un fil à part : la copie ne fige pas la fenêtre.
@@ -130,13 +161,11 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
     // `Program Files`.
     let reservee = etat.dossier.reserve().is_some();
     if !reservee && systeme::est_eleve() {
-        return Err(
-            "L'appli tourne avec les droits administrateur : l'installation se fait sans eux. Ferme-la et \
-                    relance l'exe d'un simple double-clic."
-                .to_owned(),
-        );
+        return Err(refus_avec_les_droits(systeme::type_d_elevation()));
     }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
+    // L'accord est donné : l'appli convertit les données d'une ancienne version avant que quoi que ce soit ne s'écrive.
+    app.state::<AvantEcriture>().jouer(&etat.dossier)?;
     let (installe, de_cote) = if reservee && !systeme::est_eleve() {
         demander_a_la_copie(&etat.dossier)?
     } else {
@@ -255,7 +284,45 @@ pub fn refuser_installation(app: AppHandle) {
 /// Ce que l'installation demande à Windows.
 #[cfg(windows)]
 mod systeme {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION_TYPE, TOKEN_QUERY, TokenElevationType,
+        TokenElevationTypeDefault, TokenElevationTypeFull, TokenElevationTypeLimited,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows::Win32::UI::Shell::IsUserAnAdmin;
+
+    use super::TypeElevation;
+
+    /// Le type d'élévation du jeton de ce processus ; rien si Windows ne le donne pas.
+    #[allow(unsafe_code)]
+    pub fn type_d_elevation() -> Option<TypeElevation> {
+        let mut jeton = HANDLE::default();
+        // SAFETY : le jeton de ce processus, ouvert en lecture et fermé plus bas ; `jeton` vit pendant l'appel.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut jeton) }.ok()?;
+        let mut lu = TOKEN_ELEVATION_TYPE::default();
+        let mut longueur = 0;
+        // SAFETY : Windows écrit au plus la taille donnée, dans `lu`, qui vit pendant l'appel.
+        let lecture = unsafe {
+            GetTokenInformation(
+                jeton,
+                TokenElevationType,
+                Some((&raw mut lu).cast()),
+                u32::try_from(size_of_val(&lu)).unwrap_or(0),
+                &raw mut longueur,
+            )
+        };
+        // SAFETY : le jeton ouvert ci-dessus, fermé une seule fois.
+        let _ = unsafe { CloseHandle(jeton) };
+        lecture.ok()?;
+        [
+            (TokenElevationTypeDefault, TypeElevation::Unique),
+            (TokenElevationTypeFull, TypeElevation::Complet),
+            (TokenElevationTypeLimited, TypeElevation::Reduit),
+        ]
+        .into_iter()
+        .find_map(|(de_windows, elevation)| (de_windows == lu).then_some(elevation))
+    }
 
     /// L'appli tourne-t-elle avec les droits administrateur ?
     #[allow(unsafe_code)]
@@ -270,5 +337,43 @@ mod systeme {
 mod systeme {
     pub fn est_eleve() -> bool {
         false
+    }
+
+    pub fn type_d_elevation() -> Option<super::TypeElevation> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_double_clic_se_conseille_quand_il_perd_les_droits() {
+        // Droits accordés à ce lancement, ou type que Windows n'a pas donné.
+        for elevation in [Some(TypeElevation::Complet), Some(TypeElevation::Reduit), None] {
+            let refus = refus_avec_les_droits(elevation);
+            assert!(
+                refus.ends_with("relance l'exe d'un simple double-clic."),
+                "{elevation:?} : {refus}"
+            );
+        }
+    }
+
+    #[test]
+    fn sans_controle_de_compte_un_double_clic_ne_se_conseille_pas() {
+        let refus = refus_avec_les_droits(Some(TypeElevation::Unique));
+        assert!(!refus.contains("simple double-clic"), "{refus}");
+        assert!(refus.contains("Réactive le contrôle de compte"), "{refus}");
+        assert!(refus.contains("un compte sans droits administrateur"), "{refus}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_donne_le_type_d_elevation_de_ce_processus() {
+        let elevation = systeme::type_d_elevation();
+        // Les tests tournent sans droits sur un poste, avec un seul jeton sur la CI : le jeton réduit n'a jamais les droits.
+        assert!(elevation.is_some());
+        assert!(!est_eleve() || elevation != Some(TypeElevation::Reduit));
     }
 }
