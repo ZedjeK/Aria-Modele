@@ -149,9 +149,11 @@ $capture = Join-Path $racine 'docs\capture.png'
 $changelog = Lire 'CHANGELOG.md'
 $section = ''
 if ($null -ne $changelog) {
-    $numero = [regex]::Escape($Tag.Substring(1))
-    $trouvee = [regex]::Match($changelog, "(?ms)^## [^\r\n]*(?:$numero|Non publié)[^\r\n]*\r?\n(.*?)(?=^## |\z)")
-    if ($trouvee.Success) { $section = $trouvee.Groups[1].Value }
+    # La section de la version, « Non publié » seulement à défaut : preparer-version.ps1 en laisse un vide au-dessus d'elle.
+    foreach ($titre in "(?<![\d.])$([regex]::Escape($Tag.Substring(1)))(?![\d.-])", 'Non publié') {
+        $trouvee = [regex]::Match($changelog, "(?ms)^## [^\r\n]*$titre[^\r\n]*\r?\n(.*?)(?=^## |\z)")
+        if ($trouvee.Success) { $section = $trouvee.Groups[1].Value; break }
+    }
 }
 $changeLEcran = $section -match '(?m)^### (Ajouté|Modifié)'
 if (-not (Test-Path -LiteralPath $capture -PathType Leaf)) {
