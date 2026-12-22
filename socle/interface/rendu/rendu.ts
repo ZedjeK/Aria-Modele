@@ -77,6 +77,10 @@ const reponses: Record<string, unknown> = {
     { extension: 'md', description: 'Document Markdown', associee: true, parDefaut: false },
     { extension: 'jdr', description: 'Partie de jeu de rôle', associee: false, parDefaut: false },
   ],
+  // Refusée à chaque demande, comme dans une appli pas encore installée.
+  get socle_regler_association(): Promise<never> {
+    return Promise.reject("l'appli n'est pas installée : elle ne peut pas encore s'associer à des fichiers");
+  },
   socle_lire_raccourcis: [
     {
       id: 'capturer',

@@ -17,6 +17,7 @@ export { default as ASavoir } from './composants/ASavoir.svelte';
 export { default as Bandeau } from './composants/Bandeau.svelte';
 export { default as Bouton } from './composants/Bouton.svelte';
 export { default as CarteChoix } from './composants/CarteChoix.svelte';
+export { default as Case } from './composants/Case.svelte';
 export { default as Dialogue } from './composants/Dialogue.svelte';
 export { default as FichiersRecents } from './dialogues/FichiersRecents.svelte';
 export { default as Jauge } from './composants/Jauge.svelte';

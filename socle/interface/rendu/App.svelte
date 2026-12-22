@@ -10,6 +10,7 @@
   import Fenetre from '../src/Fenetre.svelte';
   import FichiersRecents from '../src/dialogues/FichiersRecents.svelte';
   import Bouton from '../src/composants/Bouton.svelte';
+  import Case from '../src/composants/Case.svelte';
   import Jauge from '../src/composants/Jauge.svelte';
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
@@ -93,6 +94,14 @@
         <option value="50">50</option>
       </select>
     </label>
+    <Case
+      cochee={reglages.lire('grille') === true}
+      onchange={(cochee) => reglages.ecrire('grille', cochee)}
+      aide="Visible à l'écran, jamais dans un document exporté."
+    >
+      Afficher la grille
+    </Case>
+    <Case cochee={false} desactive>Aimanter à la grille</Case>
   </Panneau>
 {/snippet}
 
@@ -159,6 +168,7 @@
   }
 
   .ligne-reglage {
+    margin-bottom: 12px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
