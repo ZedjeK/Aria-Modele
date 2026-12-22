@@ -576,7 +576,7 @@ impl Reglages {
         let mut reglages = self.assaini();
         if let Some(avant) = avant {
             reglages = Self::fusionner(&avant.assaini(), &reglages, &Self::relire(dossier)?)
-                .map_err(|e| Erreur::fichier("préparation de", &dossier.reglages(), e.into()))?
+                .map_err(|e| Erreur::fichier("préparation de", dossier.reglages(), e.into()))?
                 .assaini();
         }
         reglages.enregistrer_sous_verrou(dossier)?;
