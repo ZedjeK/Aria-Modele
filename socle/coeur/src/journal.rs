@@ -1,6 +1,9 @@
 //! `journal.json`, dans le dossier de données : les 500 dernières opérations, de la plus ancienne à la plus récente.
 //! Jamais de secret dans un bilan.
 
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -42,6 +45,31 @@ pub struct Operation {
 /// Deux écritures du journal en même temps n'en perdent aucune.
 static VERROU: Mutex<()> = Mutex::new(());
 
+/// Les journaux d'une ancienne version que l'appli convertit elle-même (`Appli::avant_ecriture`), tant qu'elle ne l'a
+/// pas fait. Par chemin : chaque test a le sien.
+static A_CONVERTIR: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// L'appli convertit elle-même le journal de ce dossier. D'ici là ([`conversion_faite`]), un journal que le socle ne
+/// sait pas lire reste en place, et ce qui devait s'y ajouter est perdu.
+#[cfg(feature = "fenetre")]
+pub(crate) fn attendre_la_conversion(dossier: &Dossier) {
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.push(dossier.journal());
+}
+
+/// L'appli a converti le journal de ce dossier : le socle y écrit comme d'habitude.
+#[cfg(feature = "fenetre")]
+pub(crate) fn conversion_faite(dossier: &Dossier) {
+    let journal = dossier.journal();
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.retain(|attendu| *attendu != journal);
+}
+
+fn attend_sa_conversion(journal: &Path) -> bool {
+    let attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.iter().any(|attendu| attendu == journal)
+}
+
 /// Ajoute une opération au journal. Ne renvoie pas d'erreur : un journal qui ne s'écrit pas ne doit pas faire
 /// échouer l'opération elle-même.
 pub fn consigner(dossier: &Dossier, genre: &str, bilan: &str) {
@@ -75,9 +103,14 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
+    let journal = dossier.journal();
+    // L'appli doit encore convertir ce journal : tant qu'il n'est pas au format du socle, rien ne s'y écrit, et il ne va
+    // pas de côté.
+    if attend_sa_conversion(&journal) && !au_format(&journal) {
+        return;
+    }
     // Un journal qui existe mais ne se lit pas n'est pas réécrit : cette ligne se perd, pas les autres.
-    let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&dossier.journal(), Some(ILLISIBLE))
-    else {
+    let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&journal, Some(ILLISIBLE)) else {
         return;
     };
     operations.push(Operation {
@@ -93,6 +126,14 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     if let Ok(texte) = serde_json::to_string_pretty(&operations) {
         // Dossier en lecture seule, fichier verrouillé : l'opération a eu lieu quand même.
         let _ = donnees::ecrire_entier(&dossier.journal(), texte.as_bytes());
+    }
+}
+
+/// Une ligne peut-elle s'ajouter sans rien perdre ? Oui si le journal n'existe pas, ou s'il se lit au format du socle.
+fn au_format(journal: &Path) -> bool {
+    match fs::read(journal) {
+        Ok(octets) => serde_json::from_slice::<Vec<Operation>>(&octets).is_ok(),
+        Err(e) => e.kind() == ErrorKind::NotFound,
     }
 }
 
