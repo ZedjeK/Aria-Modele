@@ -14,6 +14,7 @@
 //! }
 //! ```
 
+mod avant_ecriture;
 mod commandes;
 pub mod demarrage_auto;
 pub mod desinstallation;
@@ -96,6 +97,7 @@ pub struct Appli {
     contexte: Context<Wry>,
     commandes: Commandes,
     preparation: Option<Preparation>,
+    avant_ecriture: Option<avant_ecriture::Rappel>,
     reprise: Option<Reprise>,
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
@@ -143,6 +145,7 @@ impl Appli {
             contexte,
             commandes: Box::new(commandes),
             preparation: None,
+            avant_ecriture: None,
             reprise: None,
             menu_icone: &[],
             sur_menu: None,
@@ -267,6 +270,22 @@ impl Appli {
     #[must_use]
     pub fn preparer(mut self, preparation: impl FnOnce(Builder<Wry>) -> Builder<Wry> + 'static) -> Self {
         self.preparation = Some(Box::new(preparation));
+        self
+    }
+
+    /// Convertit les données d'une ancienne version qui vivent dans le même dossier (son journal, ses réglages) avant
+    /// que le socle y écrive : sinon il met de côté un journal qu'il ne sait pas lire, et repart de zéro.
+    ///
+    /// Joué une fois par lancement, juste avant la première écriture du socle, dossier de données prêt : quand l'appli
+    /// s'ouvre, et quand l'utilisateur accepte l'installation. Jamais quand elle est seulement proposée, ni par
+    /// `--quitter`, une copie élevée ou la fin d'une désinstallation : un journal que le socle ne sait pas lire y reste
+    /// tel quel. Il se rejoue à chaque lancement : il reconnaît ce qui est déjà converti, et n'y touche plus.
+    ///
+    /// Une erreur dit pourquoi, et veut dire que rien n'a changé. Le lancement ou l'installation s'arrête en la montrant,
+    /// et le socle n'écrit rien.
+    #[must_use]
+    pub fn avant_ecriture(mut self, convertir: fn(&Dossier) -> Result<(), String>) -> Self {
+        self.avant_ecriture = Some(convertir);
         self
     }
 
@@ -644,6 +663,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         droits::prendre_empreinte();
     }
+    // L'appli convertit elle-même les données d'une ancienne version : d'ici là, rien ne remplace son journal, pas même
+    // la note d'une panique.
+    let avant_ecriture = avant_ecriture::AvantEcriture::new(appli.avant_ecriture, &dossier);
     // Une panique est notée au journal ; dans l'exe (`panic = "abort"`), une boîte de Windows la dit avant l'arrêt,
     // au lieu d'une fermeture sans un mot.
     crate::plantage::noter(dossier.clone(), |ligne| {
@@ -669,7 +691,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // D'où vient l'exe (décision 0008) : installée, zip décompressé à installer, aperçu du zip, ou compilé à la main.
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
     let temporaire = std::env::temp_dir();
-    let proposer = match crate::installation::lancement(&exe, &dossier, Some(&temporaire)) {
+    let lancement = crate::installation::lancement(&exe, &dossier, Some(&temporaire));
+    let proposer = match lancement {
         Lancement::ADecompresser => {
             journal::consigner(&dossier, "lancement", DEPUIS_L_APERCU);
             erreur_fatale::decompresser_d_abord();
@@ -682,8 +705,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 journal::consigner(&dossier, "lancement", &raison);
                 return Err(raison);
             }
-            // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
-            demarrage_auto::suivre(&dossier, &exe);
             false
         }
         Lancement::Developpement => false,
@@ -696,6 +717,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Pendant la proposition d'installation, rien ne s'écrit au journal : « Annuler » ne doit rien changer, et celui
     // d'une ancienne version peut être d'un autre format.
     if !proposer && !quitter {
+        avant_ecriture.jouer(&dossier)?;
+        if lancement == Lancement::Installee {
+            // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
+            demarrage_auto::suivre(&dossier, &exe);
+        }
         journal::consigner(
             &dossier,
             "lancement",
@@ -720,6 +746,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         contexte,
         commandes,
         preparation,
+        avant_ecriture: _,
         reprise: a_reprendre,
         menu_icone,
         sur_menu,
@@ -812,6 +839,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             interface_montee: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
         })
+        .manage(avant_ecriture)
         .manage(icone::Presence::new(demarrage_attendu))
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
         .manage(taches::Taches::default())

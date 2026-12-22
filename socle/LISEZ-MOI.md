@@ -288,8 +288,34 @@ la fenêtre sur la page qui porte son identifiant (`aller-a`, comme `outils.ouvr
 
 Avant l'accord d'installer, le socle n'écrit rien au journal ; dès l'accord, il y note l'installation, avant toute
 préparation ou reprise de l'appli. Un journal que le socle ne sait pas lire est alors gardé sous
-`journal.illisible.json` et le journal repart de zéro. Pour que l'historique suive, l'appli le convertit avant
-`fenetre::lancer`.
+`journal.illisible.json` et le journal repart de zéro. De même, un `reglages.json` d'ancienne version est copié dans
+`sauvegardes\` à la première écriture du socle, puis perd les clés qu'il ne connaît pas. Une appli qui garde le dossier
+de données de son ancienne version convertit donc les deux avant :
+
+```rust
+fn convertir(dossier: &Dossier) -> Result<(), String> {
+    // Déjà au format du socle, ou dossier neuf : rien à faire.
+    let Some(anciens) = anciens_formats::lire(dossier)? else {
+        return Ok(());
+    };
+    anciens.remplacer(dossier)
+}
+
+Appli::new(contexte, commandes).avant_ecriture(convertir)
+```
+
+- Le socle l'appelle une fois par lancement, juste avant sa première écriture, dossier de données prêt : quand l'appli
+  s'ouvre, et quand l'utilisateur accepte l'installation. L'appli n'a plus à deviner dans `main` si l'installation sera
+  proposée, ni à calculer le dossier de données.
+- Il se rejoue à chaque lancement, y compris un second lancement pendant que l'appli est ouverte : il reconnaît ce qui
+  est déjà converti, et n'y touche plus. Au premier lancement de tous, le dossier est vide : il n'a rien à faire.
+- Une erreur veut dire qu'il n'a rien changé : il prépare tout à côté, puis remplace. Le socle n'écrit alors rien non
+  plus. Le lancement s'arrête en disant que les données d'une version précédente n'ont pas pu être préparées ; une
+  installation acceptée échoue avec ce message, dans sa fenêtre, et « Installer » réessaie.
+- Il n'est pas appelé quand l'installation est seulement proposée, ni par `--quitter`, une copie élevée ou la fin d'une
+  désinstallation, ni quand l'appli refuse de s'ouvrir (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces
+  lancements n'écrivent rien dans un journal que le socle ne sait pas lire : il reste en place, et leur ligne est perdue.
+
 ### Ranger l'ancienne version
 
 Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
