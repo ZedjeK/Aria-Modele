@@ -34,6 +34,10 @@ const RELIRE: &str = "etat-icone";
 /// La largeur du menu ; sa hauteur suit son contenu (commande `taille_menu`).
 const LARGEUR_MENU: f64 = 300.0;
 
+/// La hauteur maximale du menu, qui tient sur un petit écran. La même que `.menu` dans MenuIcone.svelte : au-delà, son
+/// bloc « État » défile, et « Quitter » reste à l'écran.
+const HAUTEUR_MENU_MAX: f64 = 640.0;
+
 /// Le bloc d'une ligne propre à l'appli dans le menu de l'icône.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -473,8 +477,11 @@ pub fn taille_menu(app: AppHandle, hauteur: f64) -> Result<(), String> {
     let menu = app
         .get_webview_window(MENU)
         .ok_or_else(|| "fenêtre du menu introuvable".to_owned())?;
-    menu.set_size(LogicalSize::new(LARGEUR_MENU, hauteur.clamp(80.0, 640.0)))
-        .map_err(|e| e.to_string())
+    menu.set_size(LogicalSize::new(
+        LARGEUR_MENU,
+        hauteur.clamp(80.0, HAUTEUR_MENU_MAX),
+    ))
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
