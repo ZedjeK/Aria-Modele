@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::identite;
 use crate::presence::{self, EtatIcone, Ton};
+use crate::{identite, journal};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -286,7 +286,11 @@ pub fn creer(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
         icone = icone.icon(image);
     }
     icone.build(app)?;
+    creer_menu(app, cache_webview)
+}
 
+/// Crée la fenêtre du menu, cachée.
+fn creer_menu(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
     let menu = WebviewWindowBuilder::new(app, MENU, WebviewUrl::default())
         .title(identite::nom())
         .inner_size(LARGEUR_MENU, 240.0)
@@ -301,19 +305,43 @@ pub fn creer(app: &AppHandle, cache_webview: PathBuf) -> tauri::Result<()> {
         .data_directory(cache_webview)
         .build()?;
     let fenetre = menu.clone();
-    menu.on_window_event(move |evenement| {
+    menu.on_window_event(move |evenement| match evenement {
         // Comme un menu : un clic ailleurs le range.
-        if let WindowEvent::Focused(false) = evenement {
+        WindowEvent::Focused(false) => {
             let _ = fenetre.hide();
         }
+        // Alt+F4 aussi : détruite, la fenêtre manquerait au prochain clic droit.
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = fenetre.hide();
+        }
+        _ => {}
     });
     Ok(())
 }
 
+/// Recrée la fenêtre du menu pour le prochain clic. Sur un fil à part : sous Windows, une fenêtre créée depuis un
+/// événement de l'interface la bloque (`WebviewWindowBuilder`).
+fn recreer_menu(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let etat = app.state::<Etat>();
+        if let Err(e) = creer_menu(&app, etat.cache_webview.clone()) {
+            journal::consigner(
+                &etat.dossier,
+                "icône",
+                &format!("le menu n'a pas pu être recréé : {e}"),
+            );
+        }
+    });
+}
+
 /// Ouvre le menu près du clic : au-dessus et à gauche, ou de l'autre côté si l'écran s'arrête là (barre des
-/// tâches en haut ou à gauche).
+/// tâches en haut ou à gauche). Si sa fenêtre manque malgré tout, le clic ouvre l'appli au lieu de rester sans réponse.
 fn ouvrir_menu(app: &AppHandle, clic: PhysicalPosition<f64>) {
     let Some(menu) = app.get_webview_window(MENU) else {
+        ramener(app);
+        recreer_menu(app);
         return;
     };
     relire_demarrage(app);
