@@ -348,7 +348,13 @@ export const choisirEnregistrement = (
   options: { titre?: string; nomPropose?: string; filtres?: Filtre[] } = {},
 ): Promise<string | null> => invoke<string | null>('socle_choisir_enregistrement', { options });
 
-/** Les fichiers passés à l'appli au lancement (double-clic dans l'Explorateur), une seule fois. */
+/**
+ * Les fichiers ouverts depuis l'Explorateur avant que la page soit prête, une seule fois. À partir de cette lecture, les
+ * suivants s'annoncent par `fichiers-ouverts`. Écoute d'abord, lis ensuite : aucun n'est perdu, ni donné deux fois.
+ *
+ *     await ecouterFichiers('fichiers-ouverts', ouvrir);
+ *     ouvrir(await fichiersOuverts());
+ */
 export const fichiersOuverts = (): Promise<string[]> => invoke<string[]>('socle_fichiers_ouverts');
 
 /** Un type de fichier que l'appli déclare, et son association. */
@@ -395,7 +401,10 @@ export const rouvrirRecent = (chemin: string, liste: ListeRecents = 'fichiers'):
 export const viderRecents = (liste: ListeRecents = 'fichiers'): Promise<void> =>
   invoke<void>('socle_vider_recents', { liste });
 
-/** Les fichiers déposés sur la fenêtre (`fichiers-deposes`) ou ouverts depuis l'Explorateur appli ouverte (`fichiers-ouverts`). */
+/**
+ * Les fichiers déposés sur la fenêtre (`fichiers-deposes`) ou ouverts depuis l'Explorateur appli ouverte
+ * (`fichiers-ouverts`). Ces derniers ne s'annoncent qu'après une première lecture de `fichiersOuverts()`.
+ */
 export const ecouterFichiers = (
   genre: 'fichiers-deposes' | 'fichiers-ouverts',
   rappel: (chemins: string[]) => void,

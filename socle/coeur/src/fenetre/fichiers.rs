@@ -56,7 +56,9 @@ pub const CAPACITE: &str = include_str!("capacite-fichiers.json");
 pub struct Fichiers {
     types: &'static [TypeFichier],
     accordes: Mutex<HashSet<PathBuf>>,
-    ouverts: Mutex<Vec<PathBuf>>,
+    /// Les fichiers ouverts depuis l'Explorateur qui attendent la première lecture de la page ; `None` ensuite : elle
+    /// écoute, les suivants s'annoncent.
+    ouverts: Mutex<Option<Vec<PathBuf>>>,
     /// L'appli garde une liste de fichiers récents (`Appli::fichiers_recents`).
     recents: bool,
     /// Le nombre de dossiers récents gardés (`Appli::dossiers_recents`) ; 0 : aucune liste.
@@ -75,7 +77,7 @@ impl Fichiers {
                 .collect::<Vec<_>>()
                 .leak(),
             accordes: Mutex::new(ouverts.iter().cloned().collect()),
-            ouverts: Mutex::new(ouverts),
+            ouverts: Mutex::new(Some(ouverts)),
             recents,
             dossiers_recents: 0,
         }
@@ -91,6 +93,26 @@ impl Fichiers {
     fn accorder(&self, chemins: &[PathBuf]) {
         let mut accordes = self.accordes.lock().unwrap_or_else(PoisonError::into_inner);
         accordes.extend(chemins.iter().cloned());
+    }
+
+    /// Accorde les fichiers reçus d'un autre lancement, et renvoie ceux à annoncer : aucun tant que la page n'a pas lu
+    /// la liste, où ils l'attendent. Liste et annonce passent par le même verrou : ni perte, ni doublon.
+    fn recevoir(&self, chemins: Vec<PathBuf>) -> Vec<PathBuf> {
+        self.accorder(&chemins);
+        let mut ouverts = self.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
+        match ouverts.as_mut() {
+            Some(attente) => {
+                attente.extend(chemins);
+                Vec::new()
+            }
+            None => chemins,
+        }
+    }
+
+    /// Les fichiers qui attendaient la page. Dès cette première lecture, les suivants s'annoncent.
+    fn lire_ouverts(&self) -> Vec<PathBuf> {
+        let mut ouverts = self.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
+        ouverts.take().unwrap_or_default()
     }
 }
 
@@ -133,17 +155,16 @@ fn est_accorde(accordes: &HashSet<PathBuf>, chemin: &Path) -> bool {
         .any(|accorde| reel.starts_with(PathBuf::from(chemin_reel(accorde))))
 }
 
-/// Un second lancement avec des fichiers (double-clic dans l'Explorateur, appli déjà ouverte) : accordés et
-/// annoncés à l'interface.
+/// Un second lancement avec des fichiers (double-clic dans l'Explorateur, plusieurs documents ouverts ensemble) :
+/// accordés, puis annoncés à l'interface, ou gardés pour elle si elle n'est pas encore prête.
 pub fn a_la_relance(app: &AppHandle, arguments: &[String]) {
-    let ouverts = chemins_ouverts(arguments.iter().skip(1));
-    if ouverts.is_empty() {
+    let Some(fichiers) = app.try_state::<Fichiers>() else {
         return;
+    };
+    let annonces = fichiers.recevoir(chemins_ouverts(arguments.iter().skip(1)));
+    if !annonces.is_empty() {
+        let _ = app.emit_to(FENETRE, "fichiers-ouverts", chemins_en_texte(&annonces));
     }
-    if let Some(fichiers) = app.try_state::<Fichiers>() {
-        fichiers.accorder(&ouverts);
-    }
-    let _ = app.emit_to(FENETRE, "fichiers-ouverts", chemins_en_texte(&ouverts));
 }
 
 /// Branche le glisser-déposer sur la fenêtre principale : les fichiers déposés sont accordés et annoncés à
@@ -442,11 +463,11 @@ pub fn choisir_enregistrement(app: AppHandle, options: OptionsEnregistrer) -> Re
     Ok(choisir(&app, demande)?.into_iter().next())
 }
 
-/// Les fichiers passés à l'exe au lancement, une seule fois : l'interface les lit quand elle est prête.
+/// Les fichiers ouverts depuis l'Explorateur avant que l'interface soit prête, une seule fois. Elle écoute d'abord
+/// `fichiers-ouverts`, puis lit : cette lecture ouvre les annonces.
 #[tauri::command(rename = "socle_fichiers_ouverts")]
 pub fn fichiers_ouverts(fichiers: State<'_, Fichiers>) -> Vec<String> {
-    let mut ouverts = fichiers.ouverts.lock().unwrap_or_else(PoisonError::into_inner);
-    chemins_en_texte(&std::mem::take(&mut *ouverts))
+    chemins_en_texte(&fichiers.lire_ouverts())
 }
 
 /// Les types de fichiers que l'appli déclare, et leur association.
@@ -792,6 +813,37 @@ mod tests {
         jonction(&raccourci, &vrai);
         let choisis = accordes(&[&raccourci]);
         assert!(est_accorde(&choisis, &raccourci.join("note.md")));
+    }
+
+    /// Trois vrais documents, le premier passé à l'exe au lancement.
+    fn lance_avec_trois_documents(dossier: &Path) -> (Fichiers, [PathBuf; 3]) {
+        let documents = ["un.md", "deux.md", "trois.md"].map(|nom| dossier.join(nom));
+        for document in &documents {
+            std::fs::write(document, "x").unwrap();
+        }
+        let arguments = [documents[0].display().to_string()];
+        (Fichiers::new(&[], &arguments, false), documents)
+    }
+
+    #[test]
+    fn des_documents_ouverts_ensemble_attendent_tous_la_premiere_lecture_de_la_page() {
+        let temp = tempfile::tempdir().unwrap();
+        let (fichiers, [un, deux, trois]) = lance_avec_trois_documents(temp.path());
+        // Les deux autres viennent d'autres lancements, avant que la page n'écoute : rien à annoncer.
+        assert_eq!(fichiers.recevoir(vec![deux.clone()]), [] as [PathBuf; 0]);
+        assert_eq!(fichiers.recevoir(vec![trois.clone()]), [] as [PathBuf; 0]);
+        assert_eq!(fichiers.lire_ouverts(), [un, deux, trois]);
+    }
+
+    #[test]
+    fn un_document_ouvert_apres_la_premiere_lecture_s_annonce_sans_doublon() {
+        let temp = tempfile::tempdir().unwrap();
+        let (fichiers, [un, deux, _]) = lance_avec_trois_documents(temp.path());
+        assert_eq!(fichiers.lire_ouverts(), [un]);
+        assert_eq!(fichiers.recevoir(vec![deux.clone()]), std::slice::from_ref(&deux));
+        assert_eq!(fichiers.lire_ouverts(), [] as [PathBuf; 0]);
+        let accordes = fichiers.accordes.lock().unwrap();
+        assert!(est_accorde(&accordes, &deux));
     }
 
     #[test]
