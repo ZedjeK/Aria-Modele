@@ -127,8 +127,9 @@ function Lancer([string]$programme, [string[]]$arguments, [switch]$PeutEchouer, 
     }
 }
 
+# $quoi dit ce qui est attendu : le même texte sert à la réussite et, annoncé comme manqué, à l'arrêt.
 function Verifier([bool]$condition, [string]$quoi) {
-    if (-not $condition) { throw "Arrêt : $quoi" }
+    if (-not $condition) { throw "Arrêt, contrôle manqué : $quoi" }
     Write-Host "  ok  $quoi"
 }
 
