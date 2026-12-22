@@ -9,7 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::time::{Duration, Instant};
+use std::{fs, io, thread};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,9 @@ use crate::mises_a_jour::{Version, ecrire_version, lire_version};
 /// Le témoin « à l'essai », dans le dossier d'une version : posé avant qu'elle prenne sa place, retiré quand l'essai a
 /// réussi. S'il reste (coupure pendant l'essai, retrait raté), la version n'est pas en service.
 const TEMOIN: &str = "a-l-essai.txt";
+
+/// Le temps laissé à un programme qui regarde le témoin pour le rendre.
+const RETRAIT_DU_TEMOIN: Duration = Duration::from_secs(3);
 
 /// Les versions acceptées d'un moteur : de `minimum` compris à `maximum` exclu (`1.4.0` ≤ v < `2.0.0`, par exemple).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +217,19 @@ fn mettre_a_l_essai(appli: &str, travail: &Path, cible: &Path) -> Result<(), Str
     fs::rename(travail, cible).map_err(|e| format!("{} : {e}", cible.display()))
 }
 
+/// Retire le témoin « à l'essai » : la version entre en service. Un antivirus peut tenir ce fichier un instant ; mieux
+/// vaut l'attendre que refaire un téléchargement de plusieurs gigaoctets.
+fn mettre_en_service(version: &Path) -> io::Result<()> {
+    let limite = Instant::now() + RETRAIT_DU_TEMOIN;
+    loop {
+        match fs::remove_file(version.join(TEMOIN)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if Instant::now() < limite => thread::sleep(Duration::from_millis(50)),
+            fini => return fini,
+        }
+    }
+}
+
 /// Installe la version `nouvelle` d'un moteur à côté des autres, si elle est dans la plage : `installer` remplit le
 /// dossier de travail (téléchargement vérifié, décompression), puis `essayer` vérifie que le moteur démarre et
 /// répond, à sa place définitive. Rien n'est remplacé : les versions précédentes restent, et un essai raté retire
@@ -267,7 +284,7 @@ pub fn mettre_a_jour(
     }
     match essayer(&cible) {
         Ok(()) => {
-            fs::remove_file(cible.join(TEMOIN)).map_err(|e| {
+            mettre_en_service(&cible).map_err(|e| {
                 format!(
                     "{} a réussi son essai mais ne se met pas en service, réessaie : {e}",
                     cible.display()
@@ -361,7 +378,6 @@ pub fn utilisateurs(commun: &Commun, moteur: &str, version: Version) -> Vec<Stri
 /// Efface une version d'un moteur, sur demande de l'utilisateur. `confirme` dit qu'il a vu la liste des applis qui
 /// s'en servent (voir [`utilisateurs`]) : sans elle, rien n'est effacé si une autre appli que `appli` s'en sert.
 ///
-///
 /// # Errors
 /// Une autre appli s'en sert et l'utilisateur n'a pas confirmé, une autre appli installe ou efface une version de ce
 /// moteur, ou l'effacement échoue.
@@ -400,9 +416,6 @@ pub fn effacer(
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
-    use std::time::{Duration, Instant};
-
     use super::*;
 
     fn poser(commun: &Commun, moteur: &str, version: &str) {
@@ -552,6 +565,24 @@ mod tests {
         assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
         declarer_moteur(&commun, "Aria-Studio", "llama", (1, 3, 0)).unwrap();
         assert!(registre(&commun).modeles["qwen.gguf"].contains("Aria-MD"));
+    }
+
+    /// Un antivirus regarde le témoin au moment de le retirer : on l'attend, au lieu de tout retélécharger.
+    #[cfg(windows)]
+    #[test]
+    fn un_temoin_tenu_un_instant_n_empeche_pas_la_mise_en_service() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let issue = installer(&commun, "Aria-Studio", |d| {
+            let regarde = tenir(&d.join(TEMOIN));
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                drop(regarde);
+            });
+            Ok(())
+        });
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+        assert_eq!(versions(&commun, "llama"), [(1, 3, 0)]);
     }
 
     #[cfg(windows)]
