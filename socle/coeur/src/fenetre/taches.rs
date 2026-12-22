@@ -96,7 +96,8 @@ impl Taches {
     }
 }
 
-/// Une tâche en cours. La lâcher sans [`Tache::finir`] la note finie.
+/// Une tâche en cours. La lâcher sans [`Tache::finir`] (une erreur remontée par `?`, une panique) la montre interrompue,
+/// en échec : son travail n'est pas allé au bout.
 pub struct Tache {
     app: AppHandle,
     id: u64,
@@ -168,11 +169,7 @@ impl Tache {
         }
         self.finie = true;
         self.app.state::<Taches>().retirer(self.id);
-        let (etape, detail) = match issue {
-            Ok(bilan) => (Etape::Finie, bilan),
-            Err(_) if self.annulee() => (Etape::Annulee, "annulée".to_owned()),
-            Err(raison) => (Etape::Echec, raison),
-        };
+        let (etape, detail) = conclure(issue, self.annulee());
         self.envoyer((etape == Etape::Finie).then_some(1.0), &detail, etape);
         montrer_dans_l_icone(&self.app);
     }
@@ -180,8 +177,22 @@ impl Tache {
 
 impl Drop for Tache {
     fn drop(&mut self) {
-        self.terminer(Ok(String::new()));
+        self.terminer(laissee());
     }
+}
+
+/// Ce que montre la fin d'une tâche : réussie avec son bilan, annulée si on l'a demandé, sinon en échec avec sa raison.
+fn conclure(issue: Result<String, String>, annulee: bool) -> (Etape, String) {
+    match issue {
+        Ok(bilan) => (Etape::Finie, bilan),
+        Err(_) if annulee => (Etape::Annulee, "annulée".to_owned()),
+        Err(raison) => (Etape::Echec, raison),
+    }
+}
+
+/// L'issue d'une tâche lâchée sans [`Tache::finir`].
+fn laissee() -> Result<String, String> {
+    Err("interrompue avant la fin".to_owned())
 }
 
 /// Demande l'annulation d'une tâche ; le travail s'arrête à son prochain pas.
@@ -204,6 +215,20 @@ mod tests {
         assert!(taches.annuler(a));
         assert!(drapeau_a.load(Ordering::SeqCst));
         assert!(!drapeau_b.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn une_tache_lachee_en_route_est_interrompue_pas_reussie() {
+        // Une erreur remontée par `?`, une panique : le travail n'est pas allé au bout, la barre ne se remplit pas.
+        let (etape, detail) = conclure(laissee(), false);
+        assert_eq!(etape, Etape::Echec);
+        assert!(detail.contains("interrompue"), "{detail}");
+        // L'utilisateur l'avait annulée : c'est ce qu'on lui dit.
+        assert_eq!(conclure(laissee(), true), (Etape::Annulee, "annulée".to_owned()));
+        assert_eq!(
+            conclure(Ok("3 fichiers".to_owned()), false),
+            (Etape::Finie, "3 fichiers".to_owned())
+        );
     }
 
     #[test]
