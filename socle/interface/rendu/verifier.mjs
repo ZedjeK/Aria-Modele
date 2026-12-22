@@ -12,6 +12,7 @@
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
+// - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
@@ -22,6 +23,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
+import { essayerGestes } from './gestes.mjs';
 
 const ici = import.meta.dirname;
 const sortie = join(ici, 'dist');
@@ -367,6 +369,7 @@ try {
     }
     await page.close();
   }
+  echecs += await essayerGestes(navigateur, adresse, captures);
 } finally {
   await navigateur.close();
   serveur.close();

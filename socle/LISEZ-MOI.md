@@ -448,8 +448,9 @@ hors de Windows, ou le navigateur de `ARIA_NAVIGATEUR`) à cinq tailles, de 900 
 Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`). Il échoue si quelque chose déborde sur
 le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
-un point de la bande du haut ne déplace pas la fenêtre. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le
-dossier `rendu/` ne fait pas partie du paquet.
+un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
+le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, deux éléments du même nom. Les photos
+vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
 
