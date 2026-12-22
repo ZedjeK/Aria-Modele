@@ -123,6 +123,12 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   les liste (un fichier disparu reste grisé) et rend accessible celui qu'on choisit avant d'appeler `ouvrir(chemin)`
   de l'appli. Les Paramètres montrent alors un panneau « Fichiers récents » : 10, 20 ou 50 gardés (20 par défaut,
   réglage `fichiersRecents`), et « Vider la liste ».
+- **Dossiers récents** : `Appli::dossiers_recents(8)` tient une deuxième liste, à part, dans le même `recents.json` ;
+  le nombre gardé est celui de l'appli. Mêmes appels, avec la liste en second argument :
+  `noterRecent(chemin, 'dossiers')` (ou `fenetre::fichiers::noter_dossier_recent` en Rust), `lireRecents('dossiers')`,
+  `<FichiersRecents liste="dossiers" … />`. Rouvrir un dossier rend accessible tout ce qu'il contient, comme le choisir
+  dans la fenêtre de Windows. Une appli qui a déjà ses propres listes dans un fichier `recents.json` d'une autre forme le
+  convertit avant de les confier au socle, qui lirait des listes vides.
 
 ### Liens
 
