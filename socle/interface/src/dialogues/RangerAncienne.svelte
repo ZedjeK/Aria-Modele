@@ -3,7 +3,8 @@
   fenêtre, puis depuis les Paramètres) : ce qui sera rangé, puis le bilan. Rien n'est supprimé : tout va dans sauvegardes\ancienne-version-<date>\, et se restaure à la main.
 -->
 <script lang="ts">
-  import { messageErreur, rangerAncienneVersion } from '../api';
+  import { onMount } from 'svelte';
+  import { apercuAncienneVersion, messageErreur, rangerAncienneVersion } from '../api';
   import type { ApercuAncienneVersion, RangementAncienneVersion } from '../api';
   import { ligneReste, placeRestes } from '../ancienne';
   import ASavoir from '../composants/ASavoir.svelte';
@@ -12,22 +13,46 @@
   import Panneau from '../composants/Panneau.svelte';
 
   interface Props {
+    /** Le dernier aperçu lu : il se montre tout de suite, puis laisse la place à celui relu à l'ouverture. */
     apercu: ApercuAncienneVersion;
     /** Ferme le dialogue ; `range` dit si quelque chose a été rangé (les Paramètres relisent alors l'aperçu). */
     fermer: (range: boolean) => void;
   }
 
-  let { apercu, fermer }: Props = $props();
+  let { apercu: dernier, fermer }: Props = $props();
+  /** Relu à chaque ouverture : l'ancienne version a pu être fermée, ou lancée, depuis. */
+  let apercu = $derived(dernier);
   let enCours = $state(false);
   let bilan = $state<RangementAncienneVersion | null>(null);
   let etat = $state('');
   let erreur = $state(false);
   const bloque = $derived(apercu.enCours.length > 0 || !apercu.repriseFaite);
+  /** Les programmes à fermer, une fois chacun : le cœur donne une ligne par processus. */
+  const aFermer = $derived([...new Set(apercu.enCours)]);
 
   function signaler(texte: string, estErreur = false) {
     etat = texte;
     erreur = estErreur;
   }
+
+  /** Relit l'aperçu ; faux si la lecture a échoué, et l'erreur se lit ici. */
+  async function relire(): Promise<boolean> {
+    try {
+      apercu = (await apercuAncienneVersion()) ?? apercu;
+      return true;
+    } catch (e) {
+      signaler(messageErreur(e), true);
+      return false;
+    }
+  }
+
+  /** L'ancienne version vient d'être fermée, dialogue ouvert : inutile de le fermer et de le rouvrir. */
+  async function verifier() {
+    signaler('Vérification…');
+    if (await relire()) signaler(bloque ? 'Elle tourne encore.' : 'Elle est fermée : tu peux ranger.');
+  }
+
+  onMount(() => void relire());
 
   async function ranger() {
     enCours = true;
@@ -60,14 +85,17 @@
       <p class="alerte">Les données de l'ancienne version ne sont pas encore reprises : rien ne se range avant.</p>
     {:else if apercu.enCours.length > 0}
       <p class="alerte">L'ancienne version tourne encore. Ferme-la d'abord :</p>
-      <ul>
-        {#each apercu.enCours as exe (exe)}<li class="code">{exe}</li>{/each}
-      </ul>
+      <div class="a-fermer">
+        <ul>
+          {#each aFermer as exe (exe)}<li class="code">{exe}</li>{/each}
+        </ul>
+        <Bouton petit onclick={() => void verifier()}>Vérifier de nouveau</Bouton>
+      </div>
     {/if}
 
     <Panneau titre={`Ce qui sera rangé (${placeRestes(apercu.restes)})`} accentue={!bloque}>
       <ul>
-        {#each apercu.restes as reste (reste.chemin)}
+        {#each apercu.restes as reste, i (i)}
           <li class="code">{ligneReste(reste)}</li>
         {/each}
       </ul>
@@ -83,8 +111,8 @@
 
     <Panneau titre="Bilan">
       <ul>
-        {#each bilan.ranges as ligne (ligne)}<li class="code">{ligne}</li>{/each}
-        {#each bilan.nonRanges as ligne (ligne)}<li class="code ratee">{ligne}</li>{/each}
+        {#each bilan.ranges as ligne, i (i)}<li class="code">{ligne}</li>{/each}
+        {#each bilan.nonRanges as ligne, i (i)}<li class="code ratee">{ligne}</li>{/each}
       </ul>
     </Panneau>
   {/if}
@@ -112,6 +140,14 @@
 
   li.ratee {
     color: var(--rouge);
+  }
+
+  /* Le bouton garde sa largeur : c'est le chemin qui passe à la ligne. */
+  .a-fermer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
   }
 
   .alerte {

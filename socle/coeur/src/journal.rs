@@ -2,6 +2,8 @@
 //! Jamais de secret dans un bilan.
 
 use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +19,8 @@ const FORME_DATE: &[BorrowedFormatItem<'static>] = format_description!(
     "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
 );
 
-/// Le nom sous lequel un journal illisible est gardé.
+/// Le nom sous lequel un journal illisible (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant
+/// que le journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version.
 const ILLISIBLE: &str = "journal.illisible.json";
 
 /// Le plus d'opérations gardées.
@@ -41,6 +44,31 @@ pub struct Operation {
 
 /// Deux écritures du journal en même temps n'en perdent aucune.
 static VERROU: Mutex<()> = Mutex::new(());
+
+/// Les journaux d'une ancienne version que l'appli convertit elle-même (`Appli::avant_ecriture`), tant qu'elle ne l'a
+/// pas fait. Par chemin : chaque test a le sien.
+static A_CONVERTIR: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// L'appli convertit elle-même le journal de ce dossier. D'ici là ([`conversion_faite`]), un journal que le socle ne
+/// sait pas lire reste en place, et ce qui devait s'y ajouter est perdu.
+#[cfg(feature = "fenetre")]
+pub(crate) fn attendre_la_conversion(dossier: &Dossier) {
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.push(dossier.journal());
+}
+
+/// L'appli a converti le journal de ce dossier : le socle y écrit comme d'habitude.
+#[cfg(feature = "fenetre")]
+pub(crate) fn conversion_faite(dossier: &Dossier) {
+    let journal = dossier.journal();
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.retain(|attendu| *attendu != journal);
+}
+
+fn attend_sa_conversion(journal: &Path) -> bool {
+    let attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.iter().any(|attendu| attendu == journal)
+}
 
 /// Ajoute une opération au journal. Ne renvoie pas d'erreur : un journal qui ne s'écrit pas ne doit pas faire
 /// échouer l'opération elle-même.
@@ -75,8 +103,16 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
-    garder_l_illisible(dossier);
-    let mut operations = lire(dossier);
+    let journal = dossier.journal();
+    // L'appli doit encore convertir ce journal : tant qu'il n'est pas au format du socle, rien ne s'y écrit, et il ne va
+    // pas de côté.
+    if attend_sa_conversion(&journal) && !au_format(&journal) {
+        return;
+    }
+    // Un journal qui existe mais ne se lit pas n'est pas réécrit : cette ligne se perd, pas les autres.
+    let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&journal, Some(ILLISIBLE)) else {
+        return;
+    };
     operations.push(Operation {
         // La forme ne demande que des champs qu'une date a toujours : le formatage ne peut pas échouer.
         date: quand.format(FORME_DATE).unwrap_or_default(),
@@ -93,33 +129,23 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     }
 }
 
-/// Un journal qui ne se lit pas (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant que le
-/// journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version.
-fn garder_l_illisible(dossier: &Dossier) {
-    let journal = dossier.journal();
-    let Ok(octets) = fs::read(&journal) else {
-        return;
-    };
-    if serde_json::from_slice::<Vec<Operation>>(&octets).is_ok() {
-        return;
-    }
-    let cote = journal.with_file_name(ILLISIBLE);
-    if !cote.exists() {
-        // Fichier verrouillé ou dossier en lecture seule : l'écriture qui suit échouera de même.
-        let _ = fs::rename(&journal, cote);
+/// Une ligne peut-elle s'ajouter sans rien perdre ? Oui si le journal n'existe pas, ou s'il se lit au format du socle.
+fn au_format(journal: &Path) -> bool {
+    match fs::read(journal) {
+        Ok(octets) => serde_json::from_slice::<Vec<Operation>>(&octets).is_ok(),
+        Err(e) => e.kind() == ErrorKind::NotFound,
     }
 }
 
 /// Opérations enregistrées, de la plus ancienne à la plus récente ; aucune si le fichier est absent ou illisible.
 pub fn lire(dossier: &Dossier) -> Vec<Operation> {
-    fs::read_to_string(dossier.journal())
-        .ok()
-        .and_then(|texte| serde_json::from_str(&texte).ok())
-        .unwrap_or_default()
+    donnees::lire_registre(&dossier.journal(), None).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -208,6 +234,20 @@ mod tests {
         fs::write(dossier.journal(), "abîmé ensuite").unwrap();
         consigner(&dossier, "essai", "second");
         assert_eq!(fs::read_to_string(temp.path().join(ILLISIBLE)).unwrap(), ancien);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_journal_tenu_par_un_autre_programme_n_est_pas_reecrit() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        consigner(&dossier, "essai", "premier");
+        consigner(&dossier, "essai", "second");
+        let tenu = donnees::tenir(&dossier.journal()).unwrap();
+        consigner(&dossier, "essai", "perdu");
+        drop(tenu);
+        let bilans: Vec<String> = lire(&dossier).into_iter().map(|o| o.bilan).collect();
+        assert_eq!(bilans, ["premier", "second"]);
     }
 
     #[test]

@@ -6,6 +6,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
 
 use crate::{Erreur, identite};
 
@@ -258,6 +261,11 @@ fn noms_provisoires(dossier: &Path) -> impl Iterator<Item = PathBuf> {
     .take(ESSAIS_PROVISOIRE)
 }
 
+/// Est-ce le nom d'un provisoire, laissé là par une écriture coupée ?
+pub(crate) fn est_provisoire(nom: &str) -> bool {
+    nom.starts_with(".aria-") && nom.ends_with(".tmp")
+}
+
 /// Crée le premier fichier dont le nom est libre : `create_new` ne reprend ni un fichier, ni un lien déjà là.
 fn creer_neuf(
     noms: impl IntoIterator<Item = PathBuf>,
@@ -274,6 +282,65 @@ fn creer_neuf(
         io::ErrorKind::AlreadyExists,
         "aucun nom libre pour le fichier provisoire",
     ))
+}
+
+/// Les pauses, en millisecondes, avant de relire un registre qu'un autre programme tient (antivirus, synchronisation,
+/// sauvegarde) : il le rend d'ordinaire presque aussitôt. 155 ms en tout, pas plus de 200 : l'appelant est parfois le
+/// fil de la fenêtre.
+const PAUSES_REGISTRE: [u64; 5] = [5, 10, 20, 40, 80];
+
+/// Lit un registre du socle (journal, origines des sauvegardes, récents), que l'appelant change puis réécrit en entier.
+/// Seul un fichier absent vaut un registre vide. Abîmé, le registre repart de zéro ; avec `illisible`, il est d'abord
+/// mis de côté sous ce nom, une seule fois : le premier gardé n'est jamais remplacé.
+///
+/// # Errors
+/// Le fichier est là mais ne se lit pas, ou ne peut pas être mis de côté. L'appelant n'écrit alors rien : perdre une
+/// ligne vaut mieux que perdre le registre.
+pub(crate) fn lire_registre<T: DeserializeOwned + Default>(
+    chemin: &Path,
+    illisible: Option<&str>,
+) -> io::Result<T> {
+    let Some(octets) = lire_avec_patience(chemin, std::thread::sleep)? else {
+        return Ok(T::default());
+    };
+    if let Ok(registre) = serde_json::from_slice(&octets) {
+        return Ok(registre);
+    }
+    if let Some(nom) = illisible {
+        let cote = chemin.with_file_name(nom);
+        if !cote.exists() {
+            fs::rename(chemin, cote)?;
+        }
+    }
+    Ok(T::default())
+}
+
+/// Le contenu d'un fichier, `None` s'il n'existe pas. Toute autre erreur fait attendre puis relire, le temps de
+/// [`PAUSES_REGISTRE`].
+fn lire_avec_patience(chemin: &Path, mut dormir: impl FnMut(Duration)) -> io::Result<Option<Vec<u8>>> {
+    let mut pauses = PAUSES_REGISTRE.iter();
+    loop {
+        match fs::read(chemin) {
+            Ok(octets) => return Ok(Some(octets)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => match pauses.next() {
+                Some(pause) => dormir(Duration::from_millis(*pause)),
+                None => return Err(e),
+            },
+        }
+    }
+}
+
+/// Pour les tests : tient un fichier comme un antivirus ou une synchronisation. Windows refuse de le lire, mais le
+/// laisse remplacer ; c'est ainsi qu'un registre lu « vide » se faisait écraser.
+#[cfg(all(test, windows))]
+pub(crate) fn tenir(fichier: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_DELETE: u32 = 4;
+    fs::File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_DELETE)
+        .open(fichier)
 }
 
 #[cfg(test)]
@@ -425,6 +492,52 @@ mod tests {
         assert_eq!(choisi, libre);
         assert_eq!(fs::read_to_string(&pris).unwrap(), "à moi");
         assert!(creer_neuf([pris], options).is_err());
+    }
+
+    #[test]
+    fn un_provisoire_se_reconnait_a_son_nom() {
+        let provisoire = noms_provisoires(Path::new("")).next().unwrap();
+        assert!(est_provisoire(&provisoire.to_string_lossy()));
+        for nom in ["notes.tmp", ".aria-notes.md", "2026-11-21_19-05-00_.aria-1-0.tmp"] {
+            assert!(!est_provisoire(nom), "{nom}");
+        }
+    }
+
+    #[test]
+    fn un_registre_absent_vaut_vide_sans_attendre() {
+        let temp = tempfile::tempdir().unwrap();
+        let lu = lire_avec_patience(&temp.path().join("absent.json"), |_| panic!("rien à attendre"));
+        assert_eq!(lu.unwrap(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_registre_tenu_un_instant_se_lit_des_qu_il_est_rendu() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemin = temp.path().join("registre.json");
+        fs::write(&chemin, "[1]").unwrap();
+        let mut tenu = Some(tenir(&chemin).unwrap());
+        let mut pauses = 0;
+        let lu = lire_avec_patience(&chemin, |_| {
+            pauses += 1;
+            if pauses == 2 {
+                tenu = None;
+            }
+        });
+        assert_eq!(lu.unwrap(), Some(b"[1]".to_vec()));
+        assert!(tenu.is_none() && pauses == 2, "{pauses} pauses");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_registre_tenu_trop_longtemps_rend_une_erreur_apres_200_ms_au_plus() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemin = temp.path().join("registre.json");
+        fs::write(&chemin, "[1]").unwrap();
+        let _tenu = tenir(&chemin).unwrap();
+        let mut attente = Duration::ZERO;
+        assert!(lire_avec_patience(&chemin, |pause| attente += pause).is_err());
+        assert!(attente <= Duration::from_millis(200), "{attente:?}");
     }
 
     #[test]

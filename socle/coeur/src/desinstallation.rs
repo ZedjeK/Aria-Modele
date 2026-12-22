@@ -4,13 +4,15 @@
 //!
 //! Un exe qui tourne ne peut pas supprimer son propre fichier. Quand l'appli tourne depuis `programme\`, elle se
 //! copie dans `cache\desinstallation\` et lance cette copie avec [`ARGUMENT_FINIR`] : la copie attend la fin de
-//! l'appli, vide `programme\`, puis s'arrête. Elle ne peut pas se supprimer non plus : le lancement suivant retire
-//! son dossier ([`nettoyer_aide`]) ; sinon elle reste dans le dossier de données, avec le reste. La copie est l'exe
-//! seul : une appli qui livrerait des bibliothèques à côté de son exe devrait les copier aussi.
+//! l'appli, vide `programme\`, puis s'arrête. Elle ne peut pas se supprimer non plus : `cmd` retire son dossier une
+//! fois qu'elle est arrêtée ([`copie_a_retirer`]) ; s'il n'y arrive pas, un lancement suivant le fait
+//! ([`nettoyer_aide`]). La copie est l'exe seul : une appli qui livrerait des bibliothèques à côté de son exe devrait
+//! les copier aussi.
 //!
 //! Ici, les règles qui se testent partout ; le registre est dans [`crate::demarrage`], la lecture du raccourci et
 //! l'attente de la fin de l'appli dans l'exe.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -313,6 +315,27 @@ fn reunir(
     Ok(gardes)
 }
 
+/// Ce que l'effacement laisserait en place s'il avait lieu maintenant : les dossiers de [`a_garder`] qui sont à la
+/// racine du dossier de données, un lien dont la cible manque compris. L'interface nomme ceux-là, et le dossier de
+/// données ne part en entier que s'il n'y en a aucun. S'il ne se lit pas, ils comptent tous : dans le doute, il reste.
+///
+/// # Errors
+/// Celles de [`a_garder`] : rien ne doit être effacé.
+pub fn gardes_en_place(dossier: &Dossier, fixes: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
+    let mut gardes = a_garder(dossier, fixes)?;
+    let noms: io::Result<Vec<_>> = fs::read_dir(dossier.racine())
+        .and_then(|entrees| entrees.map(|entree| entree.map(|e| e.file_name())).collect());
+    if let Ok(noms) = noms {
+        gardes.retain(|(garde, _)| noms.iter().any(|nom| est_garde(nom, garde)));
+    }
+    Ok(gardes)
+}
+
+/// L'entrée `nom` du dossier de données est-elle le dossier `garde` ?
+fn est_garde(nom: &OsStr, garde: &str) -> bool {
+    nom.to_str().is_some_and(|nom| meme_nom(nom, garde))
+}
+
 /// Deux noms que Windows tient pour le même dossier : la casse ne compte pas, accents compris.
 fn meme_nom(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
@@ -337,10 +360,7 @@ pub fn effacer_donnees_sauf_aide(racine: &Path, garder: &[&str]) -> Vec<String> 
     for entree in fs::read_dir(racine).into_iter().flatten().flatten() {
         let chemin = entree.path();
         let nom = entree.file_name();
-        if garder
-            .iter()
-            .any(|g| nom.to_str().is_some_and(|n| meme_nom(n, g)))
-        {
+        if garder.iter().any(|garde| est_garde(&nom, garde)) {
             continue;
         }
         if chemin == racine.join("cache") {
@@ -356,9 +376,36 @@ pub fn effacer_donnees_sauf_aide(racine: &Path, garder: &[&str]) -> Vec<String> 
     restes
 }
 
-/// La ligne de commande qui efface le dossier de données une fois la copie de fin arrêtée : `cmd`, qui attend trois
-/// secondes puis supprime le dossier, et réessaie dix secondes plus tard s'il reste. `None` si le chemin contient un caractère que `cmd` interpréterait : rien
-/// n'est alors lancé, et le dossier reste.
+/// Ce que l'utilisateur supprime lui-même quand la copie de fin n'a pas pu être lancée : `programme\` et, avec
+/// `effacer`, le dossier de données. Ce que l'appli garde y est nommé, avec ce qu'il contient, et n'est jamais à
+/// supprimer ; quand elle ne sait pas ce qu'elle garde, les données restent.
+pub fn a_la_main(dossier: &Dossier, effacer: bool, fixes: &[(&str, &str)]) -> String {
+    let supprime =
+        |chemin: &Path| format!("Supprime {} à la main, une fois l'appli fermée", chemin.display());
+    if !effacer {
+        return format!("{}.", supprime(&dossier.programme()));
+    }
+    match gardes_en_place(dossier, fixes) {
+        Ok(gardes) if gardes.is_empty() => format!("{}.", supprime(dossier.racine())),
+        Ok(gardes) => {
+            let gardes: Vec<String> = gardes
+                .iter()
+                .map(|(nom, pourquoi)| format!("{nom} ({pourquoi})"))
+                .collect();
+            format!(
+                "Vide {} à la main, une fois l'appli fermée, sauf {}.",
+                dossier.racine().display(),
+                gardes.join(", ")
+            )
+        }
+        Err(raison) => format!("{}, et rien d'autre : {raison}.", supprime(&dossier.programme())),
+    }
+}
+
+/// La ligne de commande qui efface un dossier (les données, `cache\`, celui de la copie de fin) une fois la copie de
+/// fin arrêtée : `cmd`, qui attend trois secondes puis supprime le dossier, et réessaie dix secondes plus tard s'il
+/// reste. Un lien part sans que sa cible soit suivie. `None` si le chemin contient un caractère que `cmd`
+/// interpréterait : rien n'est alors lancé, et le dossier reste.
 pub fn commande_effacement(racine: &Path, ping: &Path) -> Option<String> {
     let chemin = racine.to_str()?;
     // `ping` par son chemin entier : cmd chercherait sinon d'abord dans le dossier d'où il est lancé. Sans
@@ -384,6 +431,22 @@ pub fn dossier_aide(cache: &Path) -> PathBuf {
 /// ailleurs avec [`ARGUMENT_FINIR`] ne supprime rien.
 pub fn est_l_aide(exe: &Path, cache: &Path) -> bool {
     installation::place_de(exe, &dossier_aide(cache)) == Place::Installee
+}
+
+/// Le dossier que la copie de fin, `exe`, fait supprimer en partant quand les données restent : le sien, calculé
+/// d'après le cache du dossier de données, jamais reçu d'un argument.
+///
+/// # Errors
+/// Pourquoi il reste : `exe` n'est pas cette copie, ou il a les droits administrateur (`eleve`). Le cache est à
+/// l'utilisateur : un programme sans droits y poserait un lien, et la suppression partirait ailleurs avec les droits.
+pub fn copie_a_retirer(exe: &Path, cache: &Path, eleve: bool) -> Result<PathBuf, &'static str> {
+    if !est_l_aide(exe, cache) {
+        return Err("l'exe en cours n'est pas cette copie");
+    }
+    if eleve {
+        return Err("elle tournait avec les droits administrateur");
+    }
+    Ok(dossier_aide(cache))
 }
 
 /// Copie l'exe dans `cache\desinstallation\` (contenu seul) et renvoie le chemin de la copie, à lancer avec
@@ -562,6 +625,36 @@ mod tests {
     }
 
     #[test]
+    fn la_copie_de_fin_ne_fait_retirer_que_son_dossier() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("cache");
+        let exe = temp.path().join(nom_exe());
+        fs::write(&exe, "exe").unwrap();
+        let copie = preparer_aide(&exe, &cache).unwrap();
+        assert_eq!(
+            copie_a_retirer(&copie, &cache, false),
+            Ok(cache.join("desinstallation"))
+        );
+    }
+
+    #[test]
+    fn un_exe_qui_n_est_pas_la_copie_ne_fait_rien_retirer() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("cache");
+        for ailleurs in [
+            temp.path().join("programme"),
+            cache.clone(),
+            cache.join("desinstallation").join("dedans"),
+            temp.path().join("autre").join("cache").join("desinstallation"),
+        ] {
+            fs::create_dir_all(&ailleurs).unwrap();
+            let exe = ailleurs.join(nom_exe());
+            fs::write(&exe, "exe").unwrap();
+            assert!(copie_a_retirer(&exe, &cache, false).is_err(), "{}", exe.display());
+        }
+    }
+
+    #[test]
     fn seul_le_dossier_d_une_appli_s_efface() {
         let profil = Path::new("profil");
         assert!(racine_effacable(&profil.join(".Aria-Atlas"), profil));
@@ -693,6 +786,100 @@ mod tests {
         );
         let chemin: GardeSelon = |_| Ok(vec![("a\\b".to_owned(), "un chemin".to_owned())]);
         assert!(reunir(&dossier, &[], Some(chemin)).is_err());
+    }
+
+    const MODELES: (&str, &str) = ("models", "les modèles de la version 0.27, 26 Go");
+
+    #[test]
+    fn seuls_les_dossiers_gardes_qui_sont_la_comptent() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        fs::create_dir_all(dossier.racine().join("Models")).unwrap();
+        let gardes = gardes_en_place(&dossier, &[MODELES, ("rendus", "les images")]).unwrap();
+        assert_eq!(gardes, [(MODELES.0.to_owned(), MODELES.1.to_owned())]);
+    }
+
+    #[test]
+    fn un_dossier_de_donnees_illisible_fait_compter_tous_les_dossiers_gardes() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        // Un fichier à sa place : son contenu ne se liste pas.
+        fs::write(dossier.racine(), "un fichier").unwrap();
+        assert_eq!(gardes_en_place(&dossier, &[MODELES]).unwrap().len(), 1);
+    }
+
+    /// Des modèles rangés sur un disque débranché : le lien reste à garder, même si sa cible manque.
+    #[cfg(windows)]
+    #[test]
+    fn un_lien_dont_la_cible_manque_est_encore_a_garder() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        fs::create_dir_all(dossier.racine()).unwrap();
+        let cible = temp.path().join("disque");
+        fs::create_dir_all(&cible).unwrap();
+        let lien = dossier.racine().join("models");
+        let sortie = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&lien)
+            .arg(&cible)
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "{sortie:?}");
+        fs::remove_dir(&cible).unwrap();
+        assert!(!lien.exists(), "la cible manque");
+        assert_eq!(gardes_en_place(&dossier, &[MODELES]).unwrap().len(), 1);
+        assert!(effacer_donnees_sauf_aide(dossier.racine(), &["models"]).is_empty());
+        assert!(lien.is_symlink(), "l'effacement garde le même");
+    }
+
+    #[test]
+    fn a_la_main_sans_rien_a_garder_le_programme_ou_tout_le_dossier() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        fs::create_dir_all(dossier.racine()).unwrap();
+        assert_eq!(
+            a_la_main(&dossier, false, &[MODELES]),
+            format!(
+                "Supprime {} à la main, une fois l'appli fermée.",
+                dossier.programme().display()
+            )
+        );
+        assert_eq!(
+            a_la_main(&dossier, true, &[MODELES]),
+            format!(
+                "Supprime {} à la main, une fois l'appli fermée.",
+                dossier.racine().display()
+            ),
+            "déclaré mais absent : il n'y a rien à garder"
+        );
+    }
+
+    #[test]
+    fn a_la_main_nomme_ce_qui_est_garde_au_lieu_du_dossier_entier() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        fs::create_dir_all(dossier.racine().join("models")).unwrap();
+        assert_eq!(
+            a_la_main(&dossier, true, &[MODELES]),
+            format!(
+                "Vide {} à la main, une fois l'appli fermée, sauf models (les modèles de la version 0.27, 26 Go).",
+                dossier.racine().display()
+            )
+        );
+    }
+
+    #[test]
+    fn a_la_main_laisse_les_donnees_quand_l_appli_ne_sait_pas_ce_qu_elle_garde() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        fs::create_dir_all(dossier.racine()).unwrap();
+        let texte = a_la_main(&dossier, true, &[("a\\b", "un nom refusé")]);
+        let programme = dossier.programme().display().to_string();
+        assert!(
+            texte.starts_with(&format!("Supprime {programme} à la main")),
+            "{texte}"
+        );
+        assert!(texte.contains("un nom seul est attendu"), "{texte}");
     }
 
     #[test]
