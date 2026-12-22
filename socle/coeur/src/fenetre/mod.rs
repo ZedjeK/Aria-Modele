@@ -97,6 +97,7 @@ pub struct Appli {
     commandes: Commandes,
     preparation: Option<Preparation>,
     reprise: Option<Reprise>,
+    reprendre_sans: &'static [&'static str],
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
     ancienne: Option<crate::ancienne_version::Restes>,
@@ -144,6 +145,7 @@ impl Appli {
             commandes: Box::new(commandes),
             preparation: None,
             reprise: None,
+            reprendre_sans: &[],
             menu_icone: &[],
             sur_menu: None,
             ancienne: None,
@@ -279,6 +281,16 @@ impl Appli {
         reprendre: impl FnOnce(&Path, &Dossier, &mut reprise::Bilan) + 'static,
     ) -> Self {
         self.reprise = Some((ancien.into(), Box::new(reprendre)));
+        self
+    }
+
+    /// Ce que la reprise laisse sur place, par son nom à la racine de l'ancien dossier (`modeles`, `moteurs`) : la copie
+    /// le doublerait, et un seul fichier verrouillé dedans reporterait toute la reprise. Le bilan et le journal nomment
+    /// chaque élément laissé (voir [`reprise::une_fois_sans`]). Un nom refusé ([`reprise::verifier_laisses`]) arrête le
+    /// lancement. Sans effet sans [`Appli::reprendre`].
+    #[must_use]
+    pub fn reprendre_sans(mut self, noms: &'static [&'static str]) -> Self {
+        self.reprendre_sans = noms;
         self
     }
 
@@ -569,6 +581,7 @@ fn installe_ici(dossier: &Dossier) -> bool {
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
+    reprise::verifier_laisses(appli.reprendre_sans)?;
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
     // Avant la copie de fin, qui efface : elle relit le calcul de l'appli comme la fenêtre.
     if let Some(selon) = appli.garder_selon {
@@ -721,6 +734,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         commandes,
         preparation,
         reprise: a_reprendre,
+        reprendre_sans,
         menu_icone,
         sur_menu,
         ancienne,
@@ -899,7 +913,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // les mêmes données.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter) {
         let dossier = app.state::<Etat>().dossier.clone();
-        if let Err(e) = reprise::une_fois(&dossier, &ancien, reprendre) {
+        if let Err(e) = reprise::une_fois_sans(&dossier, &ancien, reprendre_sans, reprendre) {
             journal::consigner(
                 &dossier,
                 "reprise",
