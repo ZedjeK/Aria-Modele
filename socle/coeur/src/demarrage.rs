@@ -9,6 +9,7 @@
 //!
 //! Les règles se testent partout ; l'accès au registre ([`windows`]) seulement sous Windows.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::{identite, installation};
@@ -129,6 +130,17 @@ pub(crate) fn verifier_les_anciens(anciens: &[(&str, ArgumentAncien)]) -> Result
         }
     }
     Ok(())
+}
+
+/// Les arguments d'un lancement, sans le nom du programme. Windows accepte un nom de fichier mal formé, que l'Unicode ne
+/// sait pas écrire : lu tel quel, il arrêtait l'appli avant sa première ligne, sans un mot. Ses caractères fautifs sont
+/// remplacés : ce fichier-là ne s'ouvre pas, l'appli si.
+#[cfg_attr(not(feature = "fenetre"), allow(dead_code))]
+pub(crate) fn arguments_en_texte(
+    arguments: impl IntoIterator<Item = OsString>,
+) -> impl Iterator<Item = String> {
+    let texte = |argument: OsString| argument.to_string_lossy().into_owned();
+    arguments.into_iter().skip(1).map(texte)
 }
 
 /// Les arguments d'un lancement, ceux d'une ancienne version traduits. Rien si l'un d'eux est sans effet : ce lancement
@@ -801,6 +813,21 @@ mod tests {
 
     fn traduire(arguments: &[&str]) -> Option<Vec<String>> {
         traduire_les_anciens(arguments.iter().map(|a| (*a).to_owned()), &ANCIENS)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_nom_de_fichier_mal_forme_n_arrete_pas_l_appli() {
+        use std::os::windows::ffi::OsStringExt;
+        // La moitié d'un caractère : Windows accepte un tel nom, l'Unicode non.
+        let mal_forme = OsString::from_wide(&[0x61, 0xD800, 0x62]);
+        let arguments = [
+            OsString::from("appli.exe"),
+            OsString::from("--silencieux"),
+            mal_forme,
+        ];
+        let texte: Vec<String> = arguments_en_texte(arguments).collect();
+        assert_eq!(texte, ["--silencieux", "a\u{FFFD}b"]);
     }
 
     #[test]

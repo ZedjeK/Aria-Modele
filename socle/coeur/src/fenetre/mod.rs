@@ -652,8 +652,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     reprise::verifier_laisses(appli.reprendre_sans)?;
     demarrage::verifier_les_anciens(&appli.arguments_anciens)?;
     // Avant toute lecture des arguments : ceux d'une version d'avant le socle sont traduits, ou arrêtent ce lancement.
-    let Some(arguments) = demarrage::traduire_les_anciens(std::env::args().skip(1), &appli.arguments_anciens)
-    else {
+    let Some(arguments) = demarrage::traduire_les_anciens(
+        demarrage::arguments_en_texte(std::env::args_os()),
+        &appli.arguments_anciens,
+    ) else {
         return Ok(());
     };
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
