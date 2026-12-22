@@ -392,6 +392,19 @@ Appli::new(contexte, commandes).avant_ecriture(convertir)
 dossier est copié dans `sauvegardes\reprise-<date>\`, l'appli reprend depuis cette copie, et le bilan va au journal,
 dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
 
+**Jamais deux fois.** Rejouée, la reprise écraserait ou doublerait des données neuves :
+
+- Le témoin `sauvegardes\reprise.json` s'écrit avant l'appel de `reprendre`, puis se complète. S'il ne s'écrit pas, la
+  reprise ne commence pas : l'appli s'ouvre sans les anciennes données, le dit, et réessaie au lancement suivant.
+- Une trace va dans `reglages.json` (`donneesReprises`), et chaque enregistrement des réglages la garde : vider
+  `sauvegardes\` ne rejoue rien. Le témoin et la trace se remettent l'un par l'autre à chaque lancement.
+- Un témoin abîmé, ou tenu par un autre programme, ne vaut pas « pas faite ».
+- Une reprise coupée en route (panne, PC éteint) n'est pas recommencée : rien ne dit ce qui avait déjà été repris. Au
+  lancement suivant, une boîte et l'assistant disent qu'il peut manquer des données, et où est la copie de l'ancien
+  dossier.
+- Pour la rejouer pendant un essai, appli fermée : efface `sauvegardes\reprise.json` et passe `donneesReprises` à
+  `false`, ou pars d'un dossier de données vide.
+
 **Laisser des dossiers sur place.** La copie doublerait des modèles ou un moteur, et un seul fichier verrouillé dedans
 reporterait toute la reprise. L'appli les nomme :
 
@@ -425,7 +438,7 @@ if let Err(e) = reprise::noter(&dossier, bilan) {
 
 - `noter` écrit le témoin et le journal, sans rien copier : c'est à l'appli de copier l'original avant de le convertir,
   et de dire dans `non_repris` ce qu'elle n'a pas pu reprendre.
-- Elle rend `Ok(None)` si une reprise était déjà notée, et une erreur si le témoin ne s'écrit pas.
+- Elle rend `Ok(None)` si une reprise était déjà notée, et une erreur si le témoin ne s'écrit ou ne s'ouvre pas.
 - `copie`, si l'appli le remplit, est le dossier où elle a gardé les originaux : l'assistant du premier lancement montre
   alors le bilan.
 - Elle remplace `Appli::reprendre` : une fois le témoin écrit, celle-ci ne reprend plus rien.

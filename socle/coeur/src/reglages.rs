@@ -256,6 +256,52 @@ impl ReglagesFond {
     }
 }
 
+/// La trace d'une reprise faite (module `reprise`), au premier niveau de `reglages.json` : elle survit à un ménage de
+/// `sauvegardes\`. Ce n'est pas un réglage : [`Reglages`] ne la porte pas, et chaque enregistrement la garde.
+const REPRISE_FAITE: &str = "donneesReprises";
+
+fn porte_la_trace(fichier: &Value) -> bool {
+    fichier.get(REPRISE_FAITE) == Some(&Value::Bool(true))
+}
+
+/// Une reprise des données est-elle notée dans `reglages.json` ? Un fichier absent, ou qui n'est pas du JSON, n'en note
+/// aucune.
+///
+/// # Errors
+/// Le fichier est là, mais ne s'ouvre pas : rien ne dit s'il porte la trace.
+pub(crate) fn reprise_tracee(dossier: &Dossier) -> std::io::Result<bool> {
+    match fs::read(dossier.reglages()) {
+        Ok(texte) => Ok(serde_json::from_slice(&texte).is_ok_and(|fichier| porte_la_trace(&fichier))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Note dans `reglages.json` que les données de l'ancienne version ont été reprises. Rien d'autre n'y change : un fichier
+/// absent ne reçoit que cette trace et le numéro de format, et un fichier qui n'est pas un objet JSON reste tel quel.
+///
+/// # Errors
+/// [`Erreur::Fichier`] si le fichier ne s'ouvre ou ne s'écrit pas.
+pub(crate) fn tracer_reprise(dossier: &Dossier) -> Result<(), Erreur> {
+    let _verrou = Reglages::verrouiller();
+    let chemin = dossier.reglages();
+    let mut fichier = match fs::read(&chemin) {
+        Ok(texte) => serde_json::from_slice(&texte).unwrap_or_default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({ "format": FORMAT }),
+        Err(e) => return Err(Erreur::fichier("lecture de", chemin, e)),
+    };
+    if porte_la_trace(&fichier) {
+        return Ok(());
+    }
+    let Some(objet) = fichier.as_object_mut() else {
+        return Ok(());
+    };
+    objet.insert(REPRISE_FAITE.to_owned(), Value::Bool(true));
+    let texte = serde_json::to_string_pretty(&fichier)
+        .map_err(|e| Erreur::fichier("préparation de", &chemin, e.into()))?;
+    donnees::ecrire_entier(&chemin, texte.as_bytes())
+}
+
 /// Posé au lancement : les valeurs des réglages de l'appli ne vont pas au journal.
 static PRIVES: AtomicBool = AtomicBool::new(false);
 
@@ -467,6 +513,10 @@ impl Reglages {
             .cloned()
             .unwrap_or_default();
         inconnues.retain(|cle, _| connues.get(cle).is_none());
+        // La trace d'une reprise reste, même dans le fichier d'une ancienne version, repris sur place.
+        if en_place.is_some_and(porte_la_trace) {
+            inconnues.insert(REPRISE_FAITE.to_owned(), Value::Bool(true));
+        }
         serde_json::to_string_pretty(&Contenu {
             reglages: &reglages,
             inconnues,
@@ -604,6 +654,60 @@ mod tests {
             }
         });
         assert_eq!(Reglages::charger(&dossier).appli.len(), fils * tours);
+    }
+
+    /// La trace d'une reprise n'est pas un réglage : aucun enregistrement ne la perd, même de réglages remis à neuf.
+    #[test]
+    fn un_enregistrement_garde_la_trace_de_la_reprise() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        Reglages::default().enregistrer(&dossier).unwrap();
+        assert_eq!(
+            fs::read_to_string(dossier.reglages()).unwrap(),
+            Reglages::default().vers_json().unwrap(),
+            "sans reprise, le fichier ne change pas"
+        );
+        assert!(!reprise_tracee(&dossier).unwrap());
+        tracer_reprise(&dossier).unwrap();
+        Reglages::default().enregistrer(&dossier).unwrap();
+        assert!(reprise_tracee(&dossier).unwrap());
+        Reglages::modifier(&dossier, |r| r.assistant_vu = true).unwrap();
+        assert!(reprise_tracee(&dossier).unwrap());
+        assert!(Reglages::charger(&dossier).assistant_vu);
+    }
+
+    #[test]
+    fn tracer_la_reprise_ne_change_rien_d_autre() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        // Pas encore de fichier : la trace et le format, sans figer les réglages par défaut.
+        tracer_reprise(&dossier).unwrap();
+        let lu: Value = serde_json::from_slice(&fs::read(dossier.reglages()).unwrap()).unwrap();
+        assert_eq!(lu, serde_json::json!({ "format": 1, "donneesReprises": true }));
+        assert!(Reglages::lire(&dossier).intacte);
+        // Le fichier d'une ancienne version, repris sur place : ses clés restent.
+        fs::write(dossier.reglages(), r#"{ "ReportsMonths": 3 }"#).unwrap();
+        tracer_reprise(&dossier).unwrap();
+        let lu: Value = serde_json::from_slice(&fs::read(dossier.reglages()).unwrap()).unwrap();
+        assert_eq!(
+            lu,
+            serde_json::json!({ "ReportsMonths": 3, "donneesReprises": true })
+        );
+        Reglages::default().enregistrer(&dossier).unwrap();
+        let lu: Value = serde_json::from_slice(&fs::read(dossier.reglages()).unwrap()).unwrap();
+        assert!(porte_la_trace(&lu) && lu.get("ReportsMonths").is_none(), "{lu}");
+        fs::remove_file(dossier.journal()).unwrap();
+        // Un fichier qui n'est pas un objet JSON n'est pas touché.
+        for illisible in ["{ pas du json", "[1, 2]"] {
+            fs::write(dossier.reglages(), illisible).unwrap();
+            tracer_reprise(&dossier).unwrap();
+            assert_eq!(fs::read_to_string(dossier.reglages()).unwrap(), illisible);
+            assert!(!reprise_tracee(&dossier).unwrap());
+        }
+        assert!(
+            journal::lire(&dossier).is_empty(),
+            "ce n'est pas un réglage changé"
+        );
     }
 
     #[test]
