@@ -451,7 +451,8 @@ fn marquer_en_cours<T>(copie: &Path, remplir: impl FnOnce() -> io::Result<T>) ->
     let tenue = neuve.open(&marque)?;
     let rempli = remplir()?;
     drop(tenue);
-    fs::remove_file(&marque)?;
+    // Un antivirus peut la garder : elle ne gêne pas, le témoin qui s'écrit ensuite dit que cette copie a servi.
+    let _ = fs::remove_file(&marque);
     Ok(rempli)
 }
 
