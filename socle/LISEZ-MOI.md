@@ -332,7 +332,8 @@ Appli::new(contexte, commandes).demarrage_attendu();
 ```
 
 Le menu de l'icône a une ossature fixe (« Ouvrir », « État », « Paramètres », « Démarrer avec Windows »,
-« Quitter »). L'appli y ajoute ses propres lignes :
+« Quitter »). Il se parcourt aussi au clavier : flèches, Début, Fin, Entrée, et Échap pour le ranger. L'appli y ajoute ses
+propres lignes :
 
 ```rust
 use aria_coeur::fenetre::icone::EntreeMenu;
@@ -458,6 +459,24 @@ Appli::new(contexte, commandes)
 Une phrase que le socle ne peut pas deviner (l'ancienne version ne se lancera plus, une fonction attend encore d'être
 reprise) se dit avant le rangement, dans le dialogue : `.avertir_ancienne_version("…")`.
 
+**Garder le démarrage avec Windows.** Quand la nouvelle version s'installe à la même place que l'ancienne, l'entrée de
+celle-ci (« Aria Studio ») lance déjà l'exe installé (« Aria-Studio ») : la retirer ferait perdre le démarrage que
+l'utilisateur avait choisi. `.reprendre_demarrage()` la fait passer au nom de l'appli, activée ou désactivée comme elle
+l'était :
+
+- seulement une entrée déclarée dans `demarrage` et qui lance l'exe installé ; une entrée qui lance l'ancien exe est
+  retirée ;
+- si l'appli a déjà la sienne, elle l'emporte, et l'ancienne est retirée ;
+- l'ancienne ne part qu'une fois la nouvelle écrite et relue. Avant tout changement, `demarrage.json` note pour chaque
+  entrée sa commande, son état (`etat`, celui de `StartupApproved`) et son nouveau nom (`repriseSous`) : de quoi revenir
+  en arrière ;
+- sans effet pour une appli qui n'est pas en arrière-plan, qui n'a pas de case pour couper ce démarrage, ni pour une
+  appli élevée en permanence, dont le démarrage est une tâche planifiée : l'entrée est alors retirée.
+
+L'aperçu, le bilan et le journal disent « repris au nom de l'appli ». Une phrase d'`avertir_ancienne_version` qui
+annonçait la perte du démarrage devient fausse : elle se change en même temps. Hors de la fenêtre :
+`ancienne_version::apercu_en_reprenant` et `ranger_en_reprenant`.
+
 Restes vus sur les postes après une refonte : l'exe et le journal de l'ancienne version à la racine de son dossier,
 son entrée de `Run`, et dans `AppData` son WebView (`Roaming\<Nom>.exe\EBWebView`), son installation
 (`Local\Programs\<Nom>`) et son cache (`Local\<Nom>`). Une ancienne version qui n'est pas déclarée n'est jamais
@@ -469,8 +488,9 @@ Une fois la reprise faite, la fenêtre propose d'elle-même le rangement à son 
 ce sera alors au lancement suivant. Ensuite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste
 et sa taille. Le rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
 entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
-`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque
-ouverture, et « Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
+`rangement.json` ; si ce fichier ne s'écrit pas, le bilan le dit et le journal garde la liste de ce qui est rangé.
+Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque ouverture, et
+« Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
 
 ### Les arguments d'une ancienne version
@@ -583,7 +603,7 @@ ne prend donc jamais ce préfixe. Son interface n'a rien à savoir de ces noms :
 
 ## Paquet `aria-interface`
 
-Le thème, les polices, les composants (`Bouton`, `MenuDeroulant`, `Panneau`, `SousOnglets`, `CarteChoix`,
+Le thème, les polices, les composants (`Bouton`, `Case`, `MenuDeroulant`, `Panneau`, `SousOnglets`, `CarteChoix`,
 `Dialogue`, `Jauge`, `TacheEnCours`…), la fenêtre principale (`Fenetre`), les dialogues (mise à jour, désinstallation,
 assistant), le Journal (avec les sauvegardes à restaurer), les Paramètres, la proposition d'installation et le menu de
 l'icône.
@@ -688,6 +708,22 @@ ligne d'état le dit.
 
 `lire` rend `unknown` : la valeur vient d'un fichier, elle se vérifie avant usage (une valeur absente ou inattendue
 reprend sa valeur par défaut). Côté Rust, l'appli relit les mêmes valeurs dans `Reglages::appli`.
+
+Une case à cocher s'écrit avec `Case`, la même que dans les Paramètres du socle : son texte se replie à côté d'elle,
+jamais dessous. `aide` ajoute une phrase sous le libellé, qu'un lecteur d'écran dit après lui, et `desactive` la grise.
+
+```svelte
+<Case
+  cochee={reglages.lire('grille') === true}
+  onchange={(cochee) => reglages.ecrire('grille', cochee)}
+  aide="Visible à l'écran, jamais dans un document exporté."
+>
+  Afficher la grille
+</Case>
+```
+
+Pour un état qui vit dans la page, `<Case bind:cochee={enBoucle}>En boucle</Case>` ; quand l'action peut être refusée,
+`onchange` relit l'état réel et la case y revient.
 
 La fenêtre n'écrit que ce qu'elle a changé depuis sa lecture (`socle_enregistrer_reglages` reçoit les réglages lus) : une
 appli qui modifie `reglages.json` de son côté, par ses commandes, ne voit pas ses changements écrasés. Une valeur changée

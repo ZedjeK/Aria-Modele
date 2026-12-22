@@ -48,8 +48,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tauri::ipc::Invoke;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Builder, Context, Emitter, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
-    WindowEvent, Wry,
+    AppHandle, Builder, Context, Emitter, LogicalSize, Manager, RunEvent, Theme, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent, Wry,
 };
 
 use crate::identite::{self, Identite};
@@ -110,6 +110,7 @@ pub struct Appli {
     ancienne: Option<crate::ancienne_version::Restes>,
     avertissement_ancienne: Option<String>,
     arguments_anciens: Vec<(&'static str, demarrage::ArgumentAncien)>,
+    reprendre_demarrage: bool,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
@@ -163,6 +164,7 @@ impl Appli {
             ancienne: None,
             avertissement_ancienne: None,
             arguments_anciens: Vec::new(),
+            reprendre_demarrage: false,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             garder_selon: None,
@@ -390,6 +392,19 @@ impl Appli {
     #[must_use]
     pub fn argument_ancien(mut self, nom: &'static str, effet: demarrage::ArgumentAncien) -> Self {
         self.arguments_anciens.push((nom, effet));
+        self
+    }
+
+    /// Ranger l'ancienne version garde le démarrage avec Windows qu'elle avait, au lieu de le retirer, quand son entrée
+    /// lance déjà l'exe installé sous un autre nom (« Aria Studio » pour « Aria-Studio ») : l'entrée passe au nom de
+    /// l'appli, activée ou désactivée comme elle l'était (voir [`crate::ancienne_version::ranger_en_reprenant`]).
+    ///
+    /// L'entrée se déclare dans [`Appli::ancienne_version`]. Sans effet pour une appli qui n'est pas en arrière-plan,
+    /// ou élevée en permanence : l'entrée est alors retirée. Une phrase d'[`Appli::avertir_ancienne_version`] qui
+    /// annonce ce retrait devient fausse, et se change en même temps.
+    #[must_use]
+    pub fn reprendre_demarrage(mut self) -> Self {
+        self.reprendre_demarrage = true;
         self
     }
 
@@ -652,8 +667,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     reprise::verifier_laisses(appli.reprendre_sans)?;
     demarrage::verifier_les_anciens(&appli.arguments_anciens)?;
     // Avant toute lecture des arguments : ceux d'une version d'avant le socle sont traduits, ou arrêtent ce lancement.
-    let Some(arguments) = demarrage::traduire_les_anciens(std::env::args().skip(1), &appli.arguments_anciens)
-    else {
+    let Some(arguments) = demarrage::traduire_les_anciens(
+        demarrage::arguments_en_texte(std::env::args_os()),
+        &appli.arguments_anciens,
+    ) else {
         return Ok(());
     };
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
@@ -822,6 +839,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         ancienne,
         avertissement_ancienne,
         arguments_anciens,
+        reprendre_demarrage,
         fond_par_defaut: _,
         garder_a_l_effacement,
         garder_selon: _,
@@ -925,6 +943,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(ouverture::Ouverture::new(sur_ouverture))
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
+        .manage(commandes::DemarrageRepris(reprendre_demarrage))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement))
         .manage(desinstallation::Retraits(retraits));
@@ -1171,6 +1190,11 @@ fn webview2_present() -> bool {
     tauri::webview_version().is_ok_and(|version| !version.trim().is_empty())
 }
 
+/// Ce que Windows ajoute autour de la zone de l'interface d'une fenêtre sans cadre : huit pixels invisibles à gauche, à
+/// droite et en bas, pour la saisir par le bord, et un en haut. Tauri n'en tient pas compte quand il la réduit à la place
+/// libre : elle dépassait d'autant.
+const BORD_DE_WINDOWS: LogicalSize<f64> = LogicalSize::new(16.0, 9.0);
+
 /// Ouvre la fenêtre de l'appli et, pour une appli qui sert en arrière-plan, son icône de notification.
 ///
 /// # Errors
@@ -1182,6 +1206,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .inner_size(1100.0, 740.0)
         .min_inner_size(900.0, 600.0)
         .center()
+        // Sur un petit écran, ou un affichage agrandi, elle se réduit à la place libre, barre des tâches comprise : sans
+        // cela, sa barre de titre ou ses boutons passaient au-dehors.
+        .prevent_overflow_with_margin(BORD_DE_WINDOWS)
         // Sans cadre de Windows : la barre de titre est celle de l'interface (BarreTitre.svelte).
         .decorations(false)
         .visible(visible)

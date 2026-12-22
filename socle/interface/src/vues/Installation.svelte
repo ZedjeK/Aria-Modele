@@ -9,6 +9,7 @@
   import type { InfosInstallation } from '../api';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
+  import Case from '../composants/Case.svelte';
   import Panneau from '../composants/Panneau.svelte';
 
   let infos = $state<InfosInstallation | null>(null);
@@ -74,16 +75,11 @@
   </Panneau>
 
   <div class="options">
-    <label class="ligne">
-      <input
-        type="checkbox"
-        bind:checked={raccourci}
-        disabled={!infos?.raccourci || infos.raccourciExistant === 'ailleurs'}
-      />
+    <Case bind:cochee={raccourci} desactive={!infos?.raccourci || infos.raccourciExistant === 'ailleurs'}>
       {infos?.raccourciExistant === 'a-nous'
         ? 'Mettre à jour le raccourci du Bureau'
         : 'Créer un raccourci sur le Bureau'}
-    </label>
+    </Case>
     {#if infos?.raccourci}<p class="aide code">{infos.raccourci}</p>{/if}
     {#if infos?.raccourciExistant === 'ailleurs'}
       <p class="aide">Un raccourci du même nom pointe vers un autre programme : il reste tel quel.</p>
@@ -134,17 +130,12 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-  }
-
-  .ligne {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     margin-top: 8px;
   }
 
+  /* Sous le libellé de la case. */
   .aide {
-    margin-left: 28px;
+    margin-left: 32px;
     color: var(--texte-2);
     font-size: 12px;
   }

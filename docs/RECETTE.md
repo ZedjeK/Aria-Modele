@@ -1,8 +1,8 @@
 # Recette d'une version
 
-La liste à cocher sur la prerelease, avant de la rendre version courante ; seule la première section se coche avant le
-tag. Copie-la dans une issue « Recette vX.Y.Z » et coche au fur et à mesure ; une case qui ne se coche pas bloque la
-publication, ou se dit dans les notes de la version.
+La liste à cocher sur la prerelease, avant de la rendre version courante ; la première section se coche avant le tag, et
+la dernière juste après le passage en version courante. Copie-la dans une issue « Recette vX.Y.Z » et coche au fur et à
+mesure ; une case qui ne se coche pas bloque la publication, ou se dit dans les notes de la version.
 
 Fais-la de préférence sur un Windows neuf, sans outils de développement : Windows Sandbox (Windows Pro) ou une machine
 virtuelle.
@@ -74,13 +74,8 @@ Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerel
 
 ## Mise à jour
 
-- [ ] Depuis la version courante précédente, réellement installée : la mise à jour est proposée, s'installe et
-  garde l'ancienne version dans `sauvegardes\versions\`.
-- [ ] Réglages, journal et secrets sont retrouvés après la mise à jour.
-- [ ] Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la version publiée `X.Y.Z`, et aucune version publiée ne
-  se voit proposer une version d'essai.
-- [ ] Pour une appli qui refuse la mise à jour quand elle est occupée (`Appli::empecher_mise_a_jour`) : pendant ce qui
-  l'occupe, « Installer la mise à jour » montre sa raison et rien ne change ; une fois fini, la mise à jour s'installe.
+La mise à jour depuis la version précédente ne s'essaie pas sur une prerelease : voir la dernière section.
+
 - [ ] Pour la première version sur le socle : les données de l'ancienne version sont reprises, l'ancien dossier
   n'a pas changé, et ce qui n'a pas pu être repris est dit.
 - [ ] Pour la première version sur le socle, avant de la rendre courante : la mise à jour de l'ancienne version
@@ -127,9 +122,9 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
   désactive ; une combinaison déjà prise par un autre programme est signalée, jamais forcée.
 - [ ] **Droits administrateur** : chaque opération déclarée demande l'accord de Windows ; refuser ne casse rien ; le
   Journal note chaque essai.
-- [ ] **Bibliothèques livrées** (`Appli::dll_livrees`), sur un compte dont l'interface n'a pas les droits : l'installation
-  depuis le zip, l'opération qui charge la bibliothèque, la mise à jour depuis la version précédente et la
-  désinstallation passent ; un autre `.dll` posé à côté de l'exe du zip fait refuser l'installation.
+- [ ] **Bibliothèques livrées** (`Appli::dll_livrees`), sur un compte dont l'interface n'a pas les droits :
+  l'installation depuis le zip, l'opération qui charge la bibliothèque et la désinstallation passent ; un autre `.dll`
+  posé à côté de l'exe du zip fait refuser l'installation.
 - [ ] **Échanges** : une lecture répond sans accord ; une action ouvre le dialogue, « Refuser » et une minute sans
   réponse refusent ; le port pris au lancement donne un port libre annoncé ; l'annonce disparaît à la fermeture.
 
@@ -158,9 +153,25 @@ Seulement ceux que la fiche déclare.
 - [ ] Icône de notification : elle passe pleine, avec une ligne dans le bloc « État » de son menu, quand le métier de
   l'appli tourne, et redevient délavée quand il s'arrête ; chaque ligne propre à l'appli dans son menu fait ce qu'elle
   dit, et une ligne pas encore possible est grisée. Une alerte que l'appli retire à l'ouverture (`sur_ouverture`)
-  quitte l'icône dès que la fenêtre revient.
+  quitte l'icône dès que la fenêtre revient. Le menu se parcourt au clavier (flèches, Début, Fin, Entrée), et le clic
+  droit l'ouvre encore après Échap et après Alt+F4.
 - [ ] Moteur local : le moteur démarre, répond, et une mise à jour hors de la plage acceptée n'est pas proposée.
 - [ ] Notifications : elles se coupent dans les réglages.
 - [ ] Raccourcis globaux : un conflit avec un autre programme est signalé.
 - [ ] Fichiers : un fichier réécrit a sa copie dans `sauvegardes\` ; une association n'est posée qu'avec accord et
   part à la désinstallation.
+
+## Juste après l'avoir rendue courante
+
+Une appli installée ne lit que la version courante et écarte les préversions : une mise à jour ne se propose qu'à partir
+de là, à toi comme aux utilisateurs. Joue ces cases tout de suite. Si l'une ne se coche pas, publie une version
+corrective `vX.Y.(Z+1)` : une version publiée ne change plus (`CONTRIBUTING.md`, « Retour arrière »).
+
+- [ ] Depuis la version courante précédente, réellement installée : la mise à jour est proposée, s'installe et
+  garde l'ancienne version dans `sauvegardes\versions\`. Avec des bibliothèques livrées (`Appli::dll_livrees`), elle
+  passe aussi sur un compte dont l'interface n'a pas les droits.
+- [ ] Réglages, journal et secrets sont retrouvés après la mise à jour.
+- [ ] Une version d'essai (`X.Y.Z-essai.N`) se voit proposer la version publiée `X.Y.Z`, et aucune version publiée ne
+  se voit proposer une version d'essai.
+- [ ] Pour une appli qui refuse la mise à jour quand elle est occupée (`Appli::empecher_mise_a_jour`) : pendant ce qui
+  l'occupe, « Installer la mise à jour » montre sa raison et rien ne change ; une fois fini, la mise à jour s'installe.

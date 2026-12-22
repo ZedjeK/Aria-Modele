@@ -6,7 +6,8 @@
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
 // - les pastilles ne passent pas sous les boutons de la fenêtre, et le chemin garde une place lisible ;
-// - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
+// - chaque case à cocher garde la première ligne de son texte à côté d'elle, dit son aide après son nom, et
+//   revient à l'état réel après un refus ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
 // - le fond de chaque sous-onglet remplit son bouton, son nom tient sur une ligne et ne touche pas l'encoche ;
 // - serrés dans un volet de 360 px, six sous-onglets tiennent sur deux rangées ;
@@ -381,6 +382,24 @@ try {
         }
       }
       if (nom === 'parametres') {
+        // L'aide d'une case de l'appli se dit après son nom, pas dedans.
+        const aidee = page.getByRole('checkbox', { name: 'Afficher la grille', exact: true });
+        const aide = (await aidee.count())
+          ? await aidee.evaluate((c) => document.getElementById(c.getAttribute('aria-describedby') ?? '')?.textContent)
+          : undefined;
+        if (aide?.startsWith("Visible à l'écran")) console.log(`  OK     ${etiquette}, aide d'une case`);
+        else {
+          echecs += 1;
+          console.log(`  ÉCHEC  ${etiquette} : l'aide d'une case ne lui est pas reliée`);
+        }
+        // Une association que Windows refuse : la case revient à ce que le cœur dit, au lieu de rester cochée.
+        const refusee = page.getByLabel('Ouvrir les fichiers .jdr');
+        await refusee.click();
+        await page.waitForTimeout(300);
+        if (await refusee.isChecked()) {
+          echecs += 1;
+          console.log(`  ÉCHEC  ${etiquette} : la case d'une association refusée reste cochée`);
+        } else console.log(`  OK     ${etiquette}, case refusée`);
         // Un réglage changé au milieu d'une page qui défile : « Réglages enregistrés. » se voit.
         await page.getByLabel('Chercher une nouvelle version').click();
         await page.waitForTimeout(400);
