@@ -527,11 +527,18 @@ mod tests {
         // Déplacé, le document garde ses droits, que ce dossier ne laisse poser sur aucun autre fichier.
         let document = dossier.join("notes.md");
         fs::rename(&ailleurs, &document).unwrap();
-        let propre = relever(&document);
-        let erreur = ecrire_document(&document, b"apres").unwrap_err().to_string();
-        assert!(erreur.starts_with("garde des droits de"), "{erreur}");
-        assert_eq!(fs::read_to_string(&document).unwrap(), "avant");
-        assert_eq!(relever(&document), propre);
+        let (propre, droits) = (relever(&document), icacls(&document, &[]));
+        match ecrire_document(&document, "après".as_bytes()) {
+            Err(e) => {
+                assert!(e.to_string().starts_with("garde des droits de"), "{e}");
+                assert_eq!(fs::read_to_string(&document).unwrap(), "avant");
+                assert_eq!(relever(&document), propre);
+            }
+            // Un compte qui peut restaurer des fichiers, comme celui de la CI, passe outre le dossier : le document
+            // s'écrit, avec les mêmes droits.
+            Ok(()) => assert_eq!(fs::read_to_string(&document).unwrap(), "après"),
+        }
+        assert_eq!(icacls(&document, &[]), droits);
         assert_eq!(noms(&dossier), ["notes.md"]);
     }
 
