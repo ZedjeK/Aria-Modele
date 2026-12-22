@@ -1,7 +1,7 @@
-// Les gestes du banc de rendu, joués après les mesures de verifier.mjs dans la plus petite fenêtre : ce qui se lit quand
-// le cœur refuse une commande lancée depuis un dialogue, quand une réponse a changé depuis l'ouverture de la page, et
-// quand deux éléments portent le même nom. Chaque essai change les réponses simulées (`window.banc`, posé par
-// rendu.ts), fait le geste comme l'utilisateur, puis regarde l'écran.
+// Les gestes du banc de rendu, joués après les mesures de verifier.mjs dans la plus petite fenêtre : ce qui se lit
+// quand le cœur refuse une commande lancée depuis un dialogue, quand une réponse a changé depuis l'ouverture de la page,
+// quand une mise à jour se suit et s'annule, et quand deux éléments portent le même nom. Chaque essai change les
+// réponses simulées (`window.banc`, posé par rendu.ts), fait le geste comme l'utilisateur, puis regarde l'écran.
 import { join } from 'node:path';
 
 const FENETRE = { width: 900, height: 600 };
@@ -17,6 +17,7 @@ const COMPARAISON_REFUSEE = "« 2026-11-29_07-30-12_1.json » n'est pas une sauv
 const DEMARRAGE_REFUSE = "le démarrage avec Windows n'a pas pu être changé : Accès refusé. (os error 5)";
 const REGLAGES_REFUSES = `réglages non enregistrés : écriture de ${DOSSIER}\\reglages.json : Espace insuffisant sur le disque. (os error 112)`;
 const REPONSE_PERDUE = "la réponse n'est pas partie : réessaie";
+const MISE_A_JOUR_ANNULEE = "mise à jour annulée ; rien n'a changé";
 
 const ANCIENNE = 'socle_apercu_ancienne_version';
 const EXE_ANCIEN = 'C:\\Users\\exemple\\AncienneEssai\\AncienneEssai.exe';
@@ -28,6 +29,10 @@ const emettre = (page, evenement, charge) => page.evaluate(([e, c]) => window.ba
 /** L'ancienne version vue par le cœur : les exes qui tournent encore. */
 const ancienneLancee = (page, enCours) =>
   page.evaluate(([c, exes]) => window.banc.repondre(c, { ...window.banc.lire(c), enCours: exes }), [ANCIENNE, enCours]);
+
+/** Une commande du cœur qui dure : elle ne répond pas, jusqu'à ce que `window.arreter` la refuse. */
+const fairePatienter = (page, commande) =>
+  page.evaluate((c) => window.banc.repondre(c, new Promise((_, refuser) => (window.arreter = refuser))), commande);
 
 /** Une demande d'action d'une autre appli, telle que le cœur l'annonce. */
 const demander = (page, numero, description) =>
@@ -134,6 +139,53 @@ const ESSAIS = [
       // Un disque plein n'enferme personne : « Passer » ferme quand même.
       await cliquer(page, bouton(dialogue(page), 'Passer'));
       noter(si((await dialogue(page).count()) > 0, '« Passer » ne ferme pas'));
+    },
+  },
+  {
+    nom: 'mise à jour suivie, annulée, puis relancée',
+    photo: 'mise-a-jour',
+    async jouer({ page, noter, photographier }) {
+      const tache = async (id, libelle, etape, progression, detail) => {
+        await emettre(page, 'tache', { id, libelle, detail, progression, etape });
+        await page.waitForTimeout(REPOS);
+      };
+      // Le libellé que donne le cœur (`libelle`, fenetre/mise_a_jour.rs).
+      const suivre = (id, ...reste) => tache(id, 'Mise à jour 0.2.0', ...reste);
+      const installer = bouton(dialogue(page), 'Installer la mise à jour');
+      const annuler = bouton(dialogue(page), 'Annuler');
+      const barres = dialogue(page).getByRole('progressbar');
+
+      await cliquer(page, bouton(page, 'Voir'));
+      await fairePatienter(page, 'socle_installer_mise_a_jour');
+      await cliquer(page, installer);
+      await tache(1, "Analyse de l'appli", 'en-cours', 0.9, '');
+      await suivre(2, 'en-cours', 0.42, 'téléchargement');
+      await photographier();
+      noter(si((await barres.count()) !== 1, `${await barres.count()} barres dans le dialogue au lieu d'une`));
+      noter(si((await barres.first().getAttribute('aria-valuenow')) !== '42', 'la progression ne se lit pas'));
+      noter(si(await installer.isEnabled(), '« Installer la mise à jour » se clique deux fois'));
+      const cadre = await annuler.boundingBox();
+      noter(si(!cadre || cadre.y + cadre.height > FENETRE.height, '« Annuler » est hors de vue'));
+
+      await cliquer(page, annuler);
+      await suivre(2, 'annulee', null, 'annulée');
+      await page.evaluate((message) => window.arreter(message), MISE_A_JOUR_ANNULEE);
+      await page.waitForTimeout(REPOS);
+      noter(await erreurLue(page, MISE_A_JOUR_ANNULEE));
+      noter(si((await dialogue(page).locator('.erreur').count()) > 0, 'une annulation voulue se lit comme une erreur'));
+      noter(si((await barres.count()) > 0, 'la barre reste après une annulation'));
+      noter(si(!(await bouton(dialogue(page), 'Plus tard').isEnabled()), '« Plus tard » reste grisé après une annulation'));
+
+      await fairePatienter(page, 'socle_installer_mise_a_jour');
+      await cliquer(page, installer);
+      await suivre(3, 'en-cours', 0.07, 'téléchargement');
+      noter(si(!(await annuler.isEnabled()), '« Annuler » reste grisé au second essai'));
+      await suivre(3, 'finie', 1, 'téléchargée et vérifiée');
+      noter(si((await annuler.count()) > 0, '« Annuler » reste proposé pendant le remplacement des fichiers'));
+      noter(si((await dialogue(page).getByText('Installation, puis relance').count()) === 0, "l'installation ne se dit pas"));
+      await page.evaluate(() => window.arreter("« Aria-Essai.exe » n'a pas pu être remplacé : Accès refusé."));
+      await page.waitForTimeout(REPOS);
+      noter(si((await dialogue(page).locator('.erreur').count()) !== 1, 'un échec ne se lit pas comme une erreur'));
     },
   },
   {

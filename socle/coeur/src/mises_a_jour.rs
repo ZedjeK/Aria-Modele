@@ -294,6 +294,18 @@ pub fn installer_zip(
     versions: &Path,
     travail: &Path,
 ) -> Result<PathBuf, Echec> {
+    installer_zip_au_feu_vert(zip, dossier_exe, versions, travail, &mut || Ok(()))
+}
+
+/// [`installer_zip`], qui demande `feu_vert` une fois le zip décompressé et contrôlé, juste avant de remplacer les
+/// fichiers : un refus arrête tout, et rien n'a changé.
+pub(crate) fn installer_zip_au_feu_vert(
+    zip: &Path,
+    dossier_exe: &Path,
+    versions: &Path,
+    travail: &Path,
+    feu_vert: &mut dyn FnMut() -> Result<(), String>,
+) -> Result<PathBuf, Echec> {
     let extrait = travail.join("extrait");
     let resultat = (|| {
         let echec = |e: io::Error| Echec(format!("La mise à jour n'a pas pu être installée : {e}"));
@@ -315,17 +327,15 @@ pub fn installer_zip(
                 absents.join(", ")
             )));
         }
-        if let Some(version) = installation::version_installee(dossier_exe) {
-            installation::garder(dossier_exe, &version, versions)
-                .map_err(|e| Echec(format!("La version en cours n'a pas pu être mise de côté : {e}")))?;
-        }
+        feu_vert().map_err(Echec)?;
+        let en_place = installation::version_installee(dossier_exe);
         let avant = installation::lire_liste(dossier_exe)
             .ok()
             .flatten()
             .unwrap_or_default();
         let mut tous = noms;
         tous.push(LISTE.to_owned());
-        installation::echanger(&racine, dossier_exe, &tous)?;
+        installation::garder_et_echanger(en_place.as_deref(), versions, &racine, dossier_exe, &tous)?;
         mettre_de_cote_les_dll_retirees(dossier_exe, &avant, &tous);
         Ok(dossier_exe.join(installation::nom_exe()))
     })();
@@ -600,6 +610,36 @@ mod tests {
         installer_zip(&zip, &programme, &versions, &travail).unwrap();
         assert!(!programme.join("vieille.dll").exists());
         assert!(programme.join("a-la-main.dll").exists());
+    }
+
+    #[test]
+    fn une_mise_a_jour_ratee_laisse_la_version_gardee() {
+        let temp = tempfile::tempdir().unwrap();
+        let (programme, versions, travail) = (
+            temp.path().join("programme"),
+            temp.path().join("versions"),
+            temp.path().join("travail"),
+        );
+        let exe = installation::nom_exe();
+        fs::create_dir_all(versions.join("1.0.0")).unwrap();
+        fs::write(versions.join("1.0.0").join(&exe), "exe 1").unwrap();
+        // Un dossier occupe le nom de la copie de travail de l'exe : l'échange échoue.
+        fs::create_dir_all(programme.join(format!("{exe}.nouveau")).join("plein")).unwrap();
+        fs::write(programme.join(&exe), "exe 2").unwrap();
+        let infos = format!("{} 1.1.0", identite::nom());
+        fs::write(programme.join("BUILDINFO.txt"), infos).unwrap();
+        fs::write(programme.join(LISTE), format!("{exe}\nBUILDINFO.txt")).unwrap();
+        fs::create_dir_all(&travail).unwrap();
+        let zip = travail.join("maj.zip");
+        ecrire_zip(&zip, &[(&exe, "exe 3"), (LISTE, &exe)]);
+        installer_zip(&zip, &programme, &versions, &travail).unwrap_err();
+        assert_eq!(fs::read_to_string(programme.join(&exe)).unwrap(), "exe 2");
+        let gardee = versions.join("1.0.0").join(&exe);
+        assert_eq!(fs::read_to_string(gardee).ok().as_deref(), Some("exe 1"));
+        assert!(
+            !versions.join("1.1.0").exists(),
+            "la version en place n'est pas gardée en double"
+        );
     }
 
     #[test]

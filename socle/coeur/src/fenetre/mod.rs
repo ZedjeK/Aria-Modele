@@ -38,6 +38,7 @@ mod ouverture;
 pub mod raccourci;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;
+mod suivi_mise_a_jour;
 pub mod taches;
 #[cfg(windows)]
 mod webview2;

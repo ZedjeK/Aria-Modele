@@ -522,6 +522,23 @@ ouverte. Les majuscules ne comptent pas. Au démarrage, `Silencieux` n'a d'effet
 comme `--silencieux`. Un nom vide, sans tiret ou réservé au socle (`--quitter`, les copies élevées, la fin d'une
 désinstallation) empêche l'appli de démarrer, avec son explication : elle le voit dès son premier essai.
 
+### Mise à jour suivie et annulable
+
+Toujours là, avec la fonction `fenetre`, sans rien à changer dans l'appli.
+
+- Le téléchargement et sa vérification sont une tâche du socle, « Mise à jour X.Y.Z » : sa progression se voit dans le
+  dialogue et dans la barre du haut. « Annuler » arrête le téléchargement tout de suite, même quand le serveur se tait ;
+  cliqué pendant la décompression, il compte dès qu'elle finit. Il disparaît quand les fichiers de l'appli se
+  remplacent.
+- Un échec ou une annulation ne laisse rien : ni zip, ni extraction, et la version gardée avant cet essai est toujours
+  là. Le dialogue redevient utilisable : recommencer, ou remettre à plus tard.
+- Une mise à jour demandée et non installée (refus, échec, annulation) se note au Journal avec sa raison, sans adresse
+  ni chemin complet.
+- Une page de l'appli qui appelle `installerMiseAJour()` reçoit une annulation comme un échec, avec son texte. Elle
+  trouve la tâche dans `taches`, à son libellé, et l'arrête par `annulerTache`.
+- Une appli élevée en permanence n'a ni progression ni « Annuler » : sa mise à jour se fait tout entière dans une copie
+  élevée de l'exe.
+
 ### Mise à jour refusée quand l'appli est occupée
 
 Toujours là, avec la fonction `fenetre`. Une appli qui ne doit pas se mettre à jour pendant une partie, un calcul ou un
@@ -656,8 +673,9 @@ Journal et les Paramètres, puis avec une tâche longue en cours (`?menu&tache`)
 le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille passe sous les boutons de la fenêtre ou
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
 un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
-le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, deux éléments du même nom. Les photos
-vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
+le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, une mise à jour suivie puis annulée,
+deux éléments du même nom. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier
+`rendu/` ne fait pas partie du paquet.
 
 ### Page large
 
