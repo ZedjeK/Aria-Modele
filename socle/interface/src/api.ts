@@ -197,12 +197,14 @@ export interface BilanDesinstallation {
   aLaFermeture: boolean;
   /** Le dossier de données sera effacé une fois l'appli fermée. */
   donneesEffacees: boolean;
+  /** Ce que l'appli garde de ce dossier, ou pourquoi elle ne sait pas le dire. */
+  aGarder: AGarder;
 }
 
 /**
  * Retire le démarrage automatique, le raccourci du Bureau s'il pointe vers l'appli, et programme\ (tout de suite, ou
  * une fois l'appli fermée). Les données restent, sauf avec effacerDonnees : tout le dossier de données est alors
- * effacé une fois l'appli fermée.
+ * effacé une fois l'appli fermée, sauf ce que l'appli garde (aGarder).
  */
 export const desinstaller = (effacerDonnees = false): Promise<BilanDesinstallation> =>
   invoke<BilanDesinstallation>('socle_desinstaller', { effacerDonnees });

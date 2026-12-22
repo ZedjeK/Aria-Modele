@@ -14,6 +14,7 @@
 //! }
 //! ```
 
+mod avant_ecriture;
 mod commandes;
 pub mod demarrage_auto;
 pub mod desinstallation;
@@ -33,6 +34,7 @@ mod liste;
 pub mod mise_a_jour;
 #[cfg(feature = "notifications")]
 pub mod notifications;
+mod ouverture;
 pub mod raccourci;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;
@@ -97,11 +99,14 @@ pub struct Appli {
     contexte: Context<Wry>,
     commandes: Commandes,
     preparation: Option<Preparation>,
+    avant_ecriture: Option<avant_ecriture::Rappel>,
     reprise: Option<Reprise>,
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
+    sur_ouverture: Option<ouverture::Rappel<AppHandle>>,
     ancienne: Option<crate::ancienne_version::Restes>,
     avertissement_ancienne: Option<String>,
+    arguments_anciens: Vec<(&'static str, demarrage::ArgumentAncien)>,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
@@ -146,11 +151,14 @@ impl Appli {
             contexte,
             commandes: Box::new(commandes),
             preparation: None,
+            avant_ecriture: None,
             reprise: None,
             menu_icone: &[],
             sur_menu: None,
+            sur_ouverture: None,
             ancienne: None,
             avertissement_ancienne: None,
+            arguments_anciens: Vec::new(),
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             garder_selon: None,
@@ -286,6 +294,22 @@ impl Appli {
         self
     }
 
+    /// Convertit les données d'une ancienne version qui vivent dans le même dossier (son journal, ses réglages) avant
+    /// que le socle y écrive : sinon il met de côté un journal qu'il ne sait pas lire, et repart de zéro.
+    ///
+    /// Joué une fois par lancement, juste avant la première écriture du socle, dossier de données prêt : quand l'appli
+    /// s'ouvre, et quand l'utilisateur accepte l'installation. Jamais quand elle est seulement proposée, ni par
+    /// `--quitter`, une copie élevée ou la fin d'une désinstallation : un journal que le socle ne sait pas lire y reste
+    /// tel quel. Il se rejoue à chaque lancement : il reconnaît ce qui est déjà converti, et n'y touche plus.
+    ///
+    /// Une erreur dit pourquoi, et veut dire que rien n'a changé. Le lancement ou l'installation s'arrête en la montrant,
+    /// et le socle n'écrit rien.
+    #[must_use]
+    pub fn avant_ecriture(mut self, convertir: fn(&Dossier) -> Result<(), String>) -> Self {
+        self.avant_ecriture = Some(convertir);
+        self
+    }
+
     /// Reprend une fois les données d'une ancienne version de l'appli, rangées dans `ancien` (voir
     /// [`reprise::une_fois`]) : au premier lancement de l'appli installée, avant sa fenêtre.
     #[must_use]
@@ -315,6 +339,20 @@ impl Appli {
         self
     }
 
+    /// Appelé chaque fois que la fenêtre principale s'ouvre : au lancement (sauf `--silencieux`), puis quand l'icône, un
+    /// second lancement ou une notification la ramène, même si elle était déjà là, derrière une autre. Jamais pendant
+    /// la proposition d'installation, ni quand l'utilisateur rend sa taille à une fenêtre réduite, depuis la barre des
+    /// tâches. Pour retirer de l'icône une alerte que la fenêtre montre, par exemple :
+    /// `icone::changer(app, |etat| etat.attention = None)`.
+    ///
+    /// Hors du fil de l'interface, sur un fil à part à chaque ouverture : un rappel lent ne retient pas la fenêtre, et
+    /// deux appels peuvent se chevaucher. S'il ramène lui-même la fenêtre, il n'est pas rappelé.
+    #[must_use]
+    pub fn sur_ouverture(mut self, rappel: impl Fn(&AppHandle) + Send + Sync + 'static) -> Self {
+        self.sur_ouverture = Some(std::sync::Arc::new(rappel));
+        self
+    }
+
     /// Ce que l'ancienne version a laissé (son exe, ses fichiers, ses dossiers ailleurs, ses entrées de démarrage
     /// sous un autre nom), à déclarer avec [`Appli::reprendre`] : une fois la reprise faite, les Paramètres
     /// proposent de le ranger dans `sauvegardes\ancienne-version-<date>\` (voir [`crate::ancienne_version`]).
@@ -329,6 +367,15 @@ impl Appli {
     #[must_use]
     pub fn avertir_ancienne_version(mut self, phrase: impl Into<String>) -> Self {
         self.avertissement_ancienne = Some(phrase.into());
+        self
+    }
+
+    /// Dit ce que devient un argument d'une version d'avant le socle : ses tâches planifiées le donnent encore à l'exe,
+    /// et une fenêtre s'ouvrirait à chaque ouverture de session. À répéter pour chaque argument, écrit avec son tiret ;
+    /// les majuscules ne comptent pas. Un nom vide, sans tiret ou réservé au socle empêche le lancement.
+    #[must_use]
+    pub fn argument_ancien(mut self, nom: &'static str, effet: demarrage::ArgumentAncien) -> Self {
+        self.arguments_anciens.push((nom, effet));
         self
     }
 
@@ -436,13 +483,16 @@ impl Appli {
 }
 
 /// Lance l'appli et ne rend la main qu'à sa fermeture. Une erreur de démarrage est montrée dans une boîte de
-/// dialogue de Windows, et l'exe s'arrête avec le code 1.
+/// dialogue de Windows, et l'exe s'arrête avec le code 1. C'en est une si le socle a servi avant de connaître
+/// l'identité de l'appli : `main` appelle alors [`identite::definir`] en première ligne, puis lance avec la même.
 pub fn lancer(identite: Identite, appli: Appli) {
     // Avant tout enregistrement, reprise et préparation de l'appli comprises.
     if appli.reglages_prives {
         crate::reglages::declarer_prives();
     }
-    let resultat = identite::definir(identite).and_then(|()| demarrer(appli));
+    let resultat = identite::definir(identite)
+        .and_then(|()| identite::verifier_definie_d_abord())
+        .and_then(|()| demarrer(appli));
     if let Err(message) = resultat {
         erreur_fatale::afficher(&message);
         std::process::exit(1);
@@ -585,6 +635,12 @@ fn installe_ici(dossier: &Dossier) -> bool {
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
+    demarrage::verifier_les_anciens(&appli.arguments_anciens)?;
+    // Avant toute lecture des arguments : ceux d'une version d'avant le socle sont traduits, ou arrêtent ce lancement.
+    let Some(arguments) = demarrage::traduire_les_anciens(std::env::args().skip(1), &appli.arguments_anciens)
+    else {
+        return Ok(());
+    };
     // Avant toute lecture des réglages : des réglages neufs prennent le fond choisi par l'appli.
     // Avant la copie de fin, qui efface : elle relit le calcul de l'appli comme la fenêtre.
     if let Some(selon) = appli.garder_selon {
@@ -612,7 +668,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     } else {
         dossier
     };
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
     // Copie de l'exe qui finit une désinstallation : ni fenêtre ni Tauri ; elle vide programme\ et s'arrête.
     if let Some(processus) = crate::desinstallation::processus_a_attendre(&arguments) {
         let effacer = crate::desinstallation::effacer_demande(&arguments);
@@ -660,6 +715,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         droits::prendre_empreinte();
     }
+    // L'appli convertit elle-même les données d'une ancienne version : d'ici là, rien ne remplace son journal, pas même
+    // la note d'une panique.
+    let avant_ecriture = avant_ecriture::AvantEcriture::new(appli.avant_ecriture, &dossier);
     // Une panique est notée au journal ; dans l'exe (`panic = "abort"`), une boîte de Windows la dit avant l'arrêt,
     // au lieu d'une fermeture sans un mot.
     crate::plantage::noter(dossier.clone(), |ligne| {
@@ -669,7 +727,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     });
     // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
     crate::installation::nettoyer(&dossier.programme());
-    // La copie qui a fini une désinstallation précédente : elle ne pouvait pas se supprimer elle-même.
+    // La copie qui a fini une désinstallation précédente, si elle n'a pas pu partir d'elle-même.
     crate::desinstallation::nettoyer_aide(&dossier.cache());
     // Sans WebView2, la fenêtre ne peut pas s'afficher : l'appli le dit et propose la page de Microsoft.
     if !webview2_present() {
@@ -685,7 +743,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // D'où vient l'exe (décision 0008) : installée, zip décompressé à installer, aperçu du zip, ou compilé à la main.
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
     let temporaire = std::env::temp_dir();
-    let proposer = match crate::installation::lancement(&exe, &dossier, Some(&temporaire)) {
+    let lancement = crate::installation::lancement(&exe, &dossier, Some(&temporaire));
+    let proposer = match lancement {
         Lancement::ADecompresser => {
             journal::consigner(&dossier, "lancement", DEPUIS_L_APERCU);
             erreur_fatale::decompresser_d_abord();
@@ -698,8 +757,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
                 journal::consigner(&dossier, "lancement", &raison);
                 return Err(raison);
             }
-            // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
-            demarrage_auto::suivre(&dossier, &exe);
             false
         }
         Lancement::Developpement => false,
@@ -712,6 +769,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // Pendant la proposition d'installation, rien ne s'écrit au journal : « Annuler » ne doit rien changer, et celui
     // d'une ancienne version peut être d'un autre format.
     if !proposer && !quitter {
+        avant_ecriture.jouer(&dossier)?;
+        if lancement == Lancement::Installee {
+            // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
+            demarrage_auto::suivre(&dossier, &exe);
+        }
         journal::consigner(
             &dossier,
             "lancement",
@@ -736,11 +798,14 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         mut contexte,
         commandes,
         preparation,
+        avant_ecriture: _,
         reprise: a_reprendre,
         menu_icone,
         sur_menu,
+        sur_ouverture,
         ancienne,
         avertissement_ancienne,
+        arguments_anciens,
         fond_par_defaut: _,
         garder_a_l_effacement,
         garder_selon: _,
@@ -784,7 +849,11 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, dossier_courant| {
+        .plugin(tauri_plugin_single_instance::init(move |app, arguments, dossier_courant| {
+            // Le second lancement transmet ses arguments tels quels.
+            let Some(arguments) = demarrage::traduire_les_anciens(arguments, &arguments_anciens) else {
+                return;
+            };
             // `--quitter` : l'appli se ferme comme par « Quitter ».
             if demarrage::quitter_demande(arguments.iter().skip(1)) {
                 let etat = app.state::<Etat>();
@@ -833,8 +902,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             interface_montee: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
         })
+        .manage(avant_ecriture)
         .manage(icone::Presence::new(demarrage_attendu))
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
+        .manage(ouverture::Ouverture::new(sur_ouverture))
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
@@ -1127,6 +1198,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     // Une requête vers GitHub, seulement si le réglage le permet ; aucune installation sans accord.
     let dossier = app.state::<Etat>().dossier.clone();
     mise_a_jour::chercher_au_lancement(app, &dossier);
+    if visible {
+        ouverture::annoncer(app, FENETRE);
+    }
     Ok(())
 }
 
@@ -1149,7 +1223,7 @@ pub(crate) fn explorateur() -> std::path::PathBuf {
 }
 
 /// Ramène au premier plan la fenêtre ouverte (celle de l'appli, ou la proposition d'installation), même réduite
-/// ou cachée.
+/// ou cachée. Celle de l'appli appelle [`Appli::sur_ouverture`].
 pub fn ramener(app: &AppHandle) {
     let fenetre = app
         .get_webview_window(FENETRE)
@@ -1160,6 +1234,7 @@ pub fn ramener(app: &AppHandle) {
         let _ = fenetre.show();
         let _ = fenetre.set_focus();
         signaler_visibilite(&fenetre);
+        ouverture::annoncer(app, fenetre.label());
     }
 }
 

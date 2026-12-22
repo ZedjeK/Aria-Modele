@@ -3,7 +3,9 @@
 //!
 //! - icône : délavée quand rien n'est actif, pleine dès que quelque chose l'est ;
 //! - pastille : une seule, par priorité : orange (à regarder), cyan (agit en ce moment), bleue (information) ;
-//! - infobulle : la même chose en une ligne, « Aria Nom · mise à jour 0.2.0 disponible ».
+//! - infobulle : la même chose en une ligne, « Aria Nom · mise à jour 0.2.0 disponible » ;
+//! - menu : une ligne par texte, avec au milieu celles que l'appli ajoute ([`EtatIcone::propres`]), que ni l'icône ni
+//!   l'infobulle ne reprennent.
 
 /// Pastille de l'icône. Une seule à la fois : la plus prioritaire l'emporte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -70,10 +72,21 @@ pub struct EtatIcone {
     pub attention: Option<String>,
     /// Une information (pastille bleue).
     pub information: Option<String>,
+    /// Les lignes propres à l'appli, une par moteur par exemple (« Moteur d'images : en marche ») : le détail du menu,
+    /// et lui seul. Elles suivent `attention` et `en_cours`, à la place d'`actif`, qu'elles détaillent. Leur ton ne
+    /// colore que leur point : l'icône, sa pastille et l'infobulle ne viennent que des quatre textes. Au plus
+    /// [`PROPRES_MAX`] lignes, coupées à [`PROPRE_LONGUEUR_MAX`] caractères ; une ligne vide ne compte pas.
+    pub propres: Vec<LigneEtat>,
 }
 
 /// Longueur maximale de l'infobulle d'une icône de notification (limite de Windows).
 pub const INFOBULLE_MAX: usize = 127;
+
+/// Nombre de lignes propres à l'appli montrées dans le menu ([`EtatIcone::propres`]) : sa hauteur est bornée.
+pub const PROPRES_MAX: usize = 6;
+
+/// Longueur maximale d'une ligne propre à l'appli : deux lignes à l'écran.
+pub const PROPRE_LONGUEUR_MAX: usize = 60;
 
 fn present(texte: Option<&String>) -> Option<&str> {
     texte.map(|t| t.trim()).filter(|t| !t.is_empty())
@@ -82,6 +95,16 @@ fn present(texte: Option<&String>) -> Option<&str> {
 /// Les espaces et retours à la ligne ramenés à un seul espace.
 fn une_ligne(texte: &str) -> String {
     texte.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Au plus `max` caractères, avec « … » à la fin d'un texte coupé.
+fn couper(texte: String, max: usize) -> String {
+    if texte.chars().count() <= max {
+        return texte;
+    }
+    let mut coupe: String = texte.chars().take(max.saturating_sub(1)).collect();
+    coupe.push('…');
+    coupe
 }
 
 /// Une majuscule au début, pour une ligne du menu.
@@ -115,22 +138,33 @@ impl EtatIcone {
             .all(|t| present(t.as_ref()).is_none())
     }
 
-    /// Lignes du bloc « État », dans l'ordre de priorité ; « Rien d'actif » s'il n'y a rien.
+    /// Lignes du bloc « État », dans l'ordre de priorité : à regarder, en cours, les lignes propres à l'appli (ou, sans
+    /// elles, ce qui est actif), puis l'information ; « Rien d'actif » s'il n'y a rien.
     pub fn lignes(&self) -> Vec<LigneEtat> {
-        let mut lignes: Vec<LigneEtat> = [
-            (Ton::Attention, &self.attention),
-            (Ton::Actif, &self.en_cours),
-            (Ton::Actif, &self.actif),
-            (Ton::Information, &self.information),
-        ]
-        .into_iter()
-        .filter_map(|(ton, texte)| {
-            present(texte.as_ref()).map(|t| LigneEtat {
+        let ligne = |ton: Ton, texte: Option<&String>| {
+            present(texte).map(|t| LigneEtat {
                 ton,
                 texte: phrase(t),
             })
-        })
-        .collect();
+        };
+        let propres: Vec<LigneEtat> = self
+            .propres
+            .iter()
+            .filter_map(|propre| ligne(propre.ton, Some(&propre.texte)))
+            .take(PROPRES_MAX)
+            .map(|propre| LigneEtat {
+                texte: couper(propre.texte, PROPRE_LONGUEUR_MAX),
+                ..propre
+            })
+            .collect();
+        let actif = ligne(Ton::Actif, self.actif.as_ref()).filter(|_| propres.is_empty());
+        let mut lignes: Vec<LigneEtat> = ligne(Ton::Attention, self.attention.as_ref())
+            .into_iter()
+            .chain(ligne(Ton::Actif, self.en_cours.as_ref()))
+            .chain(propres)
+            .chain(actif)
+            .chain(ligne(Ton::Information, self.information.as_ref()))
+            .collect();
         if lignes.is_empty() {
             lignes.push(LigneEtat {
                 ton: Ton::Repos,
@@ -162,14 +196,7 @@ impl EtatIcone {
         } else {
             parties.join(" · ")
         };
-        let bulle = format!("{nom} · {detail}");
-        if bulle.chars().count() <= INFOBULLE_MAX {
-            bulle
-        } else {
-            let mut coupee: String = bulle.chars().take(INFOBULLE_MAX - 1).collect();
-            coupee.push('…');
-            coupee
-        }
+        couper(format!("{nom} · {detail}"), INFOBULLE_MAX)
     }
 }
 
@@ -275,7 +302,7 @@ mod tests {
             actif: texte("surveillance en place"),
             en_cours: texte("analyse"),
             information: texte("info"),
-            attention: None,
+            ..EtatIcone::default()
         };
         assert!(!etat.delavee());
         assert_eq!(etat.pastille(), Some(Pastille::EnCours));
@@ -308,6 +335,101 @@ mod tests {
                 texte: "Surveillance en place".into()
             }
         );
+    }
+
+    fn ligne(ton: Ton, texte: &str) -> LigneEtat {
+        LigneEtat {
+            ton,
+            texte: texte.to_owned(),
+        }
+    }
+
+    fn textes(etat: &EtatIcone) -> Vec<String> {
+        etat.lignes().into_iter().map(|l| l.texte).collect()
+    }
+
+    #[test]
+    fn les_lignes_propres_suivent_l_alerte_et_prennent_la_place_d_actif() {
+        let etat = EtatIcone {
+            attention: texte("disque presque plein"),
+            en_cours: texte("génération"),
+            actif: texte("moteur d'images en marche"),
+            information: texte("mise à jour 0.2.0 disponible"),
+            propres: vec![
+                ligne(Ton::Actif, "moteur  d'images : en marche"),
+                ligne(Ton::Repos, "Dialogue : arrêté"),
+            ],
+        };
+        assert_eq!(
+            textes(&etat),
+            [
+                "Disque presque plein",
+                "Génération",
+                "Moteur d'images : en marche",
+                "Dialogue : arrêté",
+                "Mise à jour 0.2.0 disponible",
+            ]
+        );
+        assert_eq!(etat.lignes()[3].ton, Ton::Repos);
+    }
+
+    #[test]
+    fn des_lignes_propres_seules_remplacent_rien_d_actif() {
+        let etat = EtatIcone {
+            propres: vec![ligne(Ton::Repos, "Dialogue : arrêté")],
+            ..EtatIcone::default()
+        };
+        assert_eq!(textes(&etat), ["Dialogue : arrêté"]);
+    }
+
+    #[test]
+    fn des_lignes_propres_vides_ne_comptent_pas() {
+        let etat = EtatIcone {
+            actif: texte("coffre ouvert"),
+            propres: vec![ligne(Ton::Actif, "  "), ligne(Ton::Attention, "")],
+            ..EtatIcone::default()
+        };
+        assert_eq!(textes(&etat), ["Coffre ouvert"]);
+    }
+
+    #[test]
+    fn le_ton_d_une_ligne_propre_ne_change_ni_l_icone_ni_l_infobulle() {
+        let etat = EtatIcone {
+            propres: vec![
+                ligne(Ton::Attention, "Dialogue : à installer"),
+                ligne(Ton::Actif, "Moteur d'images : en marche"),
+            ],
+            ..EtatIcone::default()
+        };
+        assert!(etat.delavee());
+        assert_eq!(etat.pastille(), None);
+        assert_eq!(etat.infobulle("Aria Essai"), "Aria Essai · rien d'actif");
+    }
+
+    #[test]
+    fn les_lignes_propres_sont_limitees_en_nombre() {
+        let etat = EtatIcone {
+            information: texte("info"),
+            propres: (0..PROPRES_MAX + 3)
+                .map(|i| ligne(Ton::Actif, &format!("Moteur {i}")))
+                .collect(),
+            ..EtatIcone::default()
+        };
+        let textes = textes(&etat);
+        assert_eq!(textes.len(), PROPRES_MAX + 1);
+        assert_eq!(textes[PROPRES_MAX - 1], format!("Moteur {}", PROPRES_MAX - 1));
+        assert_eq!(textes[PROPRES_MAX], "Info");
+    }
+
+    #[test]
+    fn une_ligne_propre_trop_longue_est_coupee() {
+        let etat = EtatIcone {
+            propres: vec![ligne(Ton::Actif, &"é".repeat(300))],
+            ..EtatIcone::default()
+        };
+        let texte = &etat.lignes()[0].texte;
+        assert_eq!(texte.chars().count(), PROPRE_LONGUEUR_MAX);
+        assert!(texte.ends_with('…'));
     }
 
     #[test]

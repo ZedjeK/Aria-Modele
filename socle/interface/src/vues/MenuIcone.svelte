@@ -2,7 +2,7 @@
   Le menu de l'icône de notification, aux couleurs de l'appli : « Ouvrir » en gras, le bloc « État », le bloc
   « Aller à », puis « Démarrer avec Windows » et « Quitter ». Les lignes propres à l'appli (`Appli::menu_icone`) :
   le bloc « Agir sans ouvrir » entre « État » et « Aller à », et ses pages en tête d'« Aller à ». Une ligne
-  inactive est grisée.
+  inactive est grisée. Quand tout ne tient pas dans la hauteur du menu, seul « État » défile.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -72,11 +72,13 @@
     <div class="separation"></div>
 
     <p class="titre">État</p>
-    {#each etat.lignes as ligne, i (i)}
-      <p class="etat" class:attention={ligne.ton === 'attention'} class:repos={ligne.ton === 'repos'}>
-        <span class="point" style:background={couleurTon(ligne.ton)}></span>{ligne.texte}
-      </p>
-    {/each}
+    <div class="etats">
+      {#each etat.lignes as ligne, i (i)}
+        <p class="etat" class:attention={ligne.ton === 'attention'} class:repos={ligne.ton === 'repos'}>
+          <span class="point" style:background={couleurTon(ligne.ton)}></span>{ligne.texte}
+        </p>
+      {/each}
+    </div>
     {#if etat.miseAJour}
       <button class="ligne" role="menuitem" onclick={() => agir('miseAJour')}>Voir la mise à jour</button>
     {/if}
@@ -116,6 +118,8 @@
   .menu {
     display: flex;
     flex-direction: column;
+    /* La hauteur maximale de la fenêtre (HAUTEUR_MENU_MAX dans fenetre/icone.rs) : au-delà, seul « État » défile. */
+    max-height: 640px;
     padding: 6px 0;
     background: var(--panneau);
     border: 1px solid var(--ligne);
@@ -163,6 +167,14 @@
     text-transform: uppercase;
   }
 
+  /* Au moins une ligne, même quand le reste du menu prend toute la hauteur. */
+  .etats {
+    min-height: calc(1.5em + 8px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ligne) transparent;
+  }
+
   .etat {
     display: flex;
     align-items: center;
@@ -187,6 +199,7 @@
   }
 
   .separation {
+    flex: none;
     height: 1px;
     margin: 6px 0;
     background: var(--ligne);
