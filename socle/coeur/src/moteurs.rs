@@ -15,6 +15,7 @@ use std::{fs, io, thread};
 use serde::{Deserialize, Serialize};
 
 use crate::commun::{Commun, Verrou};
+use crate::donnees::{ecrire_entier, lire_avec_patience, lire_registre};
 use crate::mises_a_jour::{Version, ecrire_version, lire_version};
 
 /// Le témoin « à l'essai », dans le dossier d'une version : posé avant qu'elle prenne sa place, retiré quand l'essai a
@@ -312,12 +313,12 @@ pub struct Registre {
     pub modeles: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// Où va un registre abîmé, une seule fois, avant que le neuf prenne sa place.
+const REGISTRE_ILLISIBLE: &str = "usage.illisible.json";
+
 /// Le registre ; vide s'il manque ou ne se lit pas.
 pub fn registre(commun: &Commun) -> Registre {
-    fs::read_to_string(commun.registre())
-        .ok()
-        .and_then(|texte| serde_json::from_str(&texte).ok())
-        .unwrap_or_default()
+    lire_registre(&commun.registre(), None).unwrap_or_default()
 }
 
 fn modifier_registre(
@@ -326,10 +327,13 @@ fn modifier_registre(
     modifier: impl FnOnce(&mut Registre),
 ) -> Result<(), String> {
     let _verrou = commun.verrouiller(appli)?;
-    let mut lu = registre(commun);
+    let chemin = commun.registre();
+    // Tenu par un autre programme, il n'est pas vide : l'écrire effacerait ce que les autres applis ont déclaré.
+    let mut lu = lire_registre(&chemin, Some(REGISTRE_ILLISIBLE))
+        .map_err(|e| format!("lecture de {} : {e}", chemin.display()))?;
     modifier(&mut lu);
     let texte = serde_json::to_string_pretty(&lu).map_err(|e| e.to_string())?;
-    crate::donnees::ecrire_entier(&commun.registre(), texte.as_bytes()).map_err(|e| e.to_string())
+    ecrire_entier(&chemin, texte.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Note que l'appli utilise cette version du moteur (et plus les autres).
@@ -367,7 +371,11 @@ pub fn declarer_modele(commun: &Commun, appli: &str, modele: &str) -> Result<(),
 
 /// Les applis qui utilisent cette version du moteur.
 pub fn utilisateurs(commun: &Commun, moteur: &str, version: Version) -> Vec<String> {
-    registre(commun)
+    utilisateurs_dans(&registre(commun), moteur, version)
+}
+
+fn utilisateurs_dans(registre: &Registre, moteur: &str, version: Version) -> Vec<String> {
+    registre
         .moteurs
         .get(moteur)
         .and_then(|versions| versions.get(&ecrire_version(version)))
@@ -375,12 +383,21 @@ pub fn utilisateurs(commun: &Commun, moteur: &str, version: Version) -> Vec<Stri
         .unwrap_or_default()
 }
 
+/// Le registre, pour décider d'un effacement : tenu ou abîmé, il n'est pas vide, on ne sait pas qui se sert de quoi.
+fn registre_connu(commun: &Commun) -> Result<Registre, String> {
+    match lire_avec_patience(&commun.registre(), thread::sleep) {
+        Ok(Some(octets)) => serde_json::from_slice(&octets).map_err(|e| e.to_string()),
+        Ok(None) => Ok(Registre::default()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Efface une version d'un moteur, sur demande de l'utilisateur. `confirme` dit qu'il a vu la liste des applis qui
 /// s'en servent (voir [`utilisateurs`]) : sans elle, rien n'est effacé si une autre appli que `appli` s'en sert.
 ///
 /// # Errors
-/// Une autre appli s'en sert et l'utilisateur n'a pas confirmé, une autre appli installe ou efface une version de ce
-/// moteur, ou l'effacement échoue.
+/// Une autre appli s'en sert, ou le registre ne se lit pas, et l'utilisateur n'a pas confirmé ; une autre appli installe
+/// ou efface une version de ce moteur ; l'effacement échoue.
 pub fn effacer(
     commun: &Commun,
     appli: &str,
@@ -388,14 +405,19 @@ pub fn effacer(
     version: Version,
     confirme: bool,
 ) -> Result<(), String> {
-    let autres: Vec<String> = utilisateurs(commun, moteur, version)
-        .into_iter()
-        .filter(|a| a != appli)
-        .collect();
-    let version = ecrire_version(version);
-    if !autres.is_empty() && !confirme {
-        return Err(format!("{moteur} {version} sert aussi à : {}", autres.join(", ")));
+    if !confirme {
+        let connu = registre_connu(commun).map_err(|e| {
+            let version = ecrire_version(version);
+            format!("{moteur} {version} : on ne sait pas quelles applis s'en servent, le registre ne se lit pas ({e})")
+        })?;
+        let mut autres = utilisateurs_dans(&connu, moteur, version);
+        autres.retain(|a| a != appli);
+        if !autres.is_empty() {
+            let version = ecrire_version(version);
+            return Err(format!("{moteur} {version} sert aussi à : {}", autres.join(", ")));
+        }
     }
+    let version = ecrire_version(version);
     let dossier = dossier_moteur(commun, moteur)?;
     let installee = dossier.join(&version);
     // Sans dossier de ce moteur, rien à effacer : ne pas en créer un pour y poser le verrou.
@@ -704,6 +726,39 @@ mod tests {
     }
 
     /// Une appli qui range un modèle sous le verrou commun le déclare avant de le rendre.
+    /// Un antivirus tient le registre : il n'est pas vide, et les déclarations des autres applis y restent.
+    #[cfg(windows)]
+    #[test]
+    fn un_registre_tenu_par_un_autre_programme_garde_les_autres_applis() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        poser(&commun, "llama", "1.2.0");
+        declarer_moteur(&commun, "Aria-Atrium", "llama", (1, 2, 0)).unwrap();
+        let avant = fs::read(commun.registre()).unwrap();
+        let tenu = crate::donnees::tenir(&commun.registre()).unwrap();
+        assert!(declarer_modele(&commun, "Aria-Essai", "qwen.gguf").is_err());
+        let refus = effacer(&commun, "Aria-Essai", "llama", (1, 2, 0), false).unwrap_err();
+        drop(tenu);
+        assert!(refus.contains("on ne sait pas quelles applis"), "{refus}");
+        assert_eq!(fs::read(commun.registre()).unwrap(), avant);
+        assert!(commun.moteurs().join("llama").join("1.2.0").is_dir());
+    }
+
+    #[test]
+    fn un_registre_abime_se_met_de_cote_et_ne_laisse_rien_effacer_sans_confirmation() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        poser(&commun, "llama", "1.2.0");
+        fs::write(commun.registre(), "{ coupé").unwrap();
+        assert!(effacer(&commun, "Aria-Essai", "llama", (1, 2, 0), false).is_err());
+        assert!(commun.moteurs().join("llama").join("1.2.0").is_dir());
+        effacer(&commun, "Aria-Essai", "llama", (1, 2, 0), true).unwrap();
+        assert!(!commun.moteurs().join("llama").join("1.2.0").exists());
+        let cote = temp.path().join("usage.illisible.json");
+        assert_eq!(fs::read_to_string(cote).unwrap(), "{ coupé");
+        assert_eq!(registre(&commun), Registre::default());
+    }
+
     #[test]
     fn une_appli_declare_un_modele_sous_le_verrou_qu_elle_tient() {
         let temp = tempfile::tempdir().unwrap();

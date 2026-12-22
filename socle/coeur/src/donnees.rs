@@ -289,7 +289,8 @@ fn creer_neuf(
 /// fil de la fenêtre.
 const PAUSES_REGISTRE: [u64; 5] = [5, 10, 20, 40, 80];
 
-/// Lit un registre du socle (journal, origines des sauvegardes, récents), que l'appelant change puis réécrit en entier.
+/// Lit un registre du socle (journal, origines des sauvegardes, récents, dossier commun), que l'appelant change puis
+/// réécrit en entier.
 /// Seul un fichier absent vaut un registre vide. Abîmé, le registre repart de zéro ; avec `illisible`, il est d'abord
 /// mis de côté sous ce nom, une seule fois : le premier gardé n'est jamais remplacé.
 ///
@@ -317,7 +318,10 @@ pub(crate) fn lire_registre<T: DeserializeOwned + Default>(
 
 /// Le contenu d'un fichier, `None` s'il n'existe pas. Toute autre erreur fait attendre puis relire, le temps de
 /// [`PAUSES_REGISTRE`].
-fn lire_avec_patience(chemin: &Path, mut dormir: impl FnMut(Duration)) -> io::Result<Option<Vec<u8>>> {
+pub(crate) fn lire_avec_patience(
+    chemin: &Path,
+    mut dormir: impl FnMut(Duration),
+) -> io::Result<Option<Vec<u8>>> {
     let mut pauses = PAUSES_REGISTRE.iter();
     loop {
         match fs::read(chemin) {

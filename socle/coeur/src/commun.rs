@@ -15,6 +15,8 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::donnees::lire_avec_patience;
+
 /// Le nom du dossier commun, dans le profil de l'utilisateur.
 pub const NOM: &str = ".Aria";
 
@@ -58,8 +60,10 @@ impl Commun {
 
     /// Le dossier commun d'origine `origine`, ou celui vers lequel il a été déplacé.
     pub fn depuis(origine: &Path) -> Self {
-        let deplace = fs::read_to_string(origine.join(AILLEURS))
+        let deplace = lire_avec_patience(&origine.join(AILLEURS), thread::sleep)
             .ok()
+            .flatten()
+            .and_then(|octets| String::from_utf8(octets).ok())
             .map(|texte| PathBuf::from(texte.trim()))
             .filter(|chemin| chemin.is_absolute());
         Self::a(deplace.unwrap_or_else(|| origine.to_path_buf()))

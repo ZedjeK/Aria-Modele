@@ -577,6 +577,11 @@ pendant 200 ms au plus, puis laissé tel quel : la ligne du moment se perd, pas 
 une fois sous `index.illisible.json`, comme le journal ; les copies restent, sans leur origine. `sauvegardes::lister` ne
 rend que des copies, jamais ce que le socle pose dans `sauvegardes\` pour lui-même.
 
+`reglages.json` et les registres du dossier commun (`usage.json`, `carte-graphique.json`) suivent la même règle, mais leur
+écriture dit son échec : `Reglages::modifier`, `moteurs::declarer_moteur` ou `carte_graphique::declarer` rendent une erreur
+plutôt que d'écrire des valeurs d'usine par-dessus les vraies, ou d'effacer ce que les autres applis ont déclaré. Tant que
+`usage.json` ne se lit pas, `moteurs::effacer` demande la confirmation : on ne sait pas qui se sert du moteur.
+
 ### Fenêtre vide
 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne

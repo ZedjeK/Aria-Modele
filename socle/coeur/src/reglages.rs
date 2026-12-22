@@ -4,7 +4,8 @@
 //! sans emporter les autres) et n'est jamais réécrit sans copie s'il ne se relisait pas tel quel. Une clé que cette
 //! version ne connaît pas y reste. L'appli range ses propres réglages sous la clé `appli`.
 
-use std::fs;
+use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -315,6 +316,14 @@ pub fn declarer_prives() {
     PRIVES.store(true, Ordering::Relaxed);
 }
 
+/// Le texte de `reglages.json`, `None` s'il n'existe pas encore. Un fichier qu'un autre programme tient se relit
+/// quelques instants, puis rend une erreur.
+fn texte_en_place(chemin: &Path) -> io::Result<Option<String>> {
+    let octets = donnees::lire_avec_patience(chemin, std::thread::sleep)?;
+    let texte = octets.map(String::from_utf8).transpose();
+    texte.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 impl Reglages {
     /// Valeurs ramenées dans leurs bornes.
     #[must_use]
@@ -408,9 +417,9 @@ impl Reglages {
 
     /// Lit le fichier ; un fichier absent donne les réglages par défaut, et compte comme intact.
     pub fn lire(dossier: &Dossier) -> Lecture {
-        match fs::read_to_string(dossier.reglages()) {
-            Ok(texte) => Self::lire_json(&texte),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Lecture {
+        match texte_en_place(&dossier.reglages()) {
+            Ok(Some(texte)) => Self::lire_json(&texte),
+            Ok(None) => Lecture {
                 reglages: Self::default(),
                 intacte: true,
             },
@@ -424,6 +433,20 @@ impl Reglages {
     /// Réglages enregistrés ; un champ absent ou illisible prend sa valeur par défaut.
     pub fn charger(dossier: &Dossier) -> Self {
         Self::lire(dossier).reglages
+    }
+
+    /// Les réglages en place, à changer puis à réécrire sous le verrou. Un fichier absent ou abîmé donne ceux par défaut
+    /// (abîmé, il est copié avant d'être remplacé).
+    ///
+    /// # Errors
+    /// Un autre programme tient le fichier. Le prendre pour vide mettrait les réglages par défaut à la place des vrais.
+    fn relire(dossier: &Dossier) -> Result<Self, Erreur> {
+        let chemin = dossier.reglages();
+        match texte_en_place(&chemin) {
+            Ok(texte) => Ok(texte.map_or_else(Self::default, |texte| Self::lire_json(&texte).reglages)),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(Self::default()),
+            Err(e) => Err(Erreur::fichier("lecture de", &chemin, e)),
+        }
     }
 
     /// Enregistre les réglages, assainis, sans jamais laisser un fichier à moitié écrit. Si le fichier en place ne
@@ -440,12 +463,12 @@ impl Reglages {
     }
 
     /// [`Self::enregistrer`], le verrou déjà pris (voir [`Self::verrouiller`]).
-    pub(crate) fn enregistrer_sous_verrou(&self, dossier: &Dossier) -> Result<(), Erreur> {
+    fn enregistrer_sous_verrou(&self, dossier: &Dossier) -> Result<(), Erreur> {
         let chemin = dossier.reglages();
-        let avant: Option<Value> = match fs::read_to_string(&chemin) {
-            Ok(lu) => serde_json::from_str(&lu).ok(),
+        let avant: Option<Value> = match texte_en_place(&chemin) {
+            Ok(Some(lu)) => serde_json::from_str(&lu).ok(),
             // Pas encore de fichier : l'appli tournait sur ses réglages par défaut, le premier changement compte.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default()
+            Ok(None) => Self::default()
                 .vers_json()
                 .ok()
                 .and_then(|texte| serde_json::from_str(&texte).ok()),
@@ -530,12 +553,34 @@ impl Reglages {
     /// (`enregistrer`, `modifier`) : le verrou n'est pas repris deux fois, l'appel resterait bloqué.
     ///
     /// # Errors
-    /// Les mêmes que [`Self::enregistrer`].
+    /// Les mêmes que [`Self::enregistrer`], et un fichier qu'un autre programme tient : `changer` n'est alors pas appelé.
     pub fn modifier(dossier: &Dossier, changer: impl FnOnce(&mut Self)) -> Result<Self, Erreur> {
         let _verrou = Self::verrouiller();
-        let mut reglages = Self::charger(dossier);
+        let mut reglages = Self::relire(dossier)?;
         changer(&mut reglages);
         let reglages = reglages.assaini();
+        reglages.enregistrer_sous_verrou(dossier)?;
+        Ok(reglages)
+    }
+
+    /// Enregistre les réglages que la fenêtre envoie, d'un seul tenant comme [`Self::modifier`]. Avec `avant`, ce qu'elle
+    /// avait lu, seuls ses changements s'écrivent : le reste du fichier est gardé. Renvoie les réglages tels qu'écrits.
+    ///
+    /// # Errors
+    /// Les mêmes que [`Self::modifier`].
+    #[cfg(feature = "fenetre")]
+    pub(crate) fn enregistrer_depuis_la_fenetre(
+        self,
+        avant: Option<Self>,
+        dossier: &Dossier,
+    ) -> Result<Self, Erreur> {
+        let _verrou = Self::verrouiller();
+        let mut reglages = self.assaini();
+        if let Some(avant) = avant {
+            reglages = Self::fusionner(&avant.assaini(), &reglages, &Self::relire(dossier)?)
+                .map_err(|e| Erreur::fichier("préparation de", &dossier.reglages(), e.into()))?
+                .assaini();
+        }
         reglages.enregistrer_sous_verrou(dossier)?;
         Ok(reglages)
     }
@@ -630,6 +675,8 @@ fn fusionner_valeurs(avant: &Value, nouveau: &Value, actuel: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -1073,6 +1120,54 @@ mod tests {
         assert!(Reglages::modifier(&dossier, |reglages| reglages.assistant_vu = true).is_err());
         drop(tenu);
         assert_eq!(fs::read_to_string(dossier.reglages()).unwrap(), texte);
+    }
+
+    /// Tenu à la lecture, libre à l'écriture : les réglages d'usine passaient par-dessus les vrais, sans copie.
+    #[cfg(windows)]
+    #[test]
+    fn des_reglages_tenus_un_instant_ne_reviennent_pas_a_zero() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let texte = r#"{ "format": 1, "notifications": false }"#;
+        fs::write(dossier.reglages(), texte).unwrap();
+        let mut tenu = Some(donnees::tenir(&dossier.reglages()).unwrap());
+        let change = Reglages::modifier(&dossier, |reglages| {
+            drop(tenu.take());
+            reglages.assistant_vu = true;
+        });
+        assert!(change.is_err(), "{change:?}");
+        drop(tenu);
+        assert_eq!(fs::read_to_string(dossier.reglages()).unwrap(), texte);
+    }
+
+    /// La fenêtre envoie ce qu'elle avait lu et ce qu'elle veut : seule la différence s'écrit, et rien si le fichier est
+    /// tenu.
+    #[cfg(all(windows, feature = "fenetre"))]
+    #[test]
+    fn la_fenetre_n_ecrit_que_ses_changements_et_rien_sur_un_fichier_tenu() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let texte = r#"{ "format": 1, "notifications": false }"#;
+        fs::write(dossier.reglages(), texte).unwrap();
+        // Ouverte pendant que le fichier était tenu, elle montre les réglages par défaut.
+        let avant = Reglages::default();
+        let voulus = Reglages {
+            assistant_vu: true,
+            ..avant.clone()
+        };
+        let envoyer = || {
+            let (voulus, avant) = (voulus.clone(), avant.clone());
+            voulus.enregistrer_depuis_la_fenetre(Some(avant), &dossier)
+        };
+        let tenu = donnees::tenir(&dossier.reglages()).unwrap();
+        assert!(envoyer().is_err());
+        drop(tenu);
+        assert_eq!(fs::read_to_string(dossier.reglages()).unwrap(), texte);
+        let ecrits = envoyer().unwrap();
+        assert!(ecrits.assistant_vu && !ecrits.notifications);
+        assert_eq!(Reglages::charger(&dossier), ecrits);
     }
 
     /// Une version plus récente ajoute un réglage sans changer le numéro de format : revenir à celle-ci le garde.
