@@ -44,6 +44,13 @@ aussi s'ils chiffrent avec la vraie DPAPI.
 **Moteur d'une appli lancée en administrateur** : `moteurs::a_lancer` refuse le dossier commun à une appli élevée.
 Donne-lui `fenetre::installation::est_eleve()`, sans fonction en option, jamais `false` en dur.
 
+**Dossier commun et verrous** : `Commun::verrouiller` est un verrou court, le temps de relire un fichier, de le
+changer et de l'écrire. Ne le tiens jamais pendant un téléchargement ni un essai : aucune autre appli n'écrirait
+pendant ce temps. Il attend 3 secondes au plus qu'une autre appli le rende, et part avec son processus, même tué. Un
+moteur a son propre verrou, que `moteurs::mettre_a_jour` et `moteurs::effacer` prennent seuls : les autres applis
+écrivent pendant qu'il s'installe. Une version dont l'essai n'a pas abouti n'est ni choisie ni « déjà là » :
+l'installation suivante la retire et recommence.
+
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
 L'entrée de `Run` porte le nom de l'exe, et Windows ne distingue pas les majuscules : l'ancienne version d'une
