@@ -3,14 +3,15 @@
 //! dossier n'est jamais modifié. Ce qui n'a pas pu être repris est noté et dit (contrat, « Reprise des données »).
 //!
 //! Un ancien dossier qui garde des modèles ou un moteur ne se double pas : l'appli les laisse sur place
-//! ([`une_fois_sans`]), et le bilan les nomme. Une appli qui convertit ses données elle-même note ce qu'elle a fait
-//! ([`noter`]), sans copie du dossier.
+//! ([`une_fois_sans`]), et le bilan les nomme. Il nomme aussi les liens et les jonctions, que la copie ne suit pas. Une
+//! appli qui convertit ses données elle-même note ce qu'elle a fait ([`noter`]), sans copie du dossier.
 //!
 //! **Une seule fois**, quoi qu'il arrive : rejouée, la reprise écraserait des données neuves. Le témoin s'écrit donc avant
 //! que l'appli reprenne quoi que ce soit, à l'état « commencée », puis se complète ; et une trace va dans
 //! `reglages.json`, pour survivre à un ménage de `sauvegardes\`. Seule l'absence des deux vaut « pas faite ». Une
 //! reprise coupée en route n'est pas recommencée : rien ne dit ce qui avait déjà été repris. L'utilisateur l'apprend, et
-//! la copie de l'ancien dossier reste.
+//! la copie de l'ancien dossier reste. Coupée plus tôt, pendant la copie, elle repart de zéro : la moitié de copie, qui
+//! porte encore sa marque, est retirée avant.
 
 use std::fs;
 use std::io;
@@ -18,7 +19,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::donnees::{self, FICHIER_JOURNAL, FICHIER_REGLAGES};
+use crate::donnees::{
+    self, DOSSIER_CACHE, DOSSIER_PROGRAMME, DOSSIER_SAUVEGARDES, FICHIER_JOURNAL, FICHIER_REGLAGES,
+};
 use crate::{Dossier, installation, journal, reglages};
 
 /// Le témoin de la reprise, dans `sauvegardes\` : sa présence dit qu'elle a eu lieu, ou commencé.
@@ -30,6 +33,15 @@ const REPRIS_SANS_LISTE: &str =
     "peut-être une partie des données, ou toutes : la fin de la reprise n'a pas été notée";
 const PEUT_MANQUER: &str = "ce qui manque peut-être : la reprise n'est pas recommencée, pour ne rien écraser";
 
+/// Le début du nom d'une copie de l'ancien dossier, dans `sauvegardes\` ; la date suit.
+const PREFIXE_COPIE: &str = "reprise-";
+
+/// La marque d'une copie pas encore complète, dans la copie même : un arrêt en route l'y laisse.
+const COPIE_EN_COURS: &str = ".aria-copie-en-cours";
+
+/// Combien de liens le bilan nomme ; il compte les autres.
+const LIENS_NOMMES: usize = 10;
+
 /// Ce que la reprise a fait.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +52,8 @@ pub struct Bilan {
     pub copie: String,
     /// Ce qui a été repris, une ligne par élément.
     pub repris: Vec<String>,
-    /// Ce qui n'a pas pu l'être, avec la raison ; puis ce que la copie a laissé sur place ([`une_fois_sans`]).
+    /// Ce qui n'a pas pu l'être, avec la raison ; puis ce que la copie a laissé sur place ([`une_fois_sans`]), liens
+    /// compris.
     pub non_repris: Vec<String>,
 }
 
@@ -122,10 +135,11 @@ fn est_exclu(fichier: &Path, exclus: &[String]) -> bool {
 
 /// Copie un dossier et tout ce qu'il contient, sauf les dossiers et fichiers de `exclus` (sous leur forme comparable,
 /// voir `installation::chemin_comparable`) et tout dossier qui contient `vers` : sinon la copie se recopierait sans fin.
-/// Les liens ne sont pas suivis.
-pub(crate) fn copier_dossier(de: &Path, vers: &Path, exclus: &[String]) -> io::Result<()> {
+/// Les liens et les jonctions ne sont ni suivis, ni copiés : elle les rend.
+pub(crate) fn copier_dossier(de: &Path, vers: &Path, exclus: &[String]) -> io::Result<Vec<PathBuf>> {
     fs::create_dir_all(vers)?;
     let destination = installation::chemin_comparable(vers);
+    let mut liens = Vec::new();
     for entree in fs::read_dir(de)? {
         let entree = entree?;
         let genre = entree.file_type()?;
@@ -135,12 +149,14 @@ pub(crate) fn copier_dossier(de: &Path, vers: &Path, exclus: &[String]) -> io::R
             if exclus.contains(&source) || est_dans(&destination, &source) {
                 continue;
             }
-            copier_dossier(&entree.path(), &cible, exclus)?;
+            liens.extend(copier_dossier(&entree.path(), &cible, exclus)?);
+        } else if genre.is_symlink() {
+            liens.push(entree.path());
         } else if genre.is_file() && !est_exclu(&entree.path(), exclus) {
             fs::copy(entree.path(), &cible)?;
         }
     }
-    Ok(())
+    Ok(liens)
 }
 
 /// Ce que la copie laisse de côté. Reprise sur place (l'ancien dossier est le dossier de données lui-même, comme
@@ -162,8 +178,8 @@ fn exclus(dossier: &Dossier, ancien: &Path) -> Vec<String> {
     .collect()
 }
 
-/// Copie l'ancien dossier dans `copie`, sans les éléments de sa racine nommés dans `sans`, et rend le nom de ceux qui
-/// y sont, tel qu'il est sur le disque.
+/// Copie l'ancien dossier dans `copie`, sans les éléments de sa racine nommés dans `sans`. Rend ce qui n'est pas dans
+/// la copie, une ligne par élément : ceux-là, sous leur nom sur le disque, puis les liens.
 fn copier_sans(dossier: &Dossier, ancien: &Path, copie: &Path, sans: &[&str]) -> io::Result<Vec<String>> {
     let sans: Vec<String> = sans.iter().map(|nom| nom.to_lowercase()).collect();
     let mut ecartes = exclus(dossier, ancien);
@@ -171,18 +187,55 @@ fn copier_sans(dossier: &Dossier, ancien: &Path, copie: &Path, sans: &[&str]) ->
     for entree in fs::read_dir(ancien)? {
         let entree = entree?;
         let nom = entree.file_name().to_string_lossy().into_owned();
-        if !sans.contains(&nom.to_lowercase()) {
-            continue;
-        }
-        // La copie ne suit pas les liens : en écarter un, sous sa forme canonisée, écarterait sa cible.
-        if !entree.file_type()?.is_symlink() {
+        // Un lien se dit avec les autres : l'écarter ici, sous sa forme canonisée, écarterait sa cible.
+        if sans.contains(&nom.to_lowercase()) && !entree.file_type()?.is_symlink() {
             ecartes.push(installation::chemin_comparable(&entree.path()));
+            laisses.push(format!("« {nom} » : laissé sur place, hors de la copie"));
         }
-        laisses.push(nom);
     }
     laisses.sort();
-    copier_dossier(ancien, copie, &ecartes)?;
+    let mut liens = copier_dossier(ancien, copie, &ecartes)?;
+    if installation::meme_dossier(ancien, dossier.racine()) {
+        // Un dossier que le socle gère peut être un lien lui aussi : rien à en dire. Son nom suffit à le reconnaître,
+        // sans ouvrir sa cible : un disque réseau absent ferait attendre le lancement.
+        liens.retain(|lien| {
+            let nom = lien.strip_prefix(ancien).unwrap_or(lien).as_os_str();
+            ![DOSSIER_SAUVEGARDES, DOSSIER_CACHE, DOSSIER_PROGRAMME]
+                .iter()
+                .any(|gere| nom.eq_ignore_ascii_case(gere))
+        });
+    }
+    laisses.extend(dire_les_liens(ancien, liens));
     Ok(laisses)
+}
+
+/// Une ligne par lien laissé de côté, avec l'endroit où il mène s'il se lit. Les plus proches de la racine d'abord, ce
+/// sont eux qui cachent le plus (des modèles sur un autre disque) ; au-delà de [`LIENS_NOMMES`], leur nombre.
+fn dire_les_liens(ancien: &Path, mut liens: Vec<PathBuf>) -> Vec<String> {
+    liens.sort_by_cached_key(|lien| (lien.components().count(), lien.clone()));
+    let mut lignes: Vec<String> = liens
+        .iter()
+        .take(LIENS_NOMMES)
+        .map(|lien| {
+            let nom = lien.strip_prefix(ancien).unwrap_or(lien).display();
+            let vers = ou_mene(lien).map_or_else(String::new, |cible| format!(" vers {}", cible.display()));
+            format!("« {nom} » : lien{vers}, laissé sur place, hors de la copie")
+        })
+        .collect();
+    match liens.len().saturating_sub(LIENS_NOMMES) {
+        0 => {}
+        1 => lignes.push("et 1 autre lien, laissé sur place, hors de la copie".to_owned()),
+        autres => lignes.push(format!(
+            "et {autres} autres liens, laissés sur place, hors de la copie"
+        )),
+    }
+    lignes
+}
+
+/// Où mène un lien ou une jonction, s'il se lit. Un lien relatif part du dossier où il est.
+fn ou_mene(lien: &Path) -> Option<PathBuf> {
+    let cible = fs::read_link(lien).ok()?;
+    std::path::absolute(lien.parent()?.join(cible)).ok()
 }
 
 /// Les noms que la reprise laisse sur place ([`une_fois_sans`], `Appli::reprendre_sans`) sont-ils acceptables ? Un nom
@@ -271,17 +324,32 @@ pub fn une_fois_sans(
         }
     }
     if ancien.is_dir() {
+        let coupees = retirer_les_copies_coupees(dossier);
         let horodatage = crate::maintenant().unix_timestamp();
-        let copie: PathBuf = dossier.sauvegardes().join(format!("reprise-{horodatage}"));
+        let copie: PathBuf = dossier.sauvegardes().join(format!("{PREFIXE_COPIE}{horodatage}"));
         bilan.copie = copie.display().to_string();
+        // Un dossier neuf : le retirer, ici ou au prochain lancement, n'emporte rien d'autre que cette copie.
+        fs::create_dir_all(dossier.sauvegardes())
+            .and_then(|()| fs::create_dir(&copie))
+            .map_err(|e| format!("l'ancien dossier n'a pas pu être copié : {e}"))?;
         let laisses = commencer(dossier, ancien, &copie, sans, &bilan).inspect_err(|_| {
             // Pas de copie sans reprise : celle-ci est retentée au prochain lancement, et en laisserait une de plus à
             // chaque fois.
-            let _ = fs::remove_dir_all(&copie);
+            let _ = retirer_copie(&copie);
         })?;
         reprendre(&copie, dossier, &mut bilan);
         // Après l'appli, qui peut avoir posé sa propre liste : ce qui n'est pas dans la copie se dit toujours.
         bilan.non_repris.extend(laisses);
+        // Le journal aussi attend : sur place, celui de l'ancienne version n'est réécrit qu'une fois copié et repris.
+        for ligne in coupees {
+            journal::consigner(dossier, "reprise", &ligne);
+        }
+    } else if let Some(coupee) = copies_coupees(dossier).pop() {
+        // L'ancien dossier a disparu depuis : cette moitié est peut-être tout ce qui en reste. Elle est gardée et dite.
+        bilan.copie = coupee.display().to_string();
+        bilan.non_repris.push(
+            "l'ancien dossier : il n'est plus là, et sa copie, coupée en route, est incomplète".to_owned(),
+        );
     }
     let resume = if bilan.copie.is_empty() {
         format!("rien à reprendre ({} n'existe pas)", bilan.ancien)
@@ -372,6 +440,75 @@ pub(crate) fn au_lancement(
     ))
 }
 
+/// Remplit une copie neuve par `remplir`. Tant qu'elle n'est pas complète, elle porte la marque [`COPIE_EN_COURS`], que
+/// ce processus tient : un arrêt en route la laisse, libre, et le lancement suivant sait que la copie est incomplète.
+fn marquer_en_cours<T>(copie: &Path, remplir: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    let marque = copie.join(COPIE_EN_COURS);
+    let mut neuve = fs::File::options();
+    neuve.write(true).create_new(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut neuve, 0);
+    let tenue = neuve.open(&marque)?;
+    let rempli = remplir()?;
+    drop(tenue);
+    // Un antivirus peut la garder : elle ne gêne pas, le témoin qui s'écrit ensuite dit que cette copie a servi.
+    let _ = fs::remove_file(&marque);
+    Ok(rempli)
+}
+
+/// Les copies qu'un arrêt a laissées à moitié faites : elles portent leur marque, et plus aucun processus ne la tient.
+/// Un dossier sans marque n'en est jamais une : ce peut être la copie entière d'un socle d'avant, dont le témoin a été
+/// effacé, ou un dossier de l'appli.
+fn copies_coupees(dossier: &Dossier) -> Vec<PathBuf> {
+    let Ok(entrees) = fs::read_dir(dossier.sauvegardes()) else {
+        return Vec::new();
+    };
+    entrees
+        .flatten()
+        .filter(|entree| {
+            entree.file_name().to_string_lossy().starts_with(PREFIXE_COPIE)
+                && entree.file_type().is_ok_and(|genre| genre.is_dir())
+        })
+        .map(|entree| entree.path())
+        .filter(|copie| fs::File::open(copie.join(COPIE_EN_COURS)).is_ok())
+        .collect()
+}
+
+/// Retire les copies coupées, et rend ce que le journal doit en dire. Seulement avant de refaire la copie : l'ancien
+/// dossier est là, et aucun témoin n'en cite une.
+fn retirer_les_copies_coupees(dossier: &Dossier) -> Vec<String> {
+    copies_coupees(dossier)
+        .iter()
+        .map(|copie| match retirer_copie(copie) {
+            Ok(()) => format!(
+                "une copie coupée en route à un lancement précédent est retirée : {}",
+                copie.display()
+            ),
+            Err(e) => format!(
+                "une copie coupée en route n'a pas pu être retirée, tu peux la supprimer : {} : {e}",
+                copie.display()
+            ),
+        })
+        .collect()
+}
+
+/// Retire une copie, et sa marque en dernier : si elle ne part pas en entier, elle reste reconnaissable.
+fn retirer_copie(copie: &Path) -> io::Result<()> {
+    let marque = copie.join(COPIE_EN_COURS);
+    for entree in fs::read_dir(copie)? {
+        let entree = entree?;
+        if entree.path() == marque {
+            continue;
+        }
+        if entree.file_type()?.is_dir() {
+            fs::remove_dir_all(entree.path())?;
+        } else {
+            fs::remove_file(entree.path())?;
+        }
+    }
+    fs::remove_dir_all(copie)
+}
+
 /// Copie l'ancien dossier dans `copie`, puis écrit le témoin d'une reprise commencée : avant que l'appli reprenne quoi que
 /// ce soit, sinon un arrêt en route ferait rejouer la reprise. Rend ce que la copie laisse de côté, une ligne par élément.
 fn commencer(
@@ -381,11 +518,8 @@ fn commencer(
     sans: &[&str],
     bilan: &Bilan,
 ) -> Result<Vec<String>, String> {
-    let laisses: Vec<String> = copier_sans(dossier, ancien, copie, sans)
-        .map_err(|e| format!("l'ancien dossier n'a pas pu être copié : {e}"))?
-        .iter()
-        .map(|nom| format!("« {nom} » : laissé sur place, hors de la copie"))
-        .collect();
+    let laisses = marquer_en_cours(copie, || copier_sans(dossier, ancien, copie, sans))
+        .map_err(|e| format!("l'ancien dossier n'a pas pu être copié : {e}"))?;
     let mut commencee = bilan.clone();
     commencee.repris.push(REPRIS_SANS_LISTE.to_owned());
     commencee.non_repris.push(PEUT_MANQUER.to_owned());
@@ -652,20 +786,26 @@ mod tests {
         );
     }
 
+    /// Une jonction, comme celle d'un utilisateur qui a mis ses modèles sur un autre disque.
+    #[cfg(windows)]
+    fn jonction(lien: &Path, cible: &Path) {
+        let sortie = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(lien)
+            .arg(cible)
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "{sortie:?}");
+    }
+
     /// La copie ne suit pas les liens. Un lien laissé de côté ne doit pas emporter sa cible, qu'un autre chemin de
-    /// l'ancien dossier copie.
+    /// l'ancien dossier copie ; et il se dit une seule fois.
     #[cfg(windows)]
     #[test]
     fn laisser_un_lien_n_ecarte_pas_sa_cible() {
         let (_t, dossier, ancien) = ancien_avec_modeles();
         let lien = ancien.join("raccourci");
-        let sortie = std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .arg(&lien)
-            .arg(ancien.join("moteurs"))
-            .output()
-            .unwrap();
-        assert!(sortie.status.success(), "{sortie:?}");
+        jonction(&lien, &ancien.join("moteurs"));
         let bilan = une_fois_sans(&dossier, &ancien, &["raccourci"], |copie, _, _| {
             assert!(copie.join("moteurs").join("serveur.exe").is_file());
             assert!(!copie.join("raccourci").exists());
@@ -674,10 +814,95 @@ mod tests {
         .unwrap();
         assert_eq!(
             bilan.non_repris,
-            ["« raccourci » : laissé sur place, hors de la copie"]
+            [format!(
+                "« raccourci » : lien vers {}, laissé sur place, hors de la copie",
+                ancien.join("moteurs").display()
+            )]
         );
         // Retire la jonction seule, jamais sa cible.
         fs::remove_dir(&lien).unwrap();
+    }
+
+    /// Sans un mot, l'utilisateur croirait ses modèles copiés.
+    #[cfg(windows)]
+    #[test]
+    fn un_lien_est_dit_avec_l_endroit_ou_il_mene() {
+        let (temp, dossier, ancien) = ancien_avec_modeles();
+        let autre_disque = temp.path().join("autre disque");
+        fs::create_dir(&autre_disque).unwrap();
+        fs::write(autre_disque.join("gros.gguf"), "lourd").unwrap();
+        fs::create_dir(ancien.join("data")).unwrap();
+        jonction(&ancien.join("data").join("gguf"), &autre_disque);
+        let bilan = une_fois(&dossier, &ancien, |copie, _, _| {
+            assert!(copie.join("data").is_dir());
+            assert!(
+                !copie.join("data").join("gguf").exists(),
+                "un lien ne se suit pas"
+            );
+        })
+        .unwrap()
+        .unwrap();
+        let ligne = format!(
+            r"« data\gguf » : lien vers {}, laissé sur place, hors de la copie",
+            autre_disque.display()
+        );
+        assert_eq!(bilan.non_repris, std::slice::from_ref(&ligne));
+        assert_eq!(super::bilan(&dossier), Some(bilan), "le témoin le dit aussi");
+        let lignes = lignes_du_journal(&dossier);
+        assert!(lignes.contains(&format!("non repris : {ligne}")), "{lignes:?}");
+    }
+
+    /// Un tas de liens (des paquets) ne noie ni le bilan, ni le lien qui compte : les plus proches de la racine
+    /// d'abord, et la liste s'arrête.
+    #[cfg(windows)]
+    #[test]
+    fn au_dela_de_dix_liens_le_bilan_dit_combien_il_en_reste() {
+        let (_t, dossier, ancien) = ancien_avec_modeles();
+        let paquets = ancien.join("data").join("paquets");
+        fs::create_dir_all(&paquets).unwrap();
+        for numero in 1..=11 {
+            jonction(&paquets.join(format!("p{numero:02}")), &ancien.join("moteurs"));
+        }
+        jonction(&ancien.join("zz-gguf"), &ancien.join("Modeles"));
+        let bilan = une_fois(&dossier, &ancien, |_, _, _| {}).unwrap().unwrap();
+        assert_eq!(bilan.non_repris.len(), 11, "{bilan:?}");
+        assert!(
+            bilan.non_repris[0].starts_with("« zz-gguf » : lien vers "),
+            "{bilan:?}"
+        );
+        assert!(
+            bilan.non_repris[9].starts_with(r"« data\paquets\p09 » : lien vers "),
+            "{bilan:?}"
+        );
+        assert_eq!(
+            bilan.non_repris[10],
+            "et 2 autres liens, laissés sur place, hors de la copie"
+        );
+    }
+
+    /// Un lien d'un genre que Windows ne sait pas relire, ou disparu entre-temps.
+    #[test]
+    fn un_lien_qui_ne_se_lit_pas_est_nomme_quand_meme() {
+        let ancien = Path::new("ancien");
+        assert_eq!(
+            dire_les_liens(ancien, vec![ancien.join("gguf")]),
+            ["« gguf » : lien, laissé sur place, hors de la copie"]
+        );
+    }
+
+    /// Sur place, un dossier que le socle gère peut être un lien (un cache sur un autre disque) : il ne se reprend pas,
+    /// il n'y a rien à en dire.
+    #[cfg(windows)]
+    #[test]
+    fn sur_place_un_lien_que_le_socle_gere_ne_se_dit_pas() {
+        let (temp, dossier) = dossier_neuf();
+        let autre_disque = temp.path().join("autre disque");
+        fs::create_dir(&autre_disque).unwrap();
+        fs::remove_dir(dossier.cache()).unwrap();
+        jonction(&dossier.cache(), &autre_disque);
+        let racine = dossier.racine().to_path_buf();
+        let bilan = une_fois(&dossier, &racine, |_, _, _| {}).unwrap().unwrap();
+        assert!(bilan.non_repris.is_empty(), "{bilan:?}");
     }
 
     /// Sur place, l'appli peut créer pendant la reprise un dossier qu'elle a déclaré : il n'était pas dans l'ancienne
@@ -992,6 +1217,127 @@ mod tests {
         // Et le ménage ne la fait pas repartir de zéro non plus.
         vider_les_sauvegardes(&dossier);
         assert_eq!(au_lancement(&dossier, &ancien, &[], jamais), None);
+    }
+
+    /// Le PC s'éteint pendant la copie de l'ancien dossier : une moitié reste, avec des fichiers en lecture seule.
+    fn couper_la_copie(dossier: &Dossier) -> PathBuf {
+        let copie = dossier.sauvegardes().join("reprise-1797000000");
+        let coupure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fs::create_dir(&copie).unwrap();
+            marquer_en_cours(&copie, || -> io::Result<()> {
+                fs::create_dir(copie.join("sous"))?;
+                for seul in [copie.join("lu.txt"), copie.join("sous").join("lu.txt")] {
+                    fs::write(&seul, "a")?;
+                    let mut droits = fs::metadata(&seul)?.permissions();
+                    droits.set_readonly(true);
+                    fs::set_permissions(&seul, droits)?;
+                }
+                panic!("coupée en route");
+            })
+        }));
+        assert!(coupure.is_err());
+        copie
+    }
+
+    #[test]
+    fn une_copie_coupee_en_route_est_retiree_puis_refaite() {
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        let coupee = couper_la_copie(&dossier);
+        let bilan = une_fois(&dossier, &ancien, reprendre_la_note).unwrap().unwrap();
+        assert!(!coupee.exists(), "la moitié de copie est retirée");
+        let copie = Path::new(&bilan.copie);
+        assert!(copie.join("note.txt").is_file(), "une copie entière la remplace");
+        assert!(!copie.join(COPIE_EN_COURS).exists(), "et ne porte plus la marque");
+        let lignes = lignes_du_journal(&dossier);
+        assert!(
+            lignes
+                .iter()
+                .any(|l| l.contains("retirée") && l.contains(&coupee.display().to_string())),
+            "{lignes:?}"
+        );
+    }
+
+    /// Sur place, le journal de l'ancienne version est celui du dossier : dire le retrait avant le remplacerait.
+    #[test]
+    fn sur_place_le_retrait_se_dit_une_fois_l_ancien_journal_repris() {
+        let (_t, dossier) = dossier_neuf();
+        couper_la_copie(&dossier);
+        let ancien_journal = dossier.racine().join(FICHIER_JOURNAL);
+        fs::write(&ancien_journal, "d'un autre format").unwrap();
+        let racine = dossier.racine().to_path_buf();
+        une_fois(&dossier, &racine, |copie, _, _| {
+            for journal in [&ancien_journal, &copie.join(FICHIER_JOURNAL)] {
+                assert_eq!(fs::read_to_string(journal).unwrap(), "d'un autre format");
+            }
+        })
+        .unwrap()
+        .unwrap();
+        let lignes = lignes_du_journal(&dossier);
+        assert!(lignes.iter().any(|l| l.contains("est retirée")), "{lignes:?}");
+    }
+
+    /// Rien ne dit qu'elles sont incomplètes, ni que la reprise les a écrites : la copie d'un socle d'avant dont le
+    /// témoin a été effacé, un dossier que l'appli nomme pareil.
+    #[test]
+    fn une_copie_sans_marque_n_est_jamais_retiree() {
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        let gardes =
+            ["reprise-1766400000", "reprise-souvenirs-0.27"].map(|nom| dossier.sauvegardes().join(nom));
+        for garde in &gardes {
+            fs::create_dir(garde).unwrap();
+            fs::write(garde.join("a.txt"), "a").unwrap();
+        }
+        une_fois(&dossier, &ancien, reprendre_la_note).unwrap().unwrap();
+        for garde in &gardes {
+            assert!(garde.join("a.txt").is_file(), "{}", garde.display());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_copie_qu_un_autre_processus_ecrit_encore_n_est_pas_retiree() {
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        let copie = couper_la_copie(&dossier);
+        // Tenue, comme par le processus qui la remplit.
+        let _tenue = tenir(&copie.join(COPIE_EN_COURS));
+        une_fois(&dossier, &ancien, reprendre_la_note).unwrap().unwrap();
+        assert!(copie.join("sous").join("lu.txt").is_file());
+    }
+
+    /// Un fichier tenu dans la moitié de copie : elle ne part pas en entier. La reprise se fait quand même, la moitié
+    /// reste reconnaissable, et le journal dit où elle est.
+    #[cfg(windows)]
+    #[test]
+    fn une_copie_coupee_qui_ne_part_pas_garde_sa_marque_et_se_dit() {
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        let coupee = couper_la_copie(&dossier);
+        let _tenu = tenir(&coupee.join("sous").join("lu.txt"));
+        let bilan = une_fois(&dossier, &ancien, reprendre_la_note).unwrap().unwrap();
+        assert_eq!(bilan.repris, ["la note"]);
+        assert!(coupee.join(COPIE_EN_COURS).is_file());
+        let lignes = lignes_du_journal(&dossier);
+        assert!(
+            lignes.iter().any(|l| l.contains("n'a pas pu être retirée")),
+            "{lignes:?}"
+        );
+    }
+
+    /// L'ancien dossier a disparu entre-temps : la moitié de copie est peut-être tout ce qui en reste.
+    #[test]
+    fn sans_l_ancien_dossier_la_copie_coupee_reste_et_se_dit() {
+        let (temp, dossier) = dossier_neuf();
+        let coupee = couper_la_copie(&dossier);
+        let disparu = temp.path().join("ancien");
+        let bilan = une_fois(&dossier, &disparu, jamais).unwrap().unwrap();
+        assert_eq!(
+            bilan.copie,
+            coupee.display().to_string(),
+            "l'assistant dit où elle est"
+        );
+        assert!(bilan.repris.is_empty());
+        assert!(bilan.non_repris[0].contains("n'est plus là"), "{bilan:?}");
+        assert_eq!(une_fois(&dossier, &disparu, jamais), Ok(None));
+        assert!(coupee.join("sous").join("lu.txt").is_file());
     }
 
     /// Un retour à la version d'avant : son socle ne connaît pas une reprise commencée, et ne doit pas la rejouer.

@@ -407,6 +407,9 @@ dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
 - Une reprise coupée en route (panne, PC éteint) n'est pas recommencée : rien ne dit ce qui avait déjà été repris. Au
   lancement suivant, une boîte et l'assistant disent qu'il peut manquer des données, et où est la copie de l'ancien
   dossier.
+- Coupée plus tôt, pendant la copie de l'ancien dossier, elle repart de zéro au lancement suivant, qui retire d'abord la
+  moitié de copie. Elle se reconnaît à sa marque, `.aria-copie-en-cours` : sans elle (la copie d'un socle d'avant, un
+  dossier de l'appli), rien n'est retiré. Si l'ancien dossier n'est plus là, la moitié reste, et l'assistant le dit.
 - Pour la rejouer pendant un essai, appli fermée : efface `sauvegardes\reprise.json` et passe `donneesReprises` à
   `false`, ou pars d'un dossier de données vide.
 
@@ -424,6 +427,11 @@ Appli::new(contexte, commandes)
 - Ce qui est laissé n'est ni copié ni modifié, et `reprendre` ne le trouve pas dans la copie. L'assistant et le journal le
   nomment parmi ce qui n'est pas repris (`« modeles » : laissé sur place, hors de la copie`).
 - Hors de la fenêtre (un test, un outil) : `reprise::une_fois_sans`.
+
+**Les liens ne se copient pas.** Un lien ou une jonction de l'ancien dossier (des modèles mis sur un autre disque) n'est
+ni suivi, ni copié. L'assistant et le journal le nomment aussi, avec l'endroit où il mène
+(`« data\modeles » : lien vers D:\Modeles, laissé sur place, hors de la copie`) : dix au plus, les plus proches de la
+racine d'abord, puis le nombre des autres.
 
 **Convertir ses données soi-même.** Une appli qui ne passe pas par `Appli::reprendre` note ce qu'elle a fait ; sans ce
 témoin, « Ranger l'ancienne version » ne se propose jamais :
