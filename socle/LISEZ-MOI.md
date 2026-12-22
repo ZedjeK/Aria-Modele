@@ -465,7 +465,9 @@ annulerait ce plancher.
 
 Pour rendre encore de la place au contenu, `serree: true` réduit les marges et les écarts de la page, et
 `<Panneau titre="Document" titreCache>` ne montre plus son titre quand un onglet le dit déjà ; les lecteurs d'écran le
-lisent toujours.
+lisent toujours. Dans un volet étroit, `<SousOnglets {onglets} bind:actif serree />` réduit les marges des onglets : six
+tiennent sur deux rangées dans 360 px. Au clavier, Tab s'arrête sur l'onglet ouvert, et les flèches, Début et Fin en
+ouvrent un autre.
 
 ```svelte
 <ZoneDepot texte="Dépose ton document ici" deposer={ouvrir} etire>

@@ -8,7 +8,9 @@
 // - les pastilles ne passent pas sous les boutons de la fenêtre, et le chemin garde une place lisible ;
 // - chaque case à cocher garde la première ligne de son texte à côté d'elle ;
 // - les boutons d'une ligne de raccourci restent sur la même ligne ;
-// - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
+// - le fond de chaque sous-onglet remplit son bouton, son nom tient sur une ligne et ne touche pas l'encoche ;
+// - serrés dans un volet de 360 px, six sous-onglets tiennent sur deux rangées ;
+// - au clavier, les flèches, Début et Fin passent d'un sous-onglet à l'autre, et Tab n'en visite qu'un ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
@@ -150,7 +152,16 @@ function mesurer() {
     const vide = onglet.getBoundingClientRect().height - fond.getBoundingClientRect().height;
     if (vide > 3) problemes.push(`sous-onglet « ${fond.textContent} » : ${Math.round(vide)} px de barres autour du fond`);
     if (fond.getBoundingClientRect().height > 50) problemes.push(`sous-onglet « ${fond.textContent} » sur deux lignes`);
+    // L'encoche coupe le coin haut droit sur 10 px : la distance du coin du texte à cette diagonale.
+    const plage = document.createRange();
+    plage.selectNodeContents(fond);
+    const [texte, cadre] = [plage.getBoundingClientRect(), fond.getBoundingClientRect()];
+    const ecart = (cadre.right - 10 + (texte.top - cadre.top) - texte.right) / Math.SQRT2;
+    if (ecart < 4) problemes.push(`sous-onglet « ${fond.textContent} » à ${ecart.toFixed(1)} px de son encoche`);
   }
+  const serres = document.querySelectorAll('.volet .onglet');
+  const rangees = new Set([...serres].map((o) => Math.round(o.getBoundingClientRect().top))).size;
+  if (rangees > 2) problemes.push(`${serres.length} sous-onglets serrés sur ${rangees} rangées`);
 
   // Les règles de Tauri (drag.js) : un élément cliquable sans l'attribut bloque ; "deep" attrape tout le sous-arbre ;
   // l'attribut nu n'attrape que l'élément lui-même.
@@ -218,6 +229,33 @@ async function mesurerFocus(page) {
     }
   }
   return [];
+}
+
+/** Au clavier : ce que le rôle « tablist » promet, à partir du premier sous-onglet, ouvert. */
+async function mesurerOnglets(page) {
+  const problemes = [];
+  const liste = page.locator('.onglets').first();
+  const noms = await liste.getByRole('tab').allTextContents();
+  await liste.getByRole('tab').first().focus();
+  for (const [touche, attendu] of [
+    ['ArrowRight', noms[1]],
+    ['End', noms.at(-1)],
+    ['ArrowRight', noms[0]],
+    ['ArrowLeft', noms.at(-1)],
+    ['Home', noms[0]],
+  ]) {
+    await page.keyboard.press(touche);
+    const ou = await liste.evaluate((e) => ({
+      ouvert: e.querySelector('[aria-selected="true"]')?.textContent,
+      focus: document.activeElement?.textContent,
+    }));
+    if (ou.ouvert !== attendu || ou.focus !== attendu) {
+      problemes.push(`${touche} : « ${ou.ouvert} » ouvert et focus sur « ${ou.focus} », au lieu de « ${attendu} »`);
+    }
+  }
+  await page.keyboard.press('Tab');
+  if (await liste.evaluate((e) => e.contains(document.activeElement))) problemes.push("Tab s'arrête sur un second sous-onglet");
+  return problemes;
 }
 
 /** Après un geste qui donne un message : la ligne d'état se lit dans la fenêtre, sans défiler. */
@@ -307,6 +345,14 @@ try {
       else {
         echecs += problemes.length;
         for (const p of problemes) console.log(`  ÉCHEC  ${etiquette} : ${p}`);
+      }
+      if (nom === 'atelier') {
+        const clavier = await mesurerOnglets(page);
+        if (clavier.length === 0) console.log(`  OK     ${etiquette}, clavier`);
+        else {
+          echecs += clavier.length;
+          for (const p of clavier) console.log(`  ÉCHEC  ${etiquette}, clavier : ${p}`);
+        }
       }
       if (nom === 'journal') {
         // Le dialogue de restauration, avec un chemin et un JSON longs : entièrement dans la fenêtre.
