@@ -77,12 +77,21 @@ pub fn avertir(message: &str) {
 
 /// Ce que dit l'appli ouverte quand on lance l'exe d'un zip décompressé : elle doit être quittée d'abord.
 pub(crate) fn texte_a_quitter() -> String {
+    a_quitter(identite::nom(), identite::en_fond())
+}
+
+/// [`texte_a_quitter`] pour une appli donnée. En arrière-plan, la croix range la fenêtre dans l'icône : seul le menu de
+/// l'icône la quitte. Sans icône, la croix la quitte.
+fn a_quitter(nom: &str, en_fond: bool) -> String {
+    let quitter = if en_fond {
+        format!("Quitte {nom} (menu de son icône, « Quitter »)")
+    } else {
+        format!("Ferme la fenêtre d'{nom}")
+    };
     format!(
         "{nom} est déjà ouverte : une autre version vient d'être lancée pour s'installer, et elle ne peut pas le \
          faire tant que celle-ci tourne.\n\n\
-         Quitte {nom} (menu de son icône, « Quitter »), puis relance l'exe du dossier décompressé : il te proposera de \
-         s'installer.",
-        nom = identite::nom()
+         {quitter}, puis relance l'exe du dossier décompressé : il te proposera de s'installer."
     )
 }
 
@@ -157,4 +166,26 @@ pub fn webview2_absent() {
 #[cfg(not(windows))]
 pub fn webview2_absent() {
     eprintln!("{}", texte_webview2_absent());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn une_appli_sans_icone_se_quitte_en_fermant_sa_fenetre() {
+        // L'identité des tests ne sert pas en arrière-plan : elle n'a pas d'icône de notification.
+        let texte = texte_a_quitter();
+        assert!(texte.contains("Ferme la fenêtre d'Aria Essai, puis"), "{texte}");
+        assert!(!texte.contains("icône"), "{texte}");
+    }
+
+    #[test]
+    fn une_appli_en_arriere_plan_se_quitte_par_le_menu_de_son_icone() {
+        let texte = a_quitter("Aria Atlas", true);
+        assert!(
+            texte.contains("Quitte Aria Atlas (menu de son icône, « Quitter »), puis relance l'exe"),
+            "{texte}"
+        );
+    }
 }

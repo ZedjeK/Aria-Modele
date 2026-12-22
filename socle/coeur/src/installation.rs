@@ -303,9 +303,11 @@ fn preparer_et_echanger(
     let de_cote = chemins.a_mettre_de_cote();
     if let Some(de_cote) = &de_cote {
         fs::rename(&chemins.programme, de_cote).map_err(|e| {
+            // Ce n'est pas une appli du socle : elle a peut-être une icône près de l'horloge, peut-être pas.
             Echec(format!(
-                "L'ancienne version n'a pas pu être mise de côté ({e}). Ferme-la (menu de son icône, « Quitter »), puis \
-                 réessaie."
+                "L'ancienne version n'a pas pu être mise de côté ({e}). Elle est sans doute encore ouverte : ferme sa \
+                 fenêtre, puis, si elle a une icône près de l'horloge, quitte-la par le menu de cette icône. Réessaie \
+                 ensuite."
             ))
         })?;
     }
@@ -720,6 +722,29 @@ mod tests {
         assert!(programme.join("ancien.txt").is_file());
         assert!(!programme.join("nouveau.txt").exists());
         assert!(!de_cote.exists());
+    }
+
+    /// L'ancienne version n'est pas une appli du socle : rien ne dit si elle a une icône. Le conseil vaut dans les deux
+    /// cas, et l'identité de la nouvelle n'y change rien.
+    #[cfg(windows)]
+    #[test]
+    fn une_ancienne_version_ouverte_se_ferme_avec_ou_sans_icone() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemins = chemins(&temp.path().join("donnees"));
+        fs::create_dir_all(&chemins.programme).unwrap();
+        let ancien = chemins.programme.join("ancien.exe");
+        fs::write(&ancien, "ancien").unwrap();
+        let source = temp.path().join("zip");
+        zip(&source, "1.0.0", "exe 1");
+
+        // Un fichier ouvert dans son dossier : Windows refuse de le renommer.
+        let ouvert = File::open(&ancien).unwrap();
+        let echec = installer(&source.join(nom_exe()), &chemins).unwrap_err();
+        drop(ouvert);
+        assert!(echec.0.contains("ferme sa fenêtre"), "{echec}");
+        assert!(echec.0.contains("si elle a une icône"), "{echec}");
+        assert_eq!(fs::read_to_string(&ancien).unwrap(), "ancien");
+        assert!(!chemins.programme.join(nom_exe()).exists());
     }
 
     #[test]
