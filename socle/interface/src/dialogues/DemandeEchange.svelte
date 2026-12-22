@@ -15,15 +15,21 @@
   /** Les demandes en attente, la plus ancienne d'abord : une à la fois à l'écran. */
   let demandes = $state<DemandeAccord[]>([]);
   const demande = $derived(demandes[0]);
-  let etat = $state('');
+  /** L'accord qui n'est pas parti, avec sa demande : son erreur ne se lit pas sous la demande suivante. */
+  let echec = $state<{ numero: number; message: string } | null>(null);
 
   async function repondre(accepte: boolean) {
     if (!demande) return;
     const numero = demande.numero;
+    echec = null;
     try {
       await repondreEchange(numero, accepte);
     } catch (e) {
-      etat = messageErreur(e);
+      // Un accord se redonne. Un refus, non : sans réponse, le socle refuse de lui-même.
+      if (accepte) {
+        echec = { numero, message: messageErreur(e) };
+        return;
+      }
     }
     demandes = demandes.filter((d) => d.numero !== numero);
   }
@@ -31,7 +37,6 @@
   onMount(() => {
     const arrets = [
       ecouterEchanges('echange-a-accepter', (d: DemandeAccord) => {
-        etat = '';
         demandes = [...demandes, d];
       }),
       // Traitée ailleurs ou refusée faute de réponse à temps : le dialogue se ferme.
@@ -55,7 +60,7 @@
     </Panneau>
 
     {#snippet pied()}
-      <p class="etat" role="status">{etat}</p>
+      <p class="etat" role="status">{echec?.numero === demande.numero ? echec.message : ''}</p>
       <Bouton genre="discret" onclick={() => repondre(false)}>Refuser</Bouton>
       <Bouton genre="principal" onclick={() => repondre(true)}>Accepter</Bouton>
     {/snippet}

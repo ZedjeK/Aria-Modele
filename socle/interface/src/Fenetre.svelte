@@ -264,8 +264,12 @@
    */
   let lus: Reglages | undefined;
 
-  async function enregistrer() {
-    if (!reglages) return;
+  /**
+   * Enregistre les réglages et le dit sur la ligne d'état de la page. Rend le message de l'erreur, ou null : un
+   * dialogue ouvert, qui cache cette ligne, le montre chez lui.
+   */
+  async function enregistrer(): Promise<string | null> {
+    if (!reglages) return null;
     const envoyes = $state.snapshot(reglages);
     const avant = lus;
     // Tout de suite : un second enregistrement parti avant la réponse part de ceux-ci.
@@ -274,9 +278,12 @@
       reglages = await enregistrerReglages(envoyes, avant);
       lus = $state.snapshot(reglages);
       signaler('Réglages enregistrés.');
+      return null;
     } catch (e) {
       lus = avant;
-      signaler(messageErreur(e), true);
+      const message = messageErreur(e);
+      signaler(message, true);
+      return message;
     }
   }
 </script>
@@ -359,7 +366,7 @@
 </div>
 
 {#if assistant && identite && reglages}
-  <DialogueAssistant {identite} bind:reglages {enregistrer} {signaler} fermer={() => (assistant = false)} />
+  <DialogueAssistant {identite} bind:reglages {enregistrer} fermer={() => (assistant = false)} />
 {/if}
 
 {#if identite?.modules.includes('echanges')}
