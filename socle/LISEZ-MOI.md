@@ -280,6 +280,36 @@ icone::changer(&app, |etat| etat.actif = None);
 `en_cours` (pastille cyan), `attention` (pastille orange) et `information` (pastille bleue) se règlent de la même
 façon (`aria_coeur::presence::EtatIcone`).
 
+Une appli faite de plusieurs morceaux donne à chacun sa ligne dans le bloc « État » du menu :
+
+```rust
+use aria_coeur::presence::{LigneEtat, Ton};
+
+icone::changer(&app, |etat| {
+    etat.actif = Some("moteur d'images en marche".to_owned());
+    etat.propres = vec![
+        LigneEtat { ton: Ton::Actif, texte: "Moteur d'images : en marche".to_owned() },
+        LigneEtat { ton: Ton::Attention, texte: "Dialogue : à installer".to_owned() },
+    ];
+});
+```
+
+- **Place** : après `attention` et `en_cours`, à la place d'`actif`, qu'elles détaillent, et avant `information`.
+- **Ton** : il ne colore que la ligne. L'icône, sa pastille et l'infobulle ne viennent que des quatre textes ; ce qui
+  doit se voir sans ouvrir le menu se dit par `attention`.
+- **Limites** : 6 lignes au plus, coupées à 60 caractères. Le menu ne dépasse pas 640 px de haut : un bloc « État » trop
+  long défile, et « Quitter » reste à l'écran.
+
+Une alerte que la fenêtre montre aussi se retire de l'icône quand l'utilisateur ouvre la fenêtre :
+
+```rust
+Appli::new(contexte, commandes).sur_ouverture(|app| icone::changer(app, |etat| etat.attention = None));
+```
+
+Le rappel est appelé à chaque ouverture de la fenêtre principale : au lancement (sauf `--silencieux`), puis quand l'icône,
+un second lancement ou une notification la ramène, même si elle était déjà là, derrière une autre. Jamais pendant la
+proposition d'installation. Il tourne hors du fil de l'interface : il peut prendre son temps, la fenêtre ne l'attend pas.
+
 Une appli dont le service doit reprendre à l'ouverture de session (un coffre que joignent les téléphones) le déclare :
 tant que « Démarrer avec Windows » est décoché, l'icône passe en orange avec « ne démarrera pas avec Windows », dans
 l'infobulle et le bloc « État », après l'alerte propre à l'appli s'il y en a une. La case est relue à la création de

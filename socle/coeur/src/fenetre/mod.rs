@@ -34,6 +34,7 @@ mod liste;
 pub mod mise_a_jour;
 #[cfg(feature = "notifications")]
 pub mod notifications;
+mod ouverture;
 pub mod raccourci;
 #[cfg(feature = "raccourcis")]
 pub mod raccourcis;
@@ -102,6 +103,7 @@ pub struct Appli {
     reprise: Option<Reprise>,
     menu_icone: &'static [icone::EntreeMenu],
     sur_menu: Option<icone::RappelMenu>,
+    sur_ouverture: Option<ouverture::Rappel<AppHandle>>,
     ancienne: Option<crate::ancienne_version::Restes>,
     avertissement_ancienne: Option<String>,
     arguments_anciens: Vec<(&'static str, demarrage::ArgumentAncien)>,
@@ -153,6 +155,7 @@ impl Appli {
             reprise: None,
             menu_icone: &[],
             sur_menu: None,
+            sur_ouverture: None,
             ancienne: None,
             avertissement_ancienne: None,
             arguments_anciens: Vec::new(),
@@ -333,6 +336,20 @@ impl Appli {
     #[must_use]
     pub fn sur_menu(mut self, rappel: impl Fn(&AppHandle, &str) + Send + Sync + 'static) -> Self {
         self.sur_menu = Some(std::sync::Arc::new(rappel));
+        self
+    }
+
+    /// Appelé chaque fois que la fenêtre principale s'ouvre : au lancement (sauf `--silencieux`), puis quand l'icône, un
+    /// second lancement ou une notification la ramène, même si elle était déjà là, derrière une autre. Jamais pendant
+    /// la proposition d'installation, ni quand l'utilisateur rend sa taille à une fenêtre réduite, depuis la barre des
+    /// tâches. Pour retirer de l'icône une alerte que la fenêtre montre, par exemple :
+    /// `icone::changer(app, |etat| etat.attention = None)`.
+    ///
+    /// Hors du fil de l'interface, sur un fil à part à chaque ouverture : un rappel lent ne retient pas la fenêtre, et
+    /// deux appels peuvent se chevaucher. S'il ramène lui-même la fenêtre, il n'est pas rappelé.
+    #[must_use]
+    pub fn sur_ouverture(mut self, rappel: impl Fn(&AppHandle) + Send + Sync + 'static) -> Self {
+        self.sur_ouverture = Some(std::sync::Arc::new(rappel));
         self
     }
 
@@ -785,6 +802,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         reprise: a_reprendre,
         menu_icone,
         sur_menu,
+        sur_ouverture,
         ancienne,
         avertissement_ancienne,
         arguments_anciens,
@@ -887,6 +905,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(avant_ecriture)
         .manage(icone::Presence::new(demarrage_attendu))
         .manage(icone::MenuAppli::new(menu_icone, sur_menu))
+        .manage(ouverture::Ouverture::new(sur_ouverture))
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(mise_a_jour::Disponible::default())
@@ -1179,6 +1198,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
     // Une requête vers GitHub, seulement si le réglage le permet ; aucune installation sans accord.
     let dossier = app.state::<Etat>().dossier.clone();
     mise_a_jour::chercher_au_lancement(app, &dossier);
+    if visible {
+        ouverture::annoncer(app, FENETRE);
+    }
     Ok(())
 }
 
@@ -1201,7 +1223,7 @@ pub(crate) fn explorateur() -> std::path::PathBuf {
 }
 
 /// Ramène au premier plan la fenêtre ouverte (celle de l'appli, ou la proposition d'installation), même réduite
-/// ou cachée.
+/// ou cachée. Celle de l'appli appelle [`Appli::sur_ouverture`].
 pub fn ramener(app: &AppHandle) {
     let fenetre = app
         .get_webview_window(FENETRE)
@@ -1212,6 +1234,7 @@ pub fn ramener(app: &AppHandle) {
         let _ = fenetre.show();
         let _ = fenetre.set_focus();
         signaler_visibilite(&fenetre);
+        ouverture::annoncer(app, fenetre.label());
     }
 }
 
