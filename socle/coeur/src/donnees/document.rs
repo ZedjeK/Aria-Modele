@@ -3,9 +3,9 @@
 //! attachés, sa date de création, ses attributs. Les fichiers du socle n'ont rien de tel et gardent
 //! [`ecrire_entier`].
 //!
-//! Là où Windows ne fait pas ce remplacement (FAT, certains partages, un dossier qui ne laisse pas changer les droits),
-//! reste le renommage : le document garde ses droits, ou l'écriture s'arrête et le dit ; ses flux, sa date de création
-//! et ses attributs repartent de zéro.
+//! Là où Windows ne fait pas ce remplacement (FAT, certains partages et dossiers synchronisés, un dossier qui ne laisse
+//! pas changer les droits), reste le renommage : le document garde ses droits, ou l'écriture s'arrête et le dit ; ses
+//! flux, sa date de création et ses attributs repartent de zéro.
 //!
 //! `ReplaceFileW` fait deux renommages : entre les deux, un court instant, le document n'est plus sous son nom. Si
 //! Windows s'arrête là, l'ancien document est sous un nom choisi ici, et reprend sa place. Dans l'appli, l'appelant
@@ -17,9 +17,9 @@ use std::time::Duration;
 use std::{fs, io, thread};
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
-    ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_MOVE_REPLACEMENT,
-    ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED, WIN32_ERROR,
+    ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION,
+    ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED,
+    WIN32_ERROR,
 };
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, GetFileSecurityW, PSECURITY_DESCRIPTOR, SE_DACL_AUTO_INHERIT_REQ,
@@ -128,25 +128,19 @@ fn mettre_en_place(
         let _ = insister(|| fs::remove_file(ancien));
         return Ok(());
     };
-    match code(&e) {
-        Some(c) if INCONNU.contains(&c) => fs::rename(provisoire, document),
-        // Refusé : un document en lecture seule, que le renommage refuse aussi ; ou un partage, un dossier qui ne laisse
-        // pas changer les droits, ce que Windows demande toujours. Le provisoire a déjà ceux du document : le
-        // renommer les garde.
-        Some(ERROR_ACCESS_DENIED) => fs::rename(provisoire, document),
-        // Le document vient d'être déplacé ou supprimé : il n'y a plus rien à remplacer.
-        Some(ERROR_FILE_NOT_FOUND) => fs::rename(provisoire, document),
-        // Arrêté entre les deux renommages : l'ancien reprend sa place. Si un autre programme l'a prise, son fichier
-        // reste, et l'erreur dit où est l'ancien.
-        Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) => {
-            if !document.exists() && insister(|| fs::rename(ancien, document)).is_ok() {
-                return Err(e);
-            }
-            let ou = chemin_lisible(ancien);
-            Err(io::Error::other(format!("{e} ; l'ancien contenu est dans {ou}")))
-        }
-        _ => Err(e),
+    // Arrêté entre les deux renommages : l'ancien reprend d'abord sa place. Si un autre programme l'a prise, son fichier
+    // reste, et l'erreur dit où est l'ancien.
+    if code(&e) == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
+        && (document.exists() || insister(|| fs::rename(ancien, document)).is_err())
+    {
+        let ou = chemin_lisible(ancien);
+        return Err(io::Error::other(format!("{e} ; l'ancien contenu est dans {ou}")));
     }
+    // Dernier recours, quelle que soit la raison : ce système de fichiers ne sait pas remplacer, un partage ou une
+    // synchronisation l'empêche, le dossier ne laisse pas changer les droits (Windows le demande toujours), ou le
+    // document vient de disparaître. Les deux fichiers ont leur nom, et le provisoire les droits du document : le
+    // renommer les garde. Un document en lecture seule ou tenu refuse aussi le renommage : la première erreur le dit.
+    fs::rename(provisoire, document).map_err(|_| e)
 }
 
 /// Refait le geste tant qu'un autre programme tient le fichier, [`ESSAIS`] fois au plus.
@@ -556,8 +550,8 @@ mod tests {
     }
 
     #[test]
-    fn un_systeme_de_fichiers_sans_ce_remplacement_renomme() {
-        for code in INCONNU {
+    fn un_remplacement_que_windows_ne_sait_ou_ne_peut_pas_faire_devient_un_renommage() {
+        for code in INCONNU.into_iter().chain([ERROR_UNABLE_TO_REMOVE_REPLACED]) {
             let temp = tempfile::tempdir().unwrap();
             let [document, provisoire, ancien] = en_place(temp.path());
             mettre_en_place(&document, &provisoire, &ancien, || Err(echec(code))).unwrap();
@@ -567,16 +561,26 @@ mod tests {
     }
 
     #[test]
-    fn un_remplacement_arrete_en_chemin_remet_le_document() {
+    fn un_remplacement_arrete_en_chemin_remet_le_document_puis_finit_par_un_renommage() {
         let temp = tempfile::tempdir().unwrap();
         let [document, provisoire, ancien] = en_place(temp.path());
         let arrete = || {
             fs::rename(&document, &ancien)?;
             Err(echec(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2))
         };
+        // Le provisoire est tenu : le renommage échoue lui aussi, et l'ancien document est revenu à sa place.
+        let tenu = fs::File::options()
+            .read(true)
+            .share_mode(3)
+            .open(&provisoire)
+            .unwrap();
         assert!(mettre_en_place(&document, &provisoire, &ancien, arrete).is_err());
         assert_eq!(fs::read_to_string(&document).unwrap(), "avant");
         assert_eq!(noms(temp.path()), ["notes.md", "provisoire"]);
+        drop(tenu);
+        mettre_en_place(&document, &provisoire, &ancien, arrete).unwrap();
+        assert_eq!(fs::read_to_string(&document).unwrap(), "après");
+        assert_eq!(noms(temp.path()), ["notes.md"]);
     }
 
     #[test]
