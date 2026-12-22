@@ -2,6 +2,8 @@
 //! Jamais de secret dans un bilan.
 
 use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,31 @@ pub struct Operation {
 /// Deux écritures du journal en même temps n'en perdent aucune.
 static VERROU: Mutex<()> = Mutex::new(());
 
+/// Les journaux d'une ancienne version que l'appli convertit elle-même (`Appli::avant_ecriture`), tant qu'elle ne l'a
+/// pas fait. Par chemin : chaque test a le sien.
+static A_CONVERTIR: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// L'appli convertit elle-même le journal de ce dossier. D'ici là ([`conversion_faite`]), un journal que le socle ne
+/// sait pas lire reste en place, et ce qui devait s'y ajouter est perdu.
+#[cfg(feature = "fenetre")]
+pub(crate) fn attendre_la_conversion(dossier: &Dossier) {
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.push(dossier.journal());
+}
+
+/// L'appli a converti le journal de ce dossier : le socle y écrit comme d'habitude.
+#[cfg(feature = "fenetre")]
+pub(crate) fn conversion_faite(dossier: &Dossier) {
+    let journal = dossier.journal();
+    let mut attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.retain(|attendu| *attendu != journal);
+}
+
+fn attend_sa_conversion(journal: &Path) -> bool {
+    let attendus = A_CONVERTIR.lock().unwrap_or_else(PoisonError::into_inner);
+    attendus.iter().any(|attendu| attendu == journal)
+}
+
 /// Ajoute une opération au journal. Ne renvoie pas d'erreur : un journal qui ne s'écrit pas ne doit pas faire
 /// échouer l'opération elle-même.
 pub fn consigner(dossier: &Dossier, genre: &str, bilan: &str) {
@@ -75,7 +102,9 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
-    garder_l_illisible(dossier);
+    if !faire_place(dossier) {
+        return;
+    }
     let mut operations = lire(dossier);
     operations.push(Operation {
         // La forme ne demande que des champs qu'une date a toujours : le formatage ne peut pas échouer.
@@ -94,20 +123,27 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
 }
 
 /// Un journal qui ne se lit pas (abîmé, ou d'une ancienne version dans un autre format) est mis de côté avant que le
-/// journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version.
-fn garder_l_illisible(dossier: &Dossier) {
+/// journal reparte de zéro. Le premier gardé n'est jamais remplacé : c'est celui de l'ancienne version. Rend faux, sans
+/// y toucher, si l'appli doit encore le convertir : rien ne doit s'écrire.
+fn faire_place(dossier: &Dossier) -> bool {
     let journal = dossier.journal();
-    let Ok(octets) = fs::read(&journal) else {
-        return;
+    let octets = match fs::read(&journal) {
+        Ok(octets) => octets,
+        // Pas encore de journal. Un autre échec (un programme le tient ouvert) ne dit pas ce qu'il contient.
+        Err(e) => return e.kind() == ErrorKind::NotFound || !attend_sa_conversion(&journal),
     };
     if serde_json::from_slice::<Vec<Operation>>(&octets).is_ok() {
-        return;
+        return true;
+    }
+    if attend_sa_conversion(&journal) {
+        return false;
     }
     let cote = journal.with_file_name(ILLISIBLE);
     if !cote.exists() {
         // Fichier verrouillé ou dossier en lecture seule : l'écriture qui suit échouera de même.
         let _ = fs::rename(&journal, cote);
     }
+    true
 }
 
 /// Opérations enregistrées, de la plus ancienne à la plus récente ; aucune si le fichier est absent ou illisible.

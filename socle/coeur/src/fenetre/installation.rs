@@ -15,6 +15,7 @@ use serde::Serialize;
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
 
+use super::avant_ecriture::AvantEcriture;
 use super::{Etat, erreur_fatale, raccourci};
 
 /// L'étiquette de la fenêtre, citée par capabilities\installation.json.
@@ -161,6 +162,8 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
         return Err(refus_avec_les_droits(systeme::type_d_elevation()));
     }
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
+    // L'accord est donné : l'appli convertit les données d'une ancienne version avant que quoi que ce soit ne s'écrive.
+    app.state::<AvantEcriture>().jouer(&etat.dossier)?;
     let (installe, de_cote) = if reservee && !systeme::est_eleve() {
         demander_a_la_copie(&etat.dossier)?
     } else {
