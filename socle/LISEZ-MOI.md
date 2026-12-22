@@ -468,7 +468,8 @@ journal qui en citent les valeurs. Les autres lignes du journal sont recopiées 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
-sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
+sans un mot. Fermer cette fenêtre arrête alors l'appli, même celle qui sert en arrière-plan : sans interface, le menu de
+son icône est vide lui aussi, et « Quitter » n'est nulle part. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
 « interface », cinq par lancement). `tools\tester-squelettes.ps1` attend « interface montée » de l'exe compilé.
 
 Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
