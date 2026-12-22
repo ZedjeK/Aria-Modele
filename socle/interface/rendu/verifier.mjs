@@ -11,6 +11,7 @@
 // - le fond de chaque sous-onglet remplit son bouton, et son nom tient sur une ligne ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
+// - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
@@ -233,6 +234,43 @@ function mesurerEtat() {
   return devant && etat.contains(devant) ? [] : ["ligne d'état cachée sous le contenu de la page"];
 }
 
+/** Au clavier : le contour de focus du bouton orange et de ceux de la fenêtre se détache de ce qu'il entoure. */
+async function mesurerContours(page) {
+  // Une touche d'abord : le navigateur ne montre le focus qu'au clavier.
+  await page.keyboard.press('Tab');
+  return page.evaluate(() => {
+    const lumiere = (couleur) => {
+      const canaux = couleur.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255);
+      const [r, v, b] = canaux.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * v + 0.0722 * b;
+    };
+    const contraste = (a, b) => {
+      const [clair, sombre] = [lumiere(a), lumiere(b)].sort((x, y) => y - x);
+      return (clair + 0.05) / (sombre + 0.05);
+    };
+    const problemes = [];
+    const juger = (nom, contour, fond) => {
+      if (!contour) problemes.push(`« ${nom} » : pas de contour de focus`);
+      else if (contraste(contour, fond) < 4.5) {
+        problemes.push(`« ${nom} » : contour de focus à ${contraste(contour, fond).toFixed(2)} pour 1`);
+      }
+    };
+    for (const bouton of document.querySelectorAll('.page .bouton.principal')) {
+      bouton.focus();
+      const dessin = getComputedStyle(bouton, '::before');
+      juger(bouton.textContent.trim(), /rgba?\([^)]*\)/.exec(dessin.boxShadow)?.[0], dessin.backgroundColor);
+    }
+    for (const bouton of document.querySelectorAll('.barre .boutons button')) {
+      bouton.focus();
+      const dessin = getComputedStyle(bouton);
+      const contour = dessin.outlineStyle === 'none' ? undefined : dessin.outlineColor;
+      juger(bouton.title, contour, getComputedStyle(document.body).backgroundColor);
+    }
+    document.activeElement?.blur();
+    return problemes;
+  });
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -284,6 +322,13 @@ const serveur = await servir();
 const adresse = `http://127.0.0.1:${serveur.address().port}/`;
 const navigateur = await lancerNavigateur();
 let echecs = 0;
+/** Écrit le résultat d'un contrôle, et compte ses problèmes. */
+function noter(etiquette, problemes) {
+  if (problemes.length === 0) console.log(`  OK     ${etiquette}`);
+  for (const p of problemes) console.log(`  ÉCHEC  ${etiquette} : ${p}`);
+  echecs += problemes.length;
+}
+
 try {
   // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
   // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
@@ -363,6 +408,9 @@ try {
           echecs += 1;
           console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, page ouverte à ${defile} px du haut`);
         }
+      }
+      if (nom === 'accueil') {
+        noter(`${variante}${largeur} × ${hauteur}, contour de focus`, await mesurerContours(page));
       }
     }
     await page.close();

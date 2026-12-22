@@ -65,6 +65,8 @@
     --contour: var(--orange);
     --remplissage: var(--orange);
     --texte-bouton: var(--fond);
+    /* L'ambre se perd sur l'orange. */
+    --focus: var(--fond);
   }
 
   .secondaire {
@@ -85,7 +87,7 @@
   }
 
   .bouton:focus-visible::before {
-    box-shadow: inset 0 0 0 2px var(--ambre);
+    box-shadow: inset 0 0 0 2px var(--focus, var(--ambre));
   }
 
   .bouton:hover:not(:disabled) {
