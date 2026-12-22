@@ -669,7 +669,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     });
     // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
     crate::installation::nettoyer(&dossier.programme());
-    // La copie qui a fini une désinstallation précédente : elle ne pouvait pas se supprimer elle-même.
+    // La copie qui a fini une désinstallation précédente, si elle n'a pas pu partir d'elle-même.
     crate::desinstallation::nettoyer_aide(&dossier.cache());
     // Sans WebView2, la fenêtre ne peut pas s'afficher : l'appli le dit et propose la page de Microsoft.
     if !webview2_present() {
