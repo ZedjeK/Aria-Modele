@@ -330,15 +330,18 @@ fn poser(chemins: &Chemins, noms: &[String]) -> Result<(), Echec> {
     let installee = version_installee(&chemins.programme);
     // Réinstaller la même version (pour réparer) ne remplace pas la version gardée par une copie de celle-ci.
     let meme_version = installee.is_some() && installee == version_installee(&chemins.travail);
-    if let Some(version) = installee.filter(|_| !meme_version) {
-        garder(&chemins.programme, &version, &chemins.versions)
-            .map_err(|e| Echec(format!("La version installée n'a pas pu être mise de côté : {e}")))?;
-    }
+    let a_garder = installee.filter(|_| !meme_version);
     // Ce que la version installée livrait, avant que ses fichiers soient remplacés.
     let livres_avant = lire_liste(&chemins.programme).ok().flatten().unwrap_or_default();
     let mut tous = noms.to_vec();
     tous.push(LISTE.to_owned());
-    echanger(&chemins.travail, &chemins.programme, &tous)?;
+    garder_et_echanger(
+        a_garder.as_deref(),
+        &chemins.versions,
+        &chemins.travail,
+        &chemins.programme,
+        &tous,
+    )?;
     retirer_les_fichiers_en_trop(&chemins.programme, &livres_avant, &tous);
     Ok(())
 }
@@ -368,6 +371,12 @@ fn retirer_les_fichiers_en_trop(programme: &Path, avant: &[String], apres: &[Str
 /// # Errors
 /// Une copie qui échoue, ou pas d'exe dans `programme`.
 pub fn garder(programme: &Path, version: &str, versions: &Path) -> io::Result<()> {
+    let gardee = copier_a_garder(programme, version, versions)?;
+    retirer_les_autres(versions, &gardee)
+}
+
+/// La copie de [`garder`], à côté des versions déjà gardées ; rend son dossier.
+fn copier_a_garder(programme: &Path, version: &str, versions: &Path) -> io::Result<PathBuf> {
     let noms = lire_liste(programme)
         .ok()
         .flatten()
@@ -388,13 +397,51 @@ pub fn garder(programme: &Path, version: &str, versions: &Path) -> io::Result<()
             format!("{} introuvable dans « {} »", nom_exe(), programme.display()),
         ));
     }
+    let gardee = versions.join(version);
+    supprimer_dossier(&gardee);
+    fs::rename(&temporaire, &gardee)?;
+    Ok(gardee)
+}
+
+fn retirer_les_autres(versions: &Path, gardee: &Path) -> io::Result<()> {
     for entree in fs::read_dir(versions)? {
         let autre = entree?.path();
-        if autre.is_dir() && autre != temporaire {
+        if autre.is_dir() && autre != gardee {
             fs::remove_dir_all(&autre)?;
         }
     }
-    fs::rename(&temporaire, versions.join(version))
+    Ok(())
+}
+
+/// Garde `version`, celle qui est en place dans `cible` (rien s'il n'y a rien à garder), puis échange ses fichiers
+/// ([`echanger`]). Les versions gardées avant elle ne partent qu'une fois l'échange réussi : un essai raté laisse de
+/// quoi revenir en arrière.
+///
+/// # Errors
+/// [`Echec`] : rien n'a été changé.
+pub(crate) fn garder_et_echanger(
+    version: Option<&str>,
+    versions: &Path,
+    source: &Path,
+    cible: &Path,
+    noms: &[String],
+) -> Result<(), Echec> {
+    let Some(version) = version else {
+        return echanger(source, cible, noms);
+    };
+    let deja_gardee = versions.join(version).exists();
+    let gardee = copier_a_garder(cible, version, versions)
+        .map_err(|e| Echec(format!("La version en place n'a pas pu être mise de côté : {e}")))?;
+    if let Err(echec) = echanger(source, cible, noms) {
+        // Elle est toujours en place : sa copie ferait double emploi.
+        if !deja_gardee {
+            supprimer_dossier(&gardee);
+        }
+        return Err(echec);
+    }
+    // Une ancienne version qui ne s'efface pas (un fichier ouvert) ne gêne rien : elle part à la mise à jour suivante.
+    let _ = retirer_les_autres(versions, &gardee);
+    Ok(())
 }
 
 /// Remplace, dans `cible`, chaque fichier de la liste par celui de `source`. Le fichier en place est renommé en
@@ -767,6 +814,34 @@ mod tests {
                 .unwrap_err()
                 .0
                 .contains(LISTE)
+        );
+    }
+
+    /// Revenir en arrière reste possible après un essai raté : la version gardée ne part qu'une fois remplacée.
+    #[test]
+    fn une_installation_ratee_laisse_la_version_gardee() {
+        let temp = tempfile::tempdir().unwrap();
+        let chemins = chemins(&temp.path().join("donnees"));
+        let livrer = |version: &str, contenu: &str| {
+            let source = temp.path().join(version);
+            zip(&source, version, contenu);
+            installer(&source.join(nom_exe()), &chemins)
+        };
+        livrer("1.0.0", "exe 1").unwrap();
+        livrer("1.1.0", "exe 2").unwrap();
+        // Un dossier occupe le nom de la copie de travail d'un fichier : l'échange échoue.
+        let genant = format!("{INFOS_BUILD}{SUFFIXE_NOUVEAU}");
+        fs::create_dir_all(chemins.programme.join(genant).join("plein")).unwrap();
+        livrer("1.2.0", "exe 3").unwrap_err();
+        assert_eq!(
+            fs::read_to_string(chemins.programme.join(nom_exe())).unwrap(),
+            "exe 2"
+        );
+        let gardee = chemins.versions.join("1.0.0").join(nom_exe());
+        assert_eq!(fs::read_to_string(gardee).ok().as_deref(), Some("exe 1"));
+        assert!(
+            !chemins.versions.join("1.1.0").exists(),
+            "la version en place n'est pas gardée en double"
         );
     }
 

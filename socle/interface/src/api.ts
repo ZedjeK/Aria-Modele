@@ -179,7 +179,11 @@ export const chercherMiseAJour = (): Promise<InfosMiseAJour | null> =>
 /** Ouvre la page de la release dans le navigateur. */
 export const voirNotes = (): Promise<void> => invoke<void>('socle_voir_notes');
 
-/** Télécharge, vérifie et installe, puis l'appli se relance : seul un échec revient ici. */
+/**
+ * Télécharge, vérifie et installe, puis l'appli se relance : seul un échec ou une annulation revient ici. Jusqu'au
+ * remplacement des fichiers, la tâche « Mise à jour X.Y.Z » (événement « tache ») dit où on en est et s'annule par
+ * `annulerTache`. Une appli élevée en permanence n'a pas cette tâche.
+ */
 export const installerMiseAJour = (): Promise<void> => invoke<void>('socle_installer_mise_a_jour');
 
 /** Une étape de la désinstallation : ce qu'elle retire, si c'est fait, et le détail. */

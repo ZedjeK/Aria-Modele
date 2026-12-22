@@ -78,12 +78,14 @@ impl Taches {
             .is_some()
     }
 
-    /// Retire une tâche finie.
-    fn retirer(&self, id: u64) {
+    /// Retire une tâche finie ; vrai si son annulation avait été demandée. Sous le même verrou que [`Taches::annuler`] :
+    /// une demande arrive avant et compte, ou après et elle est refusée.
+    fn retirer(&self, id: u64) -> bool {
         self.en_cours
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id);
+            .remove(&id)
+            .is_some_and(|(_, annulee)| annulee.load(Ordering::SeqCst))
     }
 
     fn libelles(&self) -> Vec<String> {
@@ -163,6 +165,14 @@ impl Tache {
         self.terminer(issue);
     }
 
+    /// Comme [`Tache::finir`], sauf qu'une annulation demandée avant compte même si le travail venait d'aboutir ; après,
+    /// elle est refusée. Vrai si la tâche finit annulée : l'appelant fait ce que l'interface montre.
+    pub(super) fn clore(mut self, issue: Result<String, String>) -> bool {
+        let annulee = self.app.state::<Taches>().retirer(self.id);
+        self.terminer(if annulee { laissee() } else { issue });
+        annulee
+    }
+
     fn terminer(&mut self, issue: Result<String, String>) {
         if self.finie {
             return;
@@ -229,6 +239,16 @@ mod tests {
             conclure(Ok("3 fichiers".to_owned()), false),
             (Etape::Finie, "3 fichiers".to_owned())
         );
+    }
+
+    #[test]
+    fn une_annulation_demandee_avant_la_fin_compte() {
+        let taches = Taches::default();
+        let (annulee, _) = taches.inscrire("A");
+        let (menee_au_bout, _) = taches.inscrire("B");
+        assert!(taches.annuler(annulee));
+        assert!(taches.retirer(annulee));
+        assert!(!taches.retirer(menee_au_bout));
     }
 
     #[test]
