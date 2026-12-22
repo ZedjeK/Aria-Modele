@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -39,6 +39,8 @@ Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans s
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
       chacun, absents, en cours ou en échec ;
+  19. nettoyer.ps1 ne supprime que ce qui se reconstruit, et ne retire un arbre de travail que s'il est fini : tout
+      autre est gardé, avec la raison ;
   23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
       socle qui la sépare.
 
@@ -631,54 +633,6 @@ try {
         Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '8' }) -eq 2) 'un fichier différent et un fichier absent : deux en retard'
     }
 
-    Write-Host "10. nettoyer.ps1 ne supprime que ce qui se reconstruit"
-    # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
-    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-nettoyer-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    $copies.Add($jetable)
-    $depot = Join-Path $jetable 'Aria-Essai'
-    $creer = {
-        param([string]$relatif, [string]$texte = 'x')
-        $chemin = Join-Path $depot $relatif
-        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
-        [IO.File]::WriteAllText($chemin, $texte)
-    }
-    & $creer '.git\HEAD' 'ref: refs/heads/main'
-    & $creer 'target\CACHEDIR.TAG' 'Signature: 8a477f597d28d172789f06886806bc55'
-    & $creer 'target\release\gros.bin' ('x' * 4096)
-    & $creer 'socle\coeur\target\CACHEDIR.TAG'
-    & $creer '.work\sortie\Aria-Essai.exe'
-    & $creer 'interface\dist\index.html'
-    & $creer '.work\protection-avant-2026-12-10T08-00-00.json' '{}'
-    & $creer 'autre\target\a-garder.txt'
-    & $creer 'interface\node_modules\paquet\target\CACHEDIR.TAG'
-    & $creer 'src\main.rs' 'fn main() {}'
-    New-Item -ItemType Directory -Path (Join-Path $depot 'tools') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination (Join-Path $depot 'tools')
-    # Une jonction à la place de .work\release, vers un dossier hors du dépôt : ni suivie ni supprimée.
-    $dehors = Join-Path $jetable 'dehors'
-    New-Item -ItemType Directory -Path $dehors -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $dehors 'precieux.txt'), 'à garder')
-    $null = & cmd.exe /c mklink /J (Join-Path $depot '.work\release') $dehors 2>&1
-    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
-    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Montrer 2>&1 | Out-String
-    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $depot 'target\release\gros.bin'))) "l'essai à blanc ne supprime rien"
-    Verifier ($sortie -match 'Place gagnée') "l'essai à blanc dit la place gagnée"
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -SansDemander | Out-Host
-    Verifier ($LASTEXITCODE -eq 0) "nettoyer.ps1 se termine sans erreur"
-    foreach ($parti in 'target', 'socle\coeur\target', '.work\sortie', 'interface\dist') {
-        Verifier (-not (Test-Path -LiteralPath (Join-Path $depot $parti))) "$parti est supprimé"
-    }
-    foreach ($reste in '.work\protection-avant-2026-12-10T08-00-00.json', 'autre\target\a-garder.txt', 'interface\node_modules\paquet\target\CACHEDIR.TAG', 'src\main.rs', '.git\HEAD') {
-        Verifier (Test-Path -LiteralPath (Join-Path $depot $reste)) "$reste est gardé"
-    }
-    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) "une jonction n'est ni suivie ni vidée"
-    # -Dossier : chaque dépôt Aria-* du dossier.
-    & $creer 'target\CACHEDIR.TAG'
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Dossier $jetable -SansDemander | Out-Host
-    Verifier (-not (Test-Path -LiteralPath (Join-Path $depot 'target'))) "-Dossier nettoie les dépôts Aria-* du dossier"
-    # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
-    $jonction = Join-Path $depot '.work\release'
-    if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
     Write-Host "`n10. publier.ps1 ne publie jamais sur une simple touche Entrée"
     $publier = Join-Path $racine 'tools\publier.ps1'
     $arbre = [Management.Automation.Language.Parser]::ParseFile($publier, [ref]$null, [ref]$null)
@@ -1260,6 +1214,238 @@ try {
         $texte = [IO.File]::ReadAllText($publier)
         Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
     }
+
+    Write-Host "`n19. nettoyer.ps1 ne supprime que ce qui se reconstruit"
+    # Un faux dépôt dans un dossier jetable : tout ce que le script doit supprimer, et tout ce qu'il doit garder.
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-nettoyer-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($jetable)
+    $depot = Join-Path $jetable 'Aria-Essai'
+    $creer = {
+        param([string]$relatif, [string]$texte = 'x')
+        $chemin = Join-Path $depot $relatif
+        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+        [IO.File]::WriteAllText($chemin, $texte)
+    }
+    & $creer '.git\HEAD' 'ref: refs/heads/main'
+    & $creer 'target\CACHEDIR.TAG' 'Signature: 8a477f597d28d172789f06886806bc55'
+    & $creer 'target\release\gros.bin' ('x' * 4096)
+    & $creer 'socle\coeur\target\CACHEDIR.TAG'
+    & $creer '.work\sortie\Aria-Essai.exe'
+    & $creer 'interface\dist\index.html'
+    & $creer '.work\protection-avant-2026-12-10T08-00-00.json' '{}'
+    & $creer 'autre\target\a-garder.txt'
+    & $creer 'interface\node_modules\paquet\target\CACHEDIR.TAG'
+    & $creer 'src\main.rs' 'fn main() {}'
+    New-Item -ItemType Directory -Path (Join-Path $depot 'tools') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination (Join-Path $depot 'tools')
+    # Une jonction à la place de .work\release, vers un dossier hors du dépôt : ni suivie ni supprimée.
+    $dehors = Join-Path $jetable 'dehors'
+    New-Item -ItemType Directory -Path $dehors -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $dehors 'precieux.txt'), 'à garder')
+    $null = & cmd.exe /c mklink /J (Join-Path $depot '.work\release') $dehors 2>&1
+    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Montrer 2>&1 | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $depot 'target\release\gros.bin'))) "l'essai à blanc ne supprime rien"
+    Verifier ($sortie -match 'Place gagnée') "l'essai à blanc dit la place gagnée"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -SansDemander | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "nettoyer.ps1 se termine sans erreur"
+    foreach ($parti in 'target', 'socle\coeur\target', '.work\sortie', 'interface\dist') {
+        Verifier (-not (Test-Path -LiteralPath (Join-Path $depot $parti))) "$parti est supprimé"
+    }
+    foreach ($reste in '.work\protection-avant-2026-12-10T08-00-00.json', 'autre\target\a-garder.txt', 'interface\node_modules\paquet\target\CACHEDIR.TAG', 'src\main.rs', '.git\HEAD') {
+        Verifier (Test-Path -LiteralPath (Join-Path $depot $reste)) "$reste est gardé"
+    }
+    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) "une jonction n'est ni suivie ni vidée"
+    # -Dossier : chaque dépôt Aria-* du dossier.
+    & $creer 'target\CACHEDIR.TAG'
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $nettoyer -Dossier $jetable -SansDemander | Out-Host
+    Verifier (-not (Test-Path -LiteralPath (Join-Path $depot 'target'))) "-Dossier nettoie les dépôts Aria-* du dossier"
+    # La jonction se retire avant le ménage du dossier jetable, pour que rien ne la suive.
+    $jonction = Join-Path $depot '.work\release'
+    if (Test-Path -LiteralPath $jonction) { [IO.Directory]::Delete($jonction) }
+
+    # Les arbres de travail finis (-ArbresDeTravail) : un dépôt jetable et un arbre par cas. gh et la question sont
+    # remplacés ; aucun arbre de ce dépôt n'est touché.
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-arbres-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $copies.Add($jetable)
+    $depot = Join-Path $jetable 'Aria-Essai'
+    $nettoyer = Join-Path $depot 'tools\nettoyer.ps1'
+    & $creer '.gitignore' "target/`nnode_modules/`n.work/`n*.local`n"
+    & $creer 'suivi.txt'
+    & $creer 'tools\nettoyer.ps1'
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\nettoyer.ps1') -Destination $nettoyer -Force
+    git init --quiet -b main $depot
+    foreach ($reglage in 'user.name=essai', 'user.email=essai@example.invalid', 'commit.gpgsign=false', 'core.autocrlf=false') {
+        $cle, $valeur = $reglage -split '='
+        git -C $depot config $cle $valeur
+    }
+    git -C $depot add -A
+    git -C $depot commit --quiet -m essai
+    # Ce qu'un clone sait d'origin : la branche par défaut, et où elle en est.
+    git -C $depot update-ref refs/remotes/origin/main HEAD
+    git -C $depot symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+
+    $faux = @{ Pr = @{}; Muet = $false; Appels = 0; Pauses = @(); Reponse = 'n'; Questions = 0; Pendant = {} }
+    Set-Item -Path function:Read-Host -Value { $faux.Questions++; $null = & $faux.Pendant; return $faux.Reponse }
+    Set-Item -Path function:Start-Sleep -Value { param([int]$Seconds) $faux.Pauses += $Seconds }
+    # Le faux gh ne connaît que les PR fusionnées, par le nom de leur branche.
+    Set-Item -Path function:gh -Value {
+        $faux.Appels++
+        if ($faux.Muet) {
+            Write-Error 'error connecting to api.github.com'
+            $global:LASTEXITCODE = 1
+            return
+        }
+        $global:LASTEXITCODE = 0
+        $branche = $args[[Array]::IndexOf($args, '--head') + 1]
+        if ($faux.Pr.ContainsKey($branche)) { $faux.Pr[$branche] }
+    }
+    # Git écrit ses chemins en UTF-8. Le réglage ne vaut que pour cette lecture : le script essayé doit s'en charger seul.
+    function Lire-Git([string]$ou, [string[]]$arguments) {
+        $encodage = [Console]::OutputEncoding
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+        try { git -C $ou @arguments }
+        finally { [Console]::OutputEncoding = $encodage }
+    }
+    function Poser-Fichier([string]$arbreEssai, [string]$relatif, [string]$texte = 'x') {
+        $chemin = Join-Path $arbreEssai $relatif
+        New-Item -ItemType Directory -Path (Split-Path -Parent $chemin) -Force | Out-Null
+        [IO.File]::WriteAllText($chemin, $texte)
+    }
+    # Un arbre sur sa branche, avec un commit que porte une PR fusionnée en squash : l'ascendance n'en dit rien.
+    function Nouvel-ArbreFusionne([string]$nom, [string]$chemin = (Join-Path $jetable $nom)) {
+        $branche = 'feat/' + ($nom -replace ' ', '-')
+        git -C $depot worktree add --quiet -b $branche $chemin
+        Poser-Fichier $chemin 'travail.txt' $nom
+        git -C $chemin add travail.txt
+        git -C $chemin commit --quiet -m essai
+        $faux.Pr[$branche] = '{"number":7,"headRefOid":"' + (git -C $chemin rev-parse HEAD) + '","baseRefName":"main"}'
+        return $chemin
+    }
+    # Dix jours sans servir : la date de ses fichiers, et de ceux que git tient pour lui.
+    function Vieillir-Arbre([string]$chemin) {
+        foreach ($dossier in $chemin, (Lire-Git $chemin @('rev-parse', '--absolute-git-dir'))) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $dossier -Recurse -File -Force)) { $f.LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-10) }
+        }
+    }
+    # Joue le script dans ce processus, où les faux prennent la place de gh et de la question.
+    function Jouer-Nettoyer([hashtable]$options) {
+        return (@(& $nettoyer -ArbresDeTravail @options *>&1 | ForEach-Object { "$_" }) -join "`n")
+    }
+
+    $dehors = Join-Path $jetable 'dehors'
+    Poser-Fichier $dehors 'precieux.txt'
+    # Un défaut par arbre, et la raison attendue. Sans ce défaut, chacun partirait.
+    $gardes = [ordered]@{
+        'non suivi' = @{ Defaut = { Poser-Fichier $a 'neuf.txt' 'contenu-prive' }; Raison = 'en attente : neuf\.txt' }
+        'modifié' = @{ Defaut = { Poser-Fichier $a 'suivi.txt' 'autre' }; Raison = 'en attente : suivi\.txt' }
+        'ignoré à garder' = @{
+            Defaut = { Poser-Fichier $a 'reglages.local' 'contenu-prive'; Poser-Fichier $a '.work\notes.md' 'contenu-prive' }
+            Raison = 'ignor(?=.*reglages\.local)(?=.*\.work\\notes\.md)'
+        }
+        'faux target' = @{ Defaut = { Poser-Fichier $a 'target\resultats.csv' }; Raison = 'ignor.*target\\resultats\.csv' }
+        'caché à git' = @{ Defaut = { git -C $a update-index --assume-unchanged suivi.txt; Poser-Fichier $a 'suivi.txt' 'autre' }; Raison = 'suivi\.txt' }
+        'verrouillé' = @{ Defaut = { git -C $depot worktree lock --reason essai $a }; Raison = 'verrouill' }
+        'rebasage' = @{ Defaut = { $null = New-Item -ItemType Directory -Path (Join-Path (Lire-Git $a @('rev-parse', '--absolute-git-dir')) 'rebase-merge') }; Raison = 'en cours' }
+        'commit de plus' = @{ Defaut = { git -C $a commit --quiet --allow-empty -m 'jamais poussé' }; Raison = 'non vérifié.*aucune PR' }
+        'autre base' = @{ Defaut = { $faux.Pr['feat/autre-base'] = $faux.Pr['feat/autre-base'].Replace('"main"', '"feat/x"') }; Raison = 'non vérifié.*aucune PR' }
+        'sans PR' = @{ Defaut = { $faux.Pr.Remove('feat/sans-PR') }; Raison = 'non vérifié.*aucune PR' }
+        'jonction' = @{ Defaut = { $null = & cmd.exe /c mklink /J (Join-Path $a 'node_modules') $dehors }; Raison = 'lien.*node_modules' }
+        'servi hier' = @{ Apres = { (Get-Item -LiteralPath (Join-Path (Lire-Git $a @('rev-parse', '--absolute-git-dir')) 'logs\HEAD')).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-1) }; Raison = 'moins de 2 jours' }
+        'compilé hier' = @{ Apres = { (Get-Item -LiteralPath (Join-Path $a 'travail.txt')).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-1) }; Raison = 'moins de 2 jours' }
+    }
+    foreach ($nom in $gardes.Keys) {
+        $a = Nouvel-ArbreFusionne $nom
+        if ($gardes[$nom].Contains('Defaut')) { & $gardes[$nom].Defaut }
+        Vieillir-Arbre $a
+        if ($gardes[$nom].Contains('Apres')) { & $gardes[$nom].Apres }
+    }
+    # Les arbres finis : l'un porte tout ce qui se refait, un autre est détaché sur la branche par défaut.
+    $fini = Nouvel-ArbreFusionne 'fini é'
+    foreach ($refait in 'target\CACHEDIR.TAG', 'target\debug\gros.bin', 'interface\node_modules\.package-lock.json', 'interface\node_modules\paquet\index.js',
+        '.work\sortie\Aria-Essai.exe', '.work\outils.txt') { Poser-Fichier $fini $refait }
+    $ancetre = Join-Path $jetable 'ancêtre'
+    git -C $depot worktree add --quiet --detach $ancetre
+    $occupe = Nouvel-ArbreFusionne 'occupé'
+    $lance = Nouvel-ArbreFusionne 'lancé'
+    Poser-Fichier $lance 'target\CACHEDIR.TAG'
+    $exe = Join-Path $lance 'target\essai.exe'
+    Copy-Item -LiteralPath $env:ComSpec -Destination $exe
+    $repris = Nouvel-ArbreFusionne 'repris'
+    # Rangé dans son dépôt, comme ceux des sessions : sans son fichier .git, c'est le dépôt qui répond à sa place.
+    $perdu = Nouvel-ArbreFusionne 'perdu' (Join-Path $depot '.claude\worktrees\perdu')
+    foreach ($a in $fini, $ancetre, $occupe, $lance, $repris, $perdu) { Vieillir-Arbre $a }
+    [IO.File]::Delete((Join-Path $perdu '.git'))
+    $disparu = Nouvel-ArbreFusionne 'disparu'
+    [IO.Directory]::Move($disparu, (Join-Path $jetable 'ailleurs'))
+
+    # Tout ce que contient le dossier jetable, dépôt compris : noms, tailles et dates.
+    $releve = { @(Get-ChildItem -LiteralPath $jetable -Recurse -File -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+    $avant = & $releve
+    $sortie = Jouer-Nettoyer @{ Montrer = $true }
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 0 -and (& $releve) -ceq $avant) "-Montrer ne demande rien et ne change rien, pas même l'index d'un arbre"
+    $aGarder, $aRetirer = $sortie -split 'À retirer', 2
+    foreach ($nom in $gardes.Keys) {
+        Verifier ($aGarder -match "gardé : .*\\$([regex]::Escape($nom)) .*$($gardes[$nom].Raison)" -and "$aRetirer" -notmatch "\\$([regex]::Escape($nom)) ") "arbre « $nom » : gardé, et la raison est dite"
+    }
+    Verifier ($aGarder -match 'gardé : .*\\Aria-Essai .*arbre principal') "l'arbre principal est gardé"
+    Verifier ($aGarder -match 'gardé : .*\\disparu .*n''existe plus') 'un arbre dont le dossier a disparu est laissé à git'
+    Verifier ($aGarder -match 'gardé : .*\\perdu .*ne le reconnaît pas') 'un arbre qui a perdu son fichier .git est gardé'
+    foreach ($a in $fini, $ancetre, $occupe, $lance, $repris) { Verifier ("$aRetirer" -match "$([regex]::Escape($a)) ") "arbre « $(Split-Path -Leaf $a) » : à retirer" }
+    Verifier ("$aRetirer" -match 'Place gagnée') 'la place gagnée est dite'
+    Verifier ($sortie -notmatch 'contenu-prive') "un fichier gardé est nommé, jamais montré"
+
+    Push-Location -LiteralPath $fini
+    try { $sortie = Jouer-Nettoyer @{ Montrer = $true } }
+    finally { Pop-Location }
+    Verifier ($sortie -match 'gardé : .*\\fini é .*d''ici') "l'arbre d'où le script est lancé est gardé"
+
+    $faux.Muet = $true
+    $faux.Appels = 0
+    $sortie = Jouer-Nettoyer @{ Montrer = $true }
+    Verifier ($sortie -match 'gardé : .*\\fini é .*non vérifié : gh ' -and $sortie -match "À retirer[\s\S]*\\ancêtre ") 'gh muet : un arbre qui a besoin de sa PR est gardé, « non vérifié »'
+    Verifier (($faux.Pauses -join ' ') -ceq '2 5 15') "GitHub est relu trois fois en tout, pas trois fois par arbre"
+    $faux.Muet = $false
+
+    $sortie = Jouer-Nettoyer @{}
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 1 -and (& $releve) -ceq $avant) "l'accord est demandé une fois ; sans lui, rien n'est retiré"
+
+    # Un fichier ouvert dans un arbre, un programme lancé d'un autre, un commit fait dans un troisième pendant la question :
+    # les trois restent entiers, les autres partent.
+    $faux.Reponse = 'o'
+    $faux.Pendant = { git -C $repris commit --quiet --allow-empty -m 'pendant la question' }
+    $ouvert = [IO.File]::Open((Join-Path $occupe 'travail.txt'), 'Open', 'Read', 'ReadWrite, Delete')
+    $programme = Start-Process -FilePath $exe -ArgumentList '/k' -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -PassThru
+    try { $sortie = Jouer-Nettoyer @{} }
+    finally {
+        $ouvert.Dispose()
+        Stop-Process -Id $programme.Id -Force
+        $programme.WaitForExit()
+    }
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 1) 'un arbre annoncé puis gardé : code 1'
+    Verifier (-not (Test-Path -LiteralPath $fini) -and -not (Test-Path -LiteralPath $ancetre)) 'les arbres finis sont retirés'
+    $connus = @(Lire-Git $depot @('worktree', 'list', '--porcelain')) -join "`n"
+    foreach ($a in $occupe, $lance, $repris) {
+        $nom = Split-Path -Leaf $a
+        Verifier ($sortie -match "Gardé : .*\\$nom " -and (Test-Path -LiteralPath (Join-Path $a 'travail.txt')) -and $connus.Contains("/$nom`n")) "arbre « $nom » : gardé entier, à sa place, et git le connaît toujours"
+    }
+    Verifier (Test-Path -LiteralPath $exe) "le programme lancé de l'arbre est toujours là"
+    Verifier ($sortie -match 'Gardé : .*\\repris .*vient de changer') 'un arbre est relu après la question'
+    $restants = @($gardes.Keys | Where-Object { Test-Path -LiteralPath (Join-Path $jetable "$_\travail.txt") })
+    Verifier ($restants.Count -eq $gardes.Count -and (Test-Path -LiteralPath (Join-Path $perdu 'travail.txt'))) 'aucun arbre à garder n''a été touché'
+    Verifier (Test-Path -LiteralPath (Join-Path $dehors 'precieux.txt')) 'ce que vise une jonction est intact'
+    git -C $depot show-ref --verify --quiet 'refs/heads/feat/fini-é'
+    Verifier ($LASTEXITCODE -eq 0) 'la branche locale reste'
+
+    $sortie = Jouer-Nettoyer @{ SansDemander = $true; Dossier = $jetable }
+    Verifier ($LASTEXITCODE -eq 0 -and $faux.Questions -eq 2 -and -not (Test-Path -LiteralPath $occupe) -and -not (Test-Path -LiteralPath $lance)) "une fois fermés, ils partent ; -SansDemander et -Dossier valent aussi ici"
+    # Sans l'option, aucun arbre n'est regardé.
+    $avant = & $releve
+    & $nettoyer -SansDemander *>&1 | Out-Null
+    Verifier ((& $releve) -ceq $avant) 'sans -ArbresDeTravail, aucun arbre de travail n''est touché'
+    [IO.Directory]::Delete((Join-Path $jetable 'jonction\node_modules'))
 
     Write-Host "`n23. essai-profil.ps1 à côté de l'appli ouverte"
     $arbreProfil = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-profil.ps1'), [ref]$null, [ref]$null)

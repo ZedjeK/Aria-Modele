@@ -260,7 +260,9 @@ publié lui-même, compare l'empreinte du zip à son fichier `.sha256` et lance
 
 Les compilations de Rust prennent vite plusieurs gigaoctets : `.\tools\nettoyer.ps1` libère
 cette place (il montre ce qu'il supprimerait et demande ton accord ; la compilation suivante
-sera plus longue).
+sera plus longue). Avec `-ArbresDeTravail`, il retire à la place les arbres de travail de git
+(`git worktree`) dont le travail est déjà dans la branche par défaut ; au moindre doute, il
+garde l'arbre et dit pourquoi.
 
 ## Structure
 
