@@ -29,7 +29,7 @@ rustup toolchain install
 
 **Lancer l'exe sans toucher à ton profil.** `.\tools\essai-profil.ps1 -Exe <exe> -Secrets <noms>` le lance dans un
 profil jetable, avec de fausses clés à la place de celles du coffre de Windows. Une appli sans secret passe
-`-Secrets @()`.
+`-Secrets @()`. L'appli installée peut rester ouverte pendant l'essai, à partir du socle v2.20.0.
 
 **L'appli se ferme sans rien dire.** L'exe est compilé avec `panic = "abort"`. Depuis le socle v2.5.0, une panique
 laisse une ligne « plantage » au journal (message et endroit du code) et une boîte de Windows. Pour une version plus
@@ -100,7 +100,8 @@ La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y
 
 1. Une pull request monte la version et ajoute les notes `docs/releases/vX.Y.Z.md` (à partir de
    `.github/release-notes.md`), complètes, avec « décompresse d'abord le zip » ; s'il y a un `Cargo.lock`,
-   `.\tools\licences-rust.ps1` régénère la liste des crates de `LICENCES-TIERS.txt`.
+   `.\tools\licences-rust.ps1` régénère la liste des crates de `LICENCES-TIERS.txt`. Une appli qui n'a pas ce script la
+   régénère avec sa propre commande de licences : la préparation le rappelle, sans la lancer.
 2. `.\tools\verifier-release.ps1 -Tag vX.Y.Z` vérifie les notes, la fiche et les licences.
 3. Le tag `vX.Y.Z`, posé sur le commit de fusion dans `main`, déclenche `release.yml` : tests, exe, zip, empreinte,
    attestation de provenance, puis une release en **brouillon**. Aucun workflow ne publie.

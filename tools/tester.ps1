@@ -5,17 +5,18 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Dix-neuf scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
-  3. un arbre de travail modifié est refusé, sans rien modifier ;
+  3. un arbre de travail modifié est refusé, sans rien modifier, et de même quand cargo ou npm manque ; un arrêt
+     après le premier changement dit comment tout annuler ;
   4. une promesse qui casserait un tableau ou un script est refusée ; la plus longue permise passe, et le Rust des
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
-     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; le version.ps1 de la stack rust-tauri
-     lit une version d'essai ;
+     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; il ne renvoie jamais vers un outil de
+     licences absent ; le version.ps1 de la stack rust-tauri lit une version d'essai ;
   7. les actions recopiées dans les _socle\outils*.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
@@ -25,7 +26,7 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
       une écriture, et seule une réponse 404 vaut une absence ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
-      n'est écrit avec -Montrer ni sur un dépôt modifié ;
+      n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
       déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
       déclare tools\release-en-plus.txt ;
@@ -37,7 +38,9 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
       version de Node.js de l'appli, et reprend les fichiers du socle commun au tag de la version ;
   17. debloquer-montees.ps1 juge une PR de montée bloquée, relancée, en cours ou libre, et ne fusionne jamais ;
   18. publier.ps1 -AttendreChecks : squelettes et analyses CodeQL du commit du tag, le passage le plus récent de
-      chacun, absents, en cours ou en échec.
+      chacun, absents, en cours ou en échec ;
+  23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
+      socle qui la sépare.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -312,12 +315,45 @@ try {
         Verifier (($code -eq 0) -eq $cas.Ok) $cas.Nom
     }
 
-    Write-Host "3. Un arbre de travail modifié est refusé"
+    Write-Host "3. Un arbre de travail modifié est refusé, un outil absent aussi"
     $c = Nouvelle-Copie
     Add-Content -LiteralPath (Join-Path $c 'CHANGELOG.md') -Value 'modification non validée'
     $code = Lancer-Init $c 8123
     Verifier ($code -ne 0) "init.ps1 s'arrête en erreur"
     Verifier (Test-Path (Join-Path $c 'stacks')) "rien n'a été modifié : stacks\ est toujours là"
+
+    # Les outils de la stack sont cherchés avant le premier changement, pas quand le dépôt est à moitié transformé.
+    $c = Nouvelle-Copie
+    foreach ($relatif in 'appli\Cargo.toml', 'interface\package.json') {
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent (Join-Path $c "stacks\essai\$relatif")) -Force
+        [IO.File]::WriteAllText((Join-Path $c "stacks\essai\$relatif"), "un manifeste qui ne prend pas le socle`n")
+    }
+    git -C $c add -A
+    git -C $c -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m manifestes
+    $outils = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-outils-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $outils | Out-Null
+    $copies.Add($outils)
+    # Le modèle lui-même tient lieu de socle : le tag publié n'est pas cherché, l'essai ne sort pas du poste.
+    $lancer = {
+        @(& $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'init.ps1') -Nom Essai -Stack essai `
+                -Promesse 'Une appli.' -Symbole 'une clé' -DemarrageAuto non -Port 8123 -Socle $racine) -join ' '
+    }
+    $cheminOrigine = $env:PATH
+    $env:PATH = "$outils;$(Split-Path -Parent (Get-Command git).Source);$env:SystemRoot\System32"
+    try {
+        foreach ($outil in 'cargo', 'npm') {
+            $sortie = & $lancer
+            Verifier ($LASTEXITCODE -ne 0 -and $sortie -match "$outil est introuvable") "$outil absent : init.ps1 s'arrête et le nomme"
+            Verifier ((Test-Path (Join-Path $c 'stacks')) -and $sortie -notmatch 'git clean') "rien n'a été modifié : stacks\ est toujours là, rien à annuler"
+            [IO.File]::WriteAllText((Join-Path $outils "$outil.cmd"), "@exit /b 0`r`n")
+        }
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'ne prend pas le socle') "un arrêt après le premier changement dit sa cause"
+        Verifier ($sortie -match 'git restore \.' -and $sortie -match 'git clean -fd') "un arrêt après le premier changement dit comment tout annuler"
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'git clean -fd') "relancé sur un dépôt à moitié transformé, init.ps1 dit comment tout annuler"
+    }
+    finally { $env:PATH = $cheminOrigine }
 
     Write-Host "4. Une promesse qui casserait un tableau ou un script est refusée, une promesse longue passe"
     $c = Nouvelle-Copie
@@ -432,9 +468,13 @@ try {
     # Avec un Cargo.lock, la liste des crates Rust de LICENCES-TIERS.txt doit porter son empreinte (fins de ligne LF).
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes)
     $verrou = Join-Path $c 'Cargo.lock'
+    # Cette appli n'a pas tools\licences-rust.ps1, comme celles qui génèrent leur liste avec un autre outil (#292) : elle
+    # est refusée de même, sans être renvoyée vers un script absent.
     [IO.File]::WriteAllText($verrou, "# essai`r`nversion = 4`r`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock sans liste des crates Rust : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste absente, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
     $sha = [Security.Cryptography.SHA256]::Create()
     $empreinte = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("# essai`nversion = 4`n")) | ForEach-Object { $_.ToString('x2') })
     $sha.Dispose()
@@ -447,8 +487,14 @@ try {
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
     Verifier ($LASTEXITCODE -eq 0) "la même empreinte avec des fins de ligne LF : accepté"
     [IO.File]::WriteAllText($verrou, "# essai`nversion = 4`n[[package]]`n")
-    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -ne 0) "un Cargo.lock modifié après la liste : refusé"
+    Verifier ($sortie -match 'commande de licences' -and $sortie -notmatch 'licences-rust') "liste périmée, sans tools\licences-rust.ps1 : le refus renvoie à la commande de licences du dépôt"
+    # Avec le script de la stack, le même refus le nomme.
+    [IO.File]::WriteAllText((Join-Path $c 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'relance \.\\tools\\licences-rust\.ps1') "liste périmée, avec tools\licences-rust.ps1 : refusé, et le refus le nomme"
 
     Write-Host "7. Les actions des blocs de stack gardent le SHA des workflows"
     # Dependabot ne lit que .github\workflows : un SHA recopié dans un bloc d'outils resterait en arrière.
@@ -766,8 +812,17 @@ try {
     git -C $a init --quiet
     git -C $a add -A
     git -C $a -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m essai
-    & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $a 'tools\preparer-version.ps1') -Version 0.2.0 | Out-Host
+    # Cette appli a un Cargo.lock, mais pas tools\licences-rust.ps1 : la liste des crates reste à régénérer, et c'est dit
+    # (#292). Un avertissement est coupé à la largeur de la console : les blancs sont ramenés à un seul.
+    $preparerAppli = Join-Path $a 'tools\preparer-version.ps1'
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 -Montrer | Out-String
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -eq 0 -and -not (git -C $a status --porcelain)) "appli : -Montrer n'écrit rien"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : -Montrer dit que la liste des licences reste à régénérer"
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.2.0 | Out-String
+    Write-Host $sortie
     Verifier ($LASTEXITCODE -eq 0) "appli : la préparation se termine sans erreur"
+    Verifier (($sortie -replace '\s+', ' ') -match 'LICENCES-TIERS\.txt .*commande de licences') "appli sans tools\licences-rust.ps1 : la préparation le dit aussi"
     $verrou = Texte $a 'Cargo.lock'
     Verifier ((Texte $a 'Cargo.toml') -match 'version = "0\.2\.0"') "appli : Cargo.toml porte la version"
     Verifier ($verrou -match 'name = "aria-appli"\nversion = "0\.2\.0"' -and $verrou -match 'name = "autre"\nversion = "0\.1\.0"') "appli : seules les crates de l'appli changent dans Cargo.lock"
@@ -775,6 +830,10 @@ try {
     $notes = Texte $a 'docs\releases\v0.2.0.md'
     Verifier ($notes.Contains('- Une nouveauté accentuée.') -and -not $notes.Contains('{VERSION}')) "appli : les notes reprennent le CHANGELOG"
     Verifier ($notes.Contains('<!--')) "appli : le commentaire du modèle reste, la relecture est exigée"
+    # Avec le script de la stack, la liste des licences est parmi les fichiers qui changent.
+    [IO.File]::WriteAllText((Join-Path $a 'tools\licences-rust.ps1'), '')
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 -Montrer | Out-String
+    Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'LICENCES-TIERS\.txt \(tools\\licences-rust\.ps1\)' -and $sortie -notmatch 'commande de licences') "appli avec tools\licences-rust.ps1 : la liste des licences est prévue, sans avertissement"
 
     Write-Host "`n12. publier.ps1 contrôle le contenu du zip"
     $fonction = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-Zip' }, $true)
@@ -1118,16 +1177,36 @@ try {
         $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer)
         Verifier ((@($vus | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') "Fichiers -Montrer : le fichier neuf et la liste changent, le contrat déjà à jour non ($($vus -join ', '))"
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md'))) 'Fichiers -Montrer : rien n''est posé'
+        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+
+        # Une retouche que git n'a pas encore serait écrasée sans copie : la reprise s'arrête avant de rien poser.
+        & $poser $appliEssai 'docs/CONTRAT.md' "Contrat retouché, pas encore commité`n"
+        & $poser $appliEssai 'docs/decisions/0099-neuve.md' "Un brouillon que git ne suit pas`n"
+        $message = ''
+        try { $null = & $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai } catch { $message = $_.Exception.Message }
+        Verifier ($message -match 'docs/CONTRAT\.md' -and $message -match '0099-neuve\.md' -and $message -notmatch 'socle\.txt') "Fichiers : des retouches non commitées arrêtent la reprise, qui les nomme ($message)"
+        Verifier ((& $lireAppli 'docs/CONTRAT.md') -ceq "Contrat retouché, pas encore commité`n") 'Fichiers : la retouche d''un fichier suivi est intacte'
+        Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Un brouillon que git ne suit pas`n") 'Fichiers : le brouillon que git ne suit pas est intact'
+        Verifier (-not (& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : arrêtée, la reprise n''a posé aucun autre fichier'
+        $avertis = $null
+        $vus = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai -Montrer -WarningVariable avertis -WarningAction SilentlyContinue)
+        Verifier ($vus.Count -eq 2 -and "$avertis" -match 'docs/CONTRAT\.md') 'Fichiers -Montrer : la liste reste la même, un avertissement nomme les retouches'
+        & $git $appliEssai checkout --quiet -- docs/CONTRAT.md
+        Remove-Item -LiteralPath (Join-Path $appliEssai 'docs/decisions/0099-neuve.md')
+
         $repris = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
         Verifier ($repris.Count -eq 2) "Fichiers : deux chemins repris ($($repris -join ', '))"
-        $lireAppli = { param([string]$relatif) [IO.File]::ReadAllText((Join-Path $appliEssai $relatif), [Text.Encoding]::UTF8) }
+        $encore = @(& $scriptMonter -Action Fichiers -Depot $appliEssai -Vers '9.1.0' -Source $modeleEssai)
+        Verifier ($encore.Count -eq 2) 'Fichiers : rejouée avant le commit, la reprise passe, le contenu est déjà celui du tag'
         Verifier ((& $lireAppli 'docs/decisions/0099-neuve.md') -ceq "Une décision neuve`n") 'Fichiers : le fichier neuf est posé tel quel'
         Verifier ((& $lireAppli 'tools/socle.txt').Contains('0099-neuve.md')) 'Fichiers : la liste du socle est reprise elle aussi'
         Verifier (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/ancienne.md')) 'Fichiers : un fichier que la liste ne nomme plus reste'
         Verifier (-not (Test-Path -LiteralPath (Join-Path $appliEssai 'docs/propre-au-modele.md'))) 'Fichiers : un fichier du modèle hors de la liste n''est pas posé'
         $ErrorActionPreference = 'Continue'
         $indexes = @(git -C $appliEssai -c core.quotepath=false diff --cached --name-only 2>$null)
+        $partiel = "$(git -C $appliEssai rev-parse --is-shallow-repository 2>$null)".Trim()
         $ErrorActionPreference = 'Stop'
+        Verifier ($partiel -ceq 'false') 'Fichiers : le clone de l''appli garde son historique entier, git ne le tient pas pour partiel'
         Verifier ((@($indexes | Sort-Object) -join ',') -ceq 'docs/decisions/0099-neuve.md,tools/socle.txt') 'Fichiers : les fichiers repris sont dans l''index, prêts pour le commit de la montée'
 
         # Un tag dont la liste nomme un fichier absent : refus, rien n'est posé. Une version absente : refus.
@@ -1224,6 +1303,38 @@ try {
         $texte = [IO.File]::ReadAllText($publier)
         Verifier ($texte.Contains('if ($AttendreChecks) { Attendre-ChecksDuTag')) 'la publication attend les checks avant tout téléchargement'
     }
+
+    Write-Host "`n23. essai-profil.ps1 à côté de l'appli ouverte"
+    $arbreProfil = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-profil.ps1'), [ref]$null, [ref]$null)
+    $fonctionAPart = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Est-APart' }, $true)
+    Verifier ($null -ne $fonctionAPart) 'essai-profil.ps1 a une fonction Est-APart'
+    if ($null -ne $fonctionAPart) {
+        . ([scriptblock]::Create($fonctionAPart.Extent.Text))
+        # Une ligne du journal de l'appli, telle que ConvertFrom-Json la rend.
+        function Nouvelle-Ligne([string]$bilan) { [pscustomobject]@{ date = '2026-12-22 10:00:00'; type = 'lancement'; bilan = $bilan } }
+        Verifier (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0 (socle 2.20.0)'))) 'socle 2.20.0 : une instance à part'
+        Verifier (Est-APart @((Nouvelle-Ligne 'préparation'), (Nouvelle-Ligne 'Aria Essai 1.0.0-essai.2 (socle 10.0.1)'))) 'un numéro à deux chiffres se compare en nombre'
+        Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0 (socle 2.19.0)')))) 'socle 2.19.0 : il a rendu la main à l''appli ouverte'
+        Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0')))) 'aucun socle nommé : le doute vaut non'
+        Verifier (-not (Est-APart @())) 'journal vide ou absent : le doute vaut non'
+    }
+    # Une appli qui plante montre une boîte d'erreur : son processus vit encore, et seul son journal le dit.
+    $fonctionJuger = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Juger-Essai' }, $true)
+    Verifier ($null -ne $fonctionJuger) 'essai-profil.ps1 a une fonction Juger-Essai'
+    if ($null -ne $fonctionJuger) {
+        . ([scriptblock]::Create($fonctionJuger.Extent.Text))
+        $lancement = [pscustomobject]@{ date = '2026-12-22 10:00:00'; type = 'lancement'; bilan = 'Aria Essai 1.0.0 (socle 2.20.0)' }
+        $plantage = [pscustomobject]@{ date = '2026-12-22 10:00:01'; type = 'plantage'; bilan = 'index hors bornes (src/main.rs:12)' }
+        Verifier ($null -eq (Juger-Essai @($lancement) $false)) 'lancée, puis fermée à la demande : réussi'
+        Verifier ((Juger-Essai @($lancement, $plantage) $false) -match 'planté.*index hors bornes') 'une ligne « plantage » : échec, avec sa cause'
+        Verifier ((Juger-Essai @($lancement, $plantage) $true) -match 'planté') 'plantée puis arrêtée de force : c''est le plantage qui se dit'
+        Verifier ((Juger-Essai @($lancement) $true) -match 'arrêt forcé') 'arrêtée de force : échec'
+        Verifier ((Juger-Essai @() $false) -match 'journal') 'aucun journal : échec'
+    }
+    # Le socle dit une fenêtre restée vide au bout de DELAI_INTERFACE : un essai plus court ne la verrait pas.
+    $delai = [regex]::Match((Texte $racine 'socle\coeur\src\fenetre\mod.rs'), 'DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs\((\d+)\)')
+    $attente = $arbreProfil.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Secondes' }
+    Verifier ($delai.Success -and [int]$attente.DefaultValue.Extent.Text -gt [int]$delai.Groups[1].Value) "l'essai dure plus que l'attente de l'interface ($($attente.DefaultValue.Extent.Text) s, contre $($delai.Groups[1].Value) s)"
 }
 finally {
     foreach ($copie in $copies) {

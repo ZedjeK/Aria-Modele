@@ -142,6 +142,42 @@ function Essayer-Exe([string]$exe, [string]$quoi, [switch]$Interface, [switch]$Q
     if ($tient) { Stop-Process -Id $processus.Id -Force -ErrorAction SilentlyContinue }
 }
 
+# L'instance unique suit le dossier de données : deux profils, deux applis côte à côte ; dans un même profil, le second
+# lancement s'arrête, et « --quitter » ne ferme que l'appli de ce profil.
+function Essayer-Cohabitation([string]$exe, [string]$quoi) {
+    if ($env:OS -ne 'Windows_NT' -or -not (Test-Path -LiteralPath $exe)) { return }
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-profils-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $profils = foreach ($nom in 'un', 'deux') { (New-Item -ItemType Directory -Path (Join-Path $base $nom) -Force).FullName }
+    $lancer = {
+        param([string]$profil, [string]$argument)
+        $info = New-Object Diagnostics.ProcessStartInfo
+        $info.FileName = $exe
+        $info.Arguments = $argument
+        $info.WorkingDirectory = Split-Path -Parent $exe
+        $info.UseShellExecute = $false
+        $info.EnvironmentVariables['USERPROFILE'] = $profil
+        [Diagnostics.Process]::Start($info)
+    }
+    $lances = New-Object Collections.Generic.List[Diagnostics.Process]
+    try {
+        foreach ($profil in $profils) { $lances.Add((& $lancer $profil '')) }
+        Start-Sleep -Seconds 15
+        $un, $deux = $lances
+        Verifier (-not $un.HasExited -and -not $deux.HasExited) "$quoi tourne dans deux profils à la fois"
+        $lances.Add((& $lancer $profils[1] ''))
+        Verifier ($lances[2].WaitForExit(20000) -and -not $deux.HasExited) "$quoi relancé dans le même profil rend la main à la première"
+        $lances.Add((& $lancer $profils[1] '--quitter'))
+        Verifier ($deux.WaitForExit(20000)) "$quoi se ferme par --quitter dans son profil"
+        Verifier (-not $un.HasExited) "$quoi reste ouvert dans l'autre profil"
+    }
+    finally {
+        foreach ($p in $lances) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+        # WebView2 tient encore ses fichiers quelques secondes : ce qui reste part avec le dossier temporaire.
+        Start-Sleep -Seconds 2
+        Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # ----- Le socle partagé -----
 
 $socle = Join-Path $racine 'socle\coeur'
@@ -272,6 +308,7 @@ try {
         # L'exe se lance et tient : un plantage au démarrage (capacité refusée, panique) l'arrêterait aussitôt. Compilé
         # sans fichiers.txt à côté de lui, il ouvre sa fenêtre principale et attend.
         Essayer-Exe $exeSortie "$($s.Name) : l'exe compilé (fenêtre principale)" -Interface -Quitter
+        Essayer-Cohabitation $exeSortie "$($s.Name) : l'exe compilé"
 
         # Les bibliothèques de Windows viennent de System32 (appli\build.rs) : des fichiers de même nom, illisibles,
         # posés à côté de l'exe ne l'empêchent pas de s'ouvrir.

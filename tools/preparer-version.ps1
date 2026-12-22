@@ -9,7 +9,8 @@ Dans une appli : le numéro dans [workspace.package] de Cargo.toml (là où tool
 l'appli dans Cargo.lock, LICENCES-TIERS.txt (tools\licences-rust.ps1), docs\releases\vX.Y.Z.md tiré de
 .github\release-notes.md avec les lignes « Non publié » du CHANGELOG, et le bloc « Non publié » qui devient la version.
 Puis verifier-release.ps1 liste ce qui reste à faire. Les notes gardent le commentaire du modèle : la version reste
-refusée tant que tu ne les as pas relues et ce commentaire supprimé.
+refusée tant que tu ne les as pas relues et ce commentaire supprimé. Une appli qui génère ses licences avec un autre
+outil n'a pas licences-rust.ps1 : le script le dit, et c'est à toi de lancer cet outil avant de committer.
 
 Dans le dépôt modèle : les deux versions du socle, leurs verrous (squelette compris) et la section de
 docs\MODELE-JOURNAL.md, avec une ligne par PR depuis le dernier tag et des « [à compléter] » à remplir : publier.ps1
@@ -205,8 +206,13 @@ if ($dansLeModele) { Preparer-Modele } else { Preparer-Appli }
 Write-Host "Version $Version, fichiers $(if ($Montrer) { 'qui changeraient' } else { 'préparés' }) :"
 foreach ($relatif in $aEcrire.Keys) { Write-Host "  $relatif" }
 $licences = Join-Path $PSScriptRoot 'licences-rust.ps1'
-$avecLicences = -not $dansLeModele -and (Test-Path -LiteralPath $licences) -and (Test-Path -LiteralPath (Join-Path $racine 'Cargo.lock'))
+$avecVerrou = -not $dansLeModele -and (Test-Path -LiteralPath (Join-Path $racine 'Cargo.lock'))
+$avecLicences = $avecVerrou -and (Test-Path -LiteralPath $licences)
 if ($avecLicences) { Write-Host '  LICENCES-TIERS.txt (tools\licences-rust.ps1)' }
+elseif ($avecVerrou) {
+    Write-Warning ('LICENCES-TIERS.txt n''est pas régénéré : ce dépôt n''a pas tools\licences-rust.ps1. ' +
+        'Lance sa propre commande de licences avant de committer.')
+}
 if ($Montrer) {
     Write-Host 'Essai à blanc : rien n''est écrit.'
     exit 0
