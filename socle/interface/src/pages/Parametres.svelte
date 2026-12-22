@@ -36,6 +36,7 @@
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import CarteChoix from '../composants/CarteChoix.svelte';
+  import Case from '../composants/Case.svelte';
   import Panneau from '../composants/Panneau.svelte';
 
   interface Props {
@@ -175,8 +176,7 @@
     if (combinaison) void changerRaccourci(r, combinaison);
   }
 
-  async function changerAssociation(type: EtatAssociation, evenement: Event) {
-    const active = (evenement.currentTarget as HTMLInputElement).checked;
+  async function changerAssociation(type: EtatAssociation, active: boolean) {
     try {
       associations = await reglerAssociation(type.extension, active);
       signaler(active ? `.${type.extension} associé à l'appli.` : `.${type.extension} n'est plus associé à l'appli.`);
@@ -246,25 +246,21 @@
 
 {#if identite.enFond}
   <Panneau titre="Démarrage">
-    <label class="case">
-      <input type="checkbox" bind:checked={demarrageAuto} onchange={changerDemarrageAuto} />
-      <span>Démarrer avec Windows (dans l'icône de notification, sans ouvrir la fenêtre)</span>
-    </label>
+    <Case bind:cochee={demarrageAuto} onchange={changerDemarrageAuto}>
+      Démarrer avec Windows (dans l'icône de notification, sans ouvrir la fenêtre)
+    </Case>
   </Panneau>
 {/if}
 
 {#if associations.length > 0}
   <Panneau titre="Fichiers associés">
     {#each associations as type, i (i)}
-      <label class="case">
-        <input type="checkbox" checked={type.associee} onchange={(e) => changerAssociation(type, e)} />
-        <span>
-          Ouvrir les fichiers <span class="code">.{type.extension}</span> ({type.description}) avec {identite.nom}
-          {#if type.associee}
-            <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par « Ouvrir avec »'}</span>
-          {/if}
-        </span>
-      </label>
+      <Case cochee={type.associee} onchange={(active) => void changerAssociation(type, active)}>
+        Ouvrir les fichiers <span class="code">.{type.extension}</span> ({type.description}) avec {identite.nom}
+        {#if type.associee}
+          <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par « Ouvrir avec »'}</span>
+        {/if}
+      </Case>
     {/each}
     <p class="aide note">
       L'appli s'ajoute à « Ouvrir avec » ; elle ne prend le double-clic que si aucune autre appli ne l'a déjà, et
@@ -321,12 +317,9 @@
 
 {#if identite.modules.includes('notifications')}
   <Panneau titre="Notifications">
-    <label class="case">
-      <input type="checkbox" bind:checked={reglages.notifications} onchange={enregistrer} />
-      <span>
-        Montrer une notification de Windows quand quelque chose demande ton attention et que la fenêtre n'est pas devant
-      </span>
-    </label>
+    <Case bind:cochee={reglages.notifications} onchange={enregistrer}>
+      Montrer une notification de Windows quand quelque chose demande ton attention et que la fenêtre n'est pas devant
+    </Case>
   </Panneau>
 {/if}
 
@@ -386,21 +379,19 @@
 {/if}
 
 <Panneau titre="Mises à jour">
-  <label class="case">
-    <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={enregistrer} />
-    <span>Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)</span>
-  </label>
-  <div class="ligne">
+  <Case bind:cochee={reglages.chercherMisesAJour} onchange={enregistrer}>
+    Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)
+  </Case>
+  <div class="ligne sous-case">
     <Bouton petit desactive={enRecherche} onclick={() => void verifierMaintenant()}>Vérifier maintenant</Bouton>
     <span class="aide" role="status">{retourRecherche}</span>
   </div>
 </Panneau>
 
 <Panneau titre="Fond animé">
-  <label class="case">
-    <input type="checkbox" bind:checked={reglages.fond.actif} onchange={enregistrer} />
-    <span>Afficher le fond animé (jamais si Windows demande moins d'animations)</span>
-  </label>
+  <Case bind:cochee={reglages.fond.actif} onchange={enregistrer}>
+    Afficher le fond animé (jamais si Windows demande moins d'animations)
+  </Case>
 
   <p class="etiquette">Vitesse</p>
   <div class="cartes">
@@ -502,23 +493,7 @@
     flex: 1 1 16em;
   }
 
-  /* Une case et son texte : le texte se replie à côté de la case, jamais dessous. */
-  .case {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .case > input {
-    flex: none;
-    margin-top: 0.2em;
-  }
-
-  .case + .case {
-    margin-top: 8px;
-  }
-
-  .case + .ligne {
+  .sous-case {
     margin-top: 12px;
   }
 
