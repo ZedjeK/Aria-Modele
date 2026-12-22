@@ -1,8 +1,8 @@
 //! Les réglages de l'appli, enregistrés dans `reglages.json`. Jamais de secret ici : ils vont dans `secrets\`.
 //!
 //! Le fichier porte le numéro de son format, se lit champ par champ (un champ illisible prend sa valeur par défaut
-//! sans emporter les autres) et n'est jamais réécrit sans copie s'il ne se relisait pas tel quel. L'appli range ses
-//! propres réglages sous la clé `appli`.
+//! sans emporter les autres) et n'est jamais réécrit sans copie s'il ne se relisait pas tel quel. Une clé que cette
+//! version ne connaît pas y reste. L'appli range ses propres réglages sous la clé `appli`.
 
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -176,7 +176,8 @@ impl Default for Reglages {
 pub struct Lecture {
     pub reglages: Reglages,
     /// Faux si un champ a pris sa valeur par défaut faute d'être lisible, si le texte n'était pas un objet JSON, ou
-    /// s'il vient d'un format plus récent : le réécrire perdrait quelque chose.
+    /// s'il vient d'un format plus récent : le réécrire perdrait quelque chose. Les valeurs de l'appli n'y comptent
+    /// pas : seul le type qu'elle leur donne dit si elles se lisent (voir [`Reglages::de_l_appli`]).
     pub intacte: bool,
 }
 
@@ -194,6 +195,47 @@ fn champ<T: DeserializeOwned>(
             defaut
         }),
     }
+}
+
+/// Un objet JSON.
+type Objet = serde_json::Map<String, Value>;
+
+/// Le contenu de `reglages.json` : les réglages, puis les clés que cette version ne connaît pas.
+#[derive(Serialize)]
+struct Contenu<'a> {
+    #[serde(flatten)]
+    reglages: &'a Reglages,
+    #[serde(flatten)]
+    inconnues: Objet,
+}
+
+/// Les valeurs de l'appli que [`Reglages::de_l_appli`] n'a pas su lire, avec leur clé : l'écriture garde une copie du
+/// fichier avant d'en remplacer une.
+static ILLISIBLES: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+
+/// Ce que `passe` accepte de `objet`, ajouté clé par clé ; d'un objet refusé en entier, ce qui passe à l'intérieur.
+/// Rien si même un objet vide est refusé : le type a un champ obligatoire, ou n'est pas un objet.
+fn lisible(objet: &Objet, passe: &dyn Fn(&Objet) -> bool) -> Option<Objet> {
+    let mut garde = Objet::new();
+    if !passe(&garde) {
+        return None;
+    }
+    for (cle, valeur) in objet {
+        let avec = |essayee: Value| {
+            let mut essai = garde.clone();
+            essai.insert(cle.clone(), essayee);
+            essai
+        };
+        let essai = avec(valeur.clone());
+        if passe(&essai) {
+            garde = essai;
+        } else if let Some(dedans) = valeur.as_object()
+            && let Some(dedans) = lisible(dedans, &|sous| passe(&avec(Value::Object(sous.clone()))))
+        {
+            garde.insert(cle.clone(), Value::Object(dedans));
+        }
+    }
+    Some(garde)
 }
 
 impl ReglagesFond {
@@ -294,10 +336,6 @@ impl Reglages {
         Self::lire_json(texte).reglages
     }
 
-    /// Le texte JSON du fichier, indenté pour rester lisible à la main.
-    ///
-    /// # Errors
-    /// Seulement si la sérialisation échoue, ce qui n'arrive pas avec ces types.
     /// Les réglages à écrire quand la fenêtre enregistre : `actuels` (le fichier) plus ce qui a changé entre `avant`
     /// (ce que la fenêtre avait lu) et `nouveaux` (ce qu'elle envoie). La fenêtre garde les réglages lus à son
     /// ouverture : sans cette fusion, elle écraserait ce que l'appli a enregistré depuis. La fusion descend dans les
@@ -314,6 +352,10 @@ impl Reglages {
         serde_json::from_value(fusion)
     }
 
+    /// Le texte JSON du fichier, indenté pour rester lisible à la main.
+    ///
+    /// # Errors
+    /// Seulement si la sérialisation échoue, ce qui n'arrive pas avec ces types.
     pub fn vers_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(&self.clone().assaini())
     }
@@ -339,9 +381,10 @@ impl Reglages {
     }
 
     /// Enregistre les réglages, assainis, sans jamais laisser un fichier à moitié écrit. Si le fichier en place ne
-    /// se relisait pas tel quel (champ illisible, format plus récent) ou n'a pas de numéro de format (une ancienne
-    /// version dont la reprise n'a pas eu lieu), il est d'abord sauvegardé, et le journal le dit : rien ne se perd
-    /// sans copie.
+    /// se relisait pas tel quel (champ illisible, format plus récent, valeur que [`Self::de_l_appli`] n'a pas su lire
+    /// et que ces réglages remplacent) ou n'a pas de numéro de format (une ancienne version dont la reprise n'a pas
+    /// eu lieu), il est d'abord sauvegardé, et le journal le dit : rien ne se perd sans copie. Une clé que cette
+    /// version ne connaît pas, écrite par une plus récente, reste telle quelle.
     ///
     /// # Errors
     /// [`Erreur::Fichier`] si la sauvegarde ou l'écriture échoue ; l'ancien fichier reste alors intact.
@@ -362,9 +405,14 @@ impl Reglages {
                 .and_then(|texte| serde_json::from_str(&texte).ok()),
             Err(_) => None,
         };
+        // Jugé sur cette lecture, dont viennent aussi les clés à garder : un fichier qu'elle n'a pas pu lire se copie
+        // avant tout.
         let raison = if !chemin.is_file() {
             None
-        } else if !Self::lire(dossier).intacte {
+        } else if avant
+            .as_ref()
+            .is_none_or(|v| !Self::depuis_valeur(v).intacte || self.remplace_une_valeur_illisible(v))
+        {
             Some("ne se relisait pas tel quel")
         } else if avant.as_ref().is_some_and(|v| v.get("format").is_none()) {
             Some("n'avait pas de numéro de format")
@@ -380,7 +428,7 @@ impl Reglages {
             );
         }
         let texte = self
-            .vers_json()
+            .par_dessus(avant.as_ref())
             .map_err(|e| Erreur::fichier("préparation de", &chemin, e.into()))?;
         donnees::ecrire_entier(&chemin, texte.as_bytes())?;
         // Le journal dit quels réglages ont changé, avec l'avant et l'après.
@@ -395,6 +443,34 @@ impl Reglages {
             }
         }
         Ok(())
+    }
+
+    /// Écrire ces réglages remplacerait-il, dans le fichier en place, une valeur que [`Self::de_l_appli`] n'a pas su
+    /// lire ?
+    fn remplace_une_valeur_illisible(&self, en_place: &Value) -> bool {
+        let illisibles = ILLISIBLES.lock().unwrap_or_else(PoisonError::into_inner);
+        illisibles.iter().any(|(cle, valeur)| {
+            en_place.get("appli").and_then(|appli| appli.get(cle)) == Some(valeur)
+                && self.appli.get(cle) != Some(valeur)
+        })
+    }
+
+    /// Le texte à écrire à la place du fichier `en_place` : ces réglages, qui écrivent toujours toutes leurs clés, plus
+    /// celles que cette version ne connaît pas. Sans numéro de format, ce sont celles d'une ancienne version : elles
+    /// restent dans sa copie.
+    fn par_dessus(&self, en_place: Option<&Value>) -> Result<String, serde_json::Error> {
+        let reglages = self.clone().assaini();
+        let connues = serde_json::to_value(&reglages)?;
+        let mut inconnues = en_place
+            .and_then(Value::as_object)
+            .filter(|objet| objet.contains_key("format"))
+            .cloned()
+            .unwrap_or_default();
+        inconnues.retain(|cle, _| connues.get(cle).is_none());
+        serde_json::to_string_pretty(&Contenu {
+            reglages: &reglages,
+            inconnues,
+        })
     }
 
     /// Lit les réglages, les change, les enregistre, d'un seul tenant : une autre écriture en même temps (une commande
@@ -420,13 +496,30 @@ impl Reglages {
         VERROU.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Les réglages de l'appli sous sa clé `appli`, dans son propre type ; ses valeurs par défaut si la clé est
-    /// absente ou ne se lit pas dans ce type.
+    /// Les réglages de l'appli sous sa clé `appli`, dans son propre type. Une valeur qui ne s'y lit pas, même à
+    /// l'intérieur d'un objet, prend sa valeur par défaut sans emporter les autres. Il faut pour ça que chaque champ
+    /// ait la sienne (`#[serde(default)]` sur la structure) : avec un champ obligatoire, une seule valeur illisible
+    /// donne tout `T::default()`. Le fichier est sauvegardé avant qu'une valeur illisible soit remplacée (voir
+    /// [`Self::enregistrer`]).
     pub fn de_l_appli<T: DeserializeOwned + Default>(&self) -> T {
-        serde_json::from_value(Value::Object(self.appli.clone())).unwrap_or_default()
+        let lire = |objet: &Objet| serde_json::from_value::<T>(Value::Object(objet.clone()));
+        if let Ok(lus) = lire(&self.appli) {
+            return lus;
+        }
+        let garde = lisible(&self.appli, &|objet| lire(objet).is_ok()).unwrap_or_default();
+        let mut illisibles = ILLISIBLES.lock().unwrap_or_else(PoisonError::into_inner);
+        for (cle, valeur) in &self.appli {
+            let paire = (cle.clone(), valeur.clone());
+            if garde.get(cle) != Some(valeur) && !illisibles.contains(&paire) {
+                illisibles.push(paire);
+            }
+        }
+        drop(illisibles);
+        lire(&garde).unwrap_or_default()
     }
 
-    /// Remplace les réglages de l'appli. Ils doivent former un objet JSON.
+    /// Remplace les réglages de l'appli. Ils doivent former un objet JSON. Une clé absente de `valeur` disparaît : une
+    /// structure garde celles qu'elle ne connaît pas dans un champ `#[serde(flatten)]`.
     ///
     /// # Errors
     /// Le type ne donne pas un objet JSON (un nombre, une liste…).
@@ -551,6 +644,8 @@ mod tests {
         };
         reglages.enregistrer(&dossier).unwrap();
         assert_eq!(Reglages::charger(&dossier), reglages);
+        let ecrit = fs::read_to_string(dossier.reglages()).unwrap();
+        assert_eq!(ecrit, reglages.vers_json().unwrap());
     }
 
     #[test]
@@ -666,6 +761,9 @@ mod tests {
             .map(|e| fs::read_to_string(e.path()).unwrap())
             .unwrap();
         assert!(garde.contains("ancienneCle"), "{garde}");
+        // Elle reste dans la copie : le nouveau fichier ne traîne pas les clés de l'ancienne version.
+        let ecrit = fs::read_to_string(dossier.reglages()).unwrap();
+        assert!(!ecrit.contains("ancienneCle"), "{ecrit}");
         // Réécrit, le fichier porte son format : il n'est plus recopié.
         Reglages::default().enregistrer(&dossier).unwrap();
         assert_eq!(sauvegardes::lister(&dossier).len(), 1);
@@ -683,6 +781,223 @@ mod tests {
         let relu = Reglages::depuis_json(&reglages.vers_json().unwrap());
         assert_eq!(relu.de_l_appli::<DeLAppli>(), DeLAppli { seuil: 7 });
         assert!(reglages.regler_l_appli(&3).is_err());
+    }
+
+    /// Les réglages d'une appli : chaque champ a sa valeur par défaut, et certains sont rangés dans un objet.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    #[serde(default, rename_all = "camelCase")]
+    struct Propres {
+        actif: bool,
+        #[serde(alias = "ancienneVitesse")]
+        vitesse_max: u32,
+        exceptions: Vec<String>,
+        conservation: Conservation,
+        #[serde(flatten)]
+        autres: serde_json::Map<String, Value>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Conservation {
+        rapports: u32,
+        copies: u32,
+    }
+
+    impl Default for Propres {
+        fn default() -> Self {
+            Self {
+                actif: true,
+                vitesse_max: 10,
+                exceptions: Vec::new(),
+                conservation: Conservation::default(),
+                autres: serde_json::Map::new(),
+            }
+        }
+    }
+
+    impl Default for Conservation {
+        fn default() -> Self {
+            Self {
+                rapports: 6,
+                copies: 12,
+            }
+        }
+    }
+
+    fn avec_l_appli(appli: Value) -> Reglages {
+        Reglages {
+            appli: serde_json::from_value(appli).unwrap(),
+            ..Reglages::default()
+        }
+    }
+
+    #[test]
+    fn une_valeur_illisible_de_l_appli_n_emporte_pas_les_autres() {
+        type ParDefaut = fn(&mut Propres);
+        let ecrits = serde_json::json!({
+            "actif": false,
+            "vitesseMax": 3,
+            "exceptions": ["exemple.test"],
+            "conservation": { "rapports": 1, "copies": 2 },
+            "carnet": { "a": 1 }
+        });
+        let lus: Propres = avec_l_appli(ecrits.clone()).de_l_appli();
+        assert_eq!((lus.actif, lus.vitesse_max), (false, 3));
+        assert_eq!(
+            lus.conservation,
+            Conservation {
+                rapports: 1,
+                copies: 2
+            }
+        );
+        let cas: [(&str, Value, ParDefaut); 5] = [
+            ("/actif", "non".into(), |p| p.actif = true),
+            ("/vitesseMax", (-1).into(), |p| p.vitesse_max = 10),
+            ("/exceptions", vec![1, 2].into(), |p| p.exceptions.clear()),
+            ("/conservation", 7.into(), |p| {
+                p.conservation = Conservation::default()
+            }),
+            // Dans un objet aussi, le champ d'à côté reste.
+            ("/conservation/rapports", "six".into(), |p| {
+                p.conservation.rapports = 6
+            }),
+        ];
+        for (chemin, valeur, par_defaut) in cas {
+            let mut abimes = ecrits.clone();
+            *abimes.pointer_mut(chemin).unwrap() = valeur;
+            let mut attendus = lus.clone();
+            par_defaut(&mut attendus);
+            assert_eq!(avec_l_appli(abimes).de_l_appli::<Propres>(), attendus, "{chemin}");
+        }
+        // Le même réglage sous son ancien nom et sous le nouveau : un seul des deux se lit, le reste ne bouge pas.
+        let mut doubles = ecrits.clone();
+        doubles["ancienneVitesse"] = 4.into();
+        let relus: Propres = avec_l_appli(doubles).de_l_appli();
+        assert_eq!(
+            Propres {
+                vitesse_max: 3,
+                ..relus
+            },
+            lus
+        );
+    }
+
+    #[test]
+    fn un_champ_obligatoire_illisible_rend_les_reglages_par_defaut() {
+        #[derive(Debug, Default, PartialEq, Deserialize)]
+        struct Obligatoires {
+            nom: String,
+            seuil: u32,
+        }
+        let lus: Obligatoires =
+            avec_l_appli(serde_json::json!({ "nom": "a", "seuil": "douze" })).de_l_appli();
+        assert_eq!(lus, Obligatoires::default());
+    }
+
+    /// Le contenu des copies de `reglages.json`.
+    fn copies(dossier: &Dossier) -> Vec<String> {
+        fs::read_dir(dossier.sauvegardes())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with("reglages.json"))
+            .map(|e| fs::read_to_string(e.path()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn une_valeur_illisible_de_l_appli_est_copiee_avant_d_etre_remplacee() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        fs::write(
+            dossier.reglages(),
+            r#"{ "format": 1, "appli": { "actif": false, "exceptions": "une-seule.test", "carnet": 1 } }"#,
+        )
+        .unwrap();
+        let regler = |vitesse| {
+            Reglages::modifier(&dossier, |reglages| {
+                let mut propres: Propres = reglages.de_l_appli();
+                propres.vitesse_max = vitesse;
+                reglages.regler_l_appli(&propres).unwrap();
+            })
+            .unwrap()
+        };
+        // Lue sans être remplacée, elle reste dans le fichier : rien à copier.
+        Reglages::modifier(&dossier, |reglages| {
+            let _: Propres = reglages.de_l_appli();
+            reglages.notifications = false;
+        })
+        .unwrap();
+        assert_eq!(copies(&dossier).len(), 0);
+
+        let ecrits: Propres = regler(5).de_l_appli();
+        assert_eq!((ecrits.actif, ecrits.vitesse_max), (false, 5));
+        assert_eq!(ecrits.autres["carnet"], 1);
+        let gardees = copies(&dossier);
+        assert_eq!(gardees.len(), 1);
+        assert!(gardees[0].contains("une-seule.test"), "{}", gardees[0]);
+        let dites = journal::lire(&dossier)
+            .iter()
+            .filter(|o| {
+                o.bilan
+                    .starts_with("reglages.json ne se relisait pas tel quel : copie gardée")
+            })
+            .count();
+        assert_eq!(dites, 1);
+
+        // Remplacée, elle n'est plus copiée à chaque enregistrement.
+        regler(6);
+        assert_eq!(copies(&dossier).len(), 1);
+    }
+
+    /// Un fichier tenu sans partage de lecture se remplace quand même : ce qu'il contient ne doit pas y passer.
+    #[cfg(windows)]
+    #[test]
+    fn un_fichier_tenu_par_un_autre_programme_n_est_pas_reecrit() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        let texte = r#"{ "format": 1, "notifications": false }"#;
+        fs::write(dossier.reglages(), texte).unwrap();
+        // FILE_SHARE_DELETE seul.
+        let tenu = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(4)
+            .open(dossier.reglages())
+            .unwrap();
+        assert!(Reglages::modifier(&dossier, |reglages| reglages.assistant_vu = true).is_err());
+        drop(tenu);
+        assert_eq!(fs::read_to_string(dossier.reglages()).unwrap(), texte);
+    }
+
+    /// Une version plus récente ajoute un réglage sans changer le numéro de format : revenir à celle-ci le garde.
+    #[test]
+    fn une_cle_que_cette_version_ne_connait_pas_reste_dans_le_fichier() {
+        for (format, copiees) in [(1, 0), (99, 1)] {
+            let temp = tempfile::tempdir().unwrap();
+            let dossier = Dossier::a(temp.path());
+            dossier.preparer().unwrap();
+            let demain =
+                serde_json::json!({ "format": format, "notifications": false, "deDemain": { "a": [1, 2] } });
+            fs::write(dossier.reglages(), demain.to_string()).unwrap();
+            Reglages::modifier(&dossier, |reglages| reglages.assistant_vu = true).unwrap();
+            Reglages::default().enregistrer(&dossier).unwrap();
+            let ecrit: Value =
+                serde_json::from_str(&fs::read_to_string(dossier.reglages()).unwrap()).unwrap();
+            assert_eq!(ecrit["deDemain"], demain["deDemain"], "format {format}");
+            assert_eq!(ecrit["format"], FORMAT);
+            assert_eq!(
+                ecrit["notifications"], true,
+                "une clé connue suit les réglages écrits"
+            );
+            assert_eq!(copies(&dossier).len(), copiees, "format {format}");
+            let journal = journal::lire(&dossier);
+            assert!(
+                !journal.iter().any(|o| o.bilan.contains("deDemain")),
+                "{journal:?}"
+            );
+        }
     }
 
     #[test]

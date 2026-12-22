@@ -634,6 +634,12 @@ Pour changer un réglage depuis Rust, l'appli passe par `Reglages::modifier(&dos
 attend son tour au lieu d'effacer le changement de l'autre. `Reglages::charger` suivi de `enregistrer` laisse, lui, passer
 une écriture entre les deux.
 
+`reglages.de_l_appli::<MesReglages>()` rend les réglages de l'appli dans une structure à elle, et `regler_l_appli` les
+remet en place. Chaque champ doit y avoir sa valeur par défaut (`#[serde(default)]` sur la structure) : une valeur
+illisible prend alors la sienne sans emporter les autres, et le fichier est copié dans `sauvegardes\` avant qu'elle soit
+remplacée. `regler_l_appli` remplace tout : un champ `#[serde(flatten)] autres: Map<String, Value>` garde les clés que
+la structure ne connaît pas. Au premier niveau du fichier, le socle garde lui-même celles d'une version plus récente.
+
 ### Page d'ouverture et assistant de l'appli
 
 La fenêtre s'ouvre sur la première page des familles de l'appli ; `accueil="plateau"` en choisit une autre. Une appli
