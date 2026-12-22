@@ -30,7 +30,7 @@ fichiers.txt qui dit exactement ce qu'il contient, et un exe dont Windows accept
 Une appli qui livre exprès un fichier hors de cette liste, ou dans un sous-dossier, le déclare dans
 tools\zip-en-plus.txt (un chemin par ligne, écrit depuis le dossier du zip, « # » pour un commentaire) : le contrôle
 l'accepte, sans l'extraire, et reste strict pour tout le reste.
-Avec -Secrets, l'exe du zip est aussi lancé dans un profil jetable (tools\essai-profil.ps1) et doit rester ouvert.
+Avec -Secrets, l'exe du zip est aussi lancé dans un profil jetable (tools\essai-profil.ps1) : un plantage arrête tout.
 « -Publier -WhatIf » joue tous ces contrôles sans rien publier. Une version d'essai
 (1.4.0-essai.2, décision 0014) part toujours en préversion ; -Prerelease y envoie aussi une version normale, pour
 la tester sans prévenir les utilisateurs.
@@ -392,7 +392,7 @@ function Essayer-Exe([string]$exe, [bool]$lancer) {
     # L'essai écrit dans son profil jetable, -WhatIf compris : il ne publie rien.
     $WhatIfPreference = $false
     & (Join-Path $PSScriptRoot 'essai-profil.ps1') -Exe $exe -Secrets $Secrets
-    Verifier $true "$nom démarre et reste ouvert dans un profil jetable"
+    Verifier $true "$nom démarre sans plantage et se ferme à la demande, dans un profil jetable"
 }
 
 # Le brouillon d'une appli porte son zip, ce que déclare tools\release-en-plus.txt, et rien d'autre (les .sha256
