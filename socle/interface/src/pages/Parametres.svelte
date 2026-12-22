@@ -407,7 +407,7 @@
 <Panneau titre="Fond animé">
   <label class="case">
     <input type="checkbox" bind:checked={reglages.fond.actif} onchange={enregistrer} />
-    <span>Afficher le fond animé (jamais si Windows demande moins d'animations)</span>
+    <span>Afficher le fond animé (une image fixe si Windows demande moins d'animations)</span>
   </label>
 
   <p class="etiquette">Vitesse</p>
