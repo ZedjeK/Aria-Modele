@@ -378,11 +378,55 @@ Appli::new(contexte, commandes).avant_ecriture(convertir)
   désinstallation, ni quand l'appli refuse de s'ouvrir (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces
   lancements n'écrivent rien dans un journal que le socle ne sait pas lire : il reste en place, et leur ligne est perdue.
 
+### Reprendre les données d'une ancienne version
+
+`Appli::reprendre(ancien, reprendre)` le fait une seule fois, au premier lancement de l'appli installée : l'ancien
+dossier est copié dans `sauvegardes\reprise-<date>\`, l'appli reprend depuis cette copie, et le bilan va au journal,
+dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
+
+**Laisser des dossiers sur place.** La copie doublerait des modèles ou un moteur, et un seul fichier verrouillé dedans
+reporterait toute la reprise. L'appli les nomme :
+
+```rust
+Appli::new(contexte, commandes)
+    .reprendre(ancien_dossier, reprendre_les_donnees)
+    .reprendre_sans(&["modeles", "moteurs"])
+```
+
+- Des noms seuls, à la racine de l'ancien dossier, sans tenir compte de la casse ; un dossier du même nom plus bas est
+  copié. Un nom refusé (un chemin, `reglages.json`, `journal.json`) arrête le lancement avec son explication.
+- Ce qui est laissé n'est ni copié ni modifié, et `reprendre` ne le trouve pas dans la copie. L'assistant et le journal le
+  nomment parmi ce qui n'est pas repris (`« modeles » : laissé sur place, hors de la copie`).
+- Hors de la fenêtre (un test, un outil) : `reprise::une_fois_sans`.
+
+**Convertir ses données soi-même.** Une appli qui ne passe pas par `Appli::reprendre` note ce qu'elle a fait ; sans ce
+témoin, « Ranger l'ancienne version » ne se propose jamais :
+
+```rust
+use aria_coeur::reprise::{self, Bilan};
+
+// À chaque lancement, une fois la conversion réussie : seule la première fois compte.
+let bilan = Bilan {
+    repris: vec![r"journal.json converti, original gardé dans sauvegardes\journal-ancien.json".to_owned()],
+    ..Bilan::default()
+};
+if let Err(e) = reprise::noter(&dossier, bilan) {
+    journal::consigner(&dossier, "reprise", &format!("à noter au prochain lancement : {e}"));
+}
+```
+
+- `noter` écrit le témoin et le journal, sans rien copier : c'est à l'appli de copier l'original avant de le convertir,
+  et de dire dans `non_repris` ce qu'elle n'a pas pu reprendre.
+- Elle rend `Ok(None)` si une reprise était déjà notée, et une erreur si le témoin ne s'écrit pas.
+- `copie`, si l'appli le remplit, est le dossier où elle a gardé les originaux : l'assistant du premier lancement montre
+  alors le bilan.
+- Elle remplace `Appli::reprendre` : une fois le témoin écrit, celle-ci ne reprend plus rien.
+
 ### Ranger l'ancienne version
 
-Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
-racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de démarrage avec
-Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
+Après la reprise des données (`Appli::reprendre` ou `reprise::noter`), l'ancienne version a souvent laissé son exe et
+ses fichiers à la racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de
+démarrage avec Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
 
 ```rust
 use aria_coeur::ancienne_version::Restes;
