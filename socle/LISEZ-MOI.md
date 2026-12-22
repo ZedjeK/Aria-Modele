@@ -374,6 +374,11 @@ ni installation ni reprise (« aucune appli ouverte à fermer » au journal). Po
 essai, qui n'avaient jusqu'ici que l'arrêt forcé du processus. `tools\tester-squelettes.ps1` l'essaie sur l'exe
 compilé.
 
+L'instance unique suit le dossier de données : lancée dans un autre profil (`USERPROFILE` changé, comme le font
+`tools\essai-profil.ps1` et `tools\connexions.ps1`), l'appli tourne à côté de celle que tu utilises, et `--quitter` ne
+ferme que celle du même profil. L'icône de notification et les raccourcis clavier globaux restent communs à la session de
+Windows : deux icônes se montrent, et un raccourci déjà pris par l'une est annoncé pris à l'autre.
+
 ### Connexions de WebView2
 
 WebView2 est un navigateur de Microsoft : il peut contacter ses serveurs sans que l'appli le demande. Le socle coupe ce
