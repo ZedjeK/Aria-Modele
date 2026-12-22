@@ -20,6 +20,7 @@
 // - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
 // - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
 // - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
+// - un travail répété s'arrête fenêtre cachée et repart à son retour ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
@@ -414,6 +415,32 @@ mkdirSync(captures, { recursive: true });
 const serveur = await servir();
 const adresse = `http://127.0.0.1:${serveur.address().port}/`;
 const navigateur = await lancerNavigateur();
+/** Le travail que l'appli d'essai répète toutes les 0,2 s : à son rythme, et seulement quand la fenêtre se voit. */
+async function mesurerRepetition() {
+  const problemes = [];
+  const page = await navigateur.newPage();
+  page.on('pageerror', (e) => problemes.push(e.message));
+  await page.goto(adresse);
+  await page.waitForSelector('.barre');
+  const passages = () => page.evaluate(() => Number(document.body.dataset.lectures ?? 0));
+  const montrer = (visible) =>
+    page.evaluate(
+      (payload) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'visibilite', payload }),
+      visible,
+    );
+  await page.waitForTimeout(700);
+  const faits = await passages();
+  if (faits < 2 || faits > 20) problemes.push(`${faits} passages en moins d'une seconde`);
+  await montrer(false);
+  const cachee = await passages();
+  await page.waitForTimeout(500);
+  if ((await passages()) !== cachee) problemes.push('il continue fenêtre cachée');
+  await montrer(true);
+  if ((await passages()) === cachee) problemes.push('il ne repart pas au retour de la fenêtre');
+  await page.close();
+  return problemes;
+}
+
 let echecs = 0;
 /** Écrit le résultat d'un contrôle, et compte ses problèmes. */
 function noter(etiquette, problemes) {
@@ -423,6 +450,10 @@ function noter(etiquette, problemes) {
 }
 
 try {
+  const repetition = await mesurerRepetition();
+  if (repetition.length === 0) console.log('  OK     travail répété');
+  for (const p of repetition) console.log(`  ÉCHEC  travail répété : ${p}`);
+  echecs += repetition.length;
   // La fenêtre telle que la plupart des applis l'ont, puis avec un contenu d'appli dans le menu latéral.
   // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
   for (const [variante, suffixe] of [['', ''], ['menu-', '?menu'], ['tache-', '?menu&tache']])
