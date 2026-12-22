@@ -1,11 +1,13 @@
-//! Les fichiers récents d'une appli à documents (module `fichiers`, déclarés par `Appli::fichiers_recents`) : les
-//! derniers fichiers ouverts, le plus récent d'abord, dans `recents.json` du dossier de données.
+//! Les récents d'une appli à documents (module `fichiers`) : les derniers fichiers ouverts
+//! (`Appli::fichiers_recents`) et les derniers dossiers (`Appli::dossiers_recents`), le plus récent d'abord. Deux
+//! listes à part, chacune avec son nombre maximal, dans `recents.json` du dossier de données.
 //!
-//! Seul le cœur écrit cette liste, et seulement avec un chemin que l'utilisateur a désigné (`fenetre::fichiers`
-//! le vérifie) : l'interface ne peut pas y glisser un fichier qu'il n'a jamais ouvert. Rouvrir un fichier de la liste
+//! Seul le cœur écrit ces listes, et seulement avec un chemin que l'utilisateur a désigné (`fenetre::fichiers`
+//! le vérifie) : l'interface ne peut pas y glisser un fichier qu'il n'a jamais ouvert. Rouvrir un élément d'une liste
 //! le rend de nouveau accessible, sans repasser par la fenêtre « Ouvrir ».
 //!
-//! La liste se lit avec tolérance : un fichier absent ou illisible donne une liste vide, jamais une erreur.
+//! Elles se lisent avec tolérance : un fichier absent ou illisible donne des listes vides, jamais une erreur. Les
+//! fonctions sans [`Liste`] portent sur les fichiers.
 
 use std::fs;
 use std::io;
@@ -22,10 +24,33 @@ pub use crate::donnees::FICHIER_RECENTS;
 /// Le plus grand nombre de fichiers gardés (le réglage `fichiersRecents` en reste là).
 pub const MAXIMUM: u32 = crate::reglages::FICHIERS_RECENTS_MAX;
 
+/// Les deux listes de `recents.json`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Liste {
+    #[default]
+    Fichiers,
+    Dossiers,
+}
+
 /// Ce qu'écrit `recents.json`.
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Contenu {
+    /// Les fichiers, seuls dans le format des socles d'avant les dossiers.
     chemins: Vec<PathBuf>,
+    /// Absents du fichier d'une appli qui n'en garde pas.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    dossiers: Vec<PathBuf>,
+}
+
+impl Contenu {
+    fn liste(&mut self, liste: Liste) -> &mut Vec<PathBuf> {
+        match liste {
+            Liste::Fichiers => &mut self.chemins,
+            Liste::Dossiers => &mut self.dossiers,
+        }
+    }
 }
 
 /// Deux changements de la liste en même temps n'en perdent aucun : chaque « lire, changer, écrire » prend ce verrou.
@@ -57,19 +82,41 @@ pub fn contient(liste: &[PathBuf], chemin: &Path) -> bool {
     liste.iter().any(|c| meme(c, chemin))
 }
 
-/// La liste, le plus récent d'abord ; vide si le fichier manque ou ne se lit pas.
+/// Les fichiers, le plus récent d'abord ; vide si `recents.json` manque ou ne se lit pas.
 #[must_use]
 pub fn lire(dossier: &Dossier) -> Vec<PathBuf> {
-    fs::read(chemin_liste(dossier))
-        .ok()
-        .and_then(|octets| serde_json::from_slice::<Contenu>(&octets).ok())
-        .map(|contenu| contenu.chemins.into_iter().filter(|c| c.is_absolute()).collect())
-        .unwrap_or_default()
+    lire_liste(dossier, Liste::Fichiers)
 }
 
-fn ecrire(dossier: &Dossier, chemins: Vec<PathBuf>) -> Result<(), Erreur> {
+/// Une des listes, le plus récent d'abord ; vide si `recents.json` manque ou ne se lit pas.
+#[must_use]
+pub fn lire_liste(dossier: &Dossier, liste: Liste) -> Vec<PathBuf> {
+    std::mem::take(lire_contenu(dossier).liste(liste))
+}
+
+fn lire_contenu(dossier: &Dossier) -> Contenu {
+    let mut contenu = fs::read(chemin_liste(dossier))
+        .ok()
+        .and_then(|octets| serde_json::from_slice::<Contenu>(&octets).ok())
+        .unwrap_or_default();
+    contenu.chemins.retain(|c| c.is_absolute());
+    contenu.dossiers.retain(|c| c.is_absolute());
+    contenu
+}
+
+/// Change une des listes sous le verrou ; l'autre reste telle quelle. `changer` dit s'il y a lieu d'écrire.
+fn modifier(
+    dossier: &Dossier,
+    liste: Liste,
+    changer: impl FnOnce(&mut Vec<PathBuf>) -> bool,
+) -> Result<(), Erreur> {
+    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut contenu = lire_contenu(dossier);
+    if !changer(contenu.liste(liste)) {
+        return Ok(());
+    }
     let chemin = chemin_liste(dossier);
-    let texte = serde_json::to_vec_pretty(&Contenu { chemins })
+    let texte = serde_json::to_vec_pretty(&contenu)
         .map_err(|e| Erreur::fichier("mise en forme de", &chemin, io::Error::from(e)))?;
     ecrire_entier(&chemin, &texte)
 }
@@ -79,15 +126,28 @@ fn ecrire(dossier: &Dossier, chemins: Vec<PathBuf>) -> Result<(), Erreur> {
 /// # Errors
 /// Un chemin incomplet, ou l'écriture de `recents.json`.
 pub fn noter(dossier: &Dossier, chemin: &Path, nombre: u32) -> Result<(), Erreur> {
+    noter_dans(dossier, Liste::Fichiers, chemin, nombre)
+}
+
+/// Met ce chemin en tête d'une des listes, qui en garde au plus `nombre`. Il doit être complet.
+///
+/// # Errors
+/// Un chemin incomplet, ou l'écriture de `recents.json`.
+pub fn noter_dans(dossier: &Dossier, liste: Liste, chemin: &Path, nombre: u32) -> Result<(), Erreur> {
     if !chemin.is_absolute() {
         return Err(Erreur::fichier(
-            "fichier récent refusé (chemin complet attendu) :",
+            match liste {
+                Liste::Fichiers => "fichier récent refusé (chemin complet attendu) :",
+                Liste::Dossiers => "dossier récent refusé (chemin complet attendu) :",
+            },
             chemin,
             io::Error::from(io::ErrorKind::InvalidInput),
         ));
     }
-    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
-    ecrire(dossier, avec_en_tete(lire(dossier), chemin, nombre))
+    modifier(dossier, liste, |chemins| {
+        *chemins = avec_en_tete(std::mem::take(chemins), chemin, nombre);
+        true
+    })
 }
 
 /// Coupe la liste à `nombre` fichiers, quand le réglage baisse.
@@ -95,23 +155,31 @@ pub fn noter(dossier: &Dossier, chemin: &Path, nombre: u32) -> Result<(), Erreur
 /// # Errors
 /// L'écriture de `recents.json`.
 pub fn couper(dossier: &Dossier, nombre: u32) -> Result<(), Erreur> {
-    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut liste = lire(dossier);
     let garder = usize::try_from(nombre.clamp(1, MAXIMUM)).unwrap_or(1);
-    if liste.len() <= garder {
-        return Ok(());
-    }
-    liste.truncate(garder);
-    ecrire(dossier, liste)
+    modifier(dossier, Liste::Fichiers, |chemins| {
+        let trop = chemins.len() > garder;
+        chemins.truncate(garder);
+        trop
+    })
 }
 
-/// Vide la liste.
+/// Vide la liste des fichiers.
 ///
 /// # Errors
 /// L'écriture de `recents.json`.
 pub fn vider(dossier: &Dossier) -> Result<(), Erreur> {
-    let _verrou = VERROU.lock().unwrap_or_else(PoisonError::into_inner);
-    ecrire(dossier, Vec::new())
+    vider_liste(dossier, Liste::Fichiers)
+}
+
+/// Vide une des listes ; l'autre reste.
+///
+/// # Errors
+/// L'écriture de `recents.json`.
+pub fn vider_liste(dossier: &Dossier, liste: Liste) -> Result<(), Erreur> {
+    modifier(dossier, liste, |chemins| {
+        chemins.clear();
+        true
+    })
 }
 
 #[cfg(test)]
@@ -186,7 +254,45 @@ mod tests {
     fn un_chemin_incomplet_est_refuse() {
         let (_temp, dossier) = dossier();
         assert!(noter(&dossier, Path::new("relatif.md"), 20).is_err());
+        assert!(noter_dans(&dossier, Liste::Dossiers, Path::new("relatif"), 20).is_err());
         assert!(lire(&dossier).is_empty());
+        assert!(lire_liste(&dossier, Liste::Dossiers).is_empty());
+    }
+
+    #[test]
+    fn les_fichiers_et_les_dossiers_sont_deux_listes_a_part() {
+        let (_temp, dossier) = dossier();
+        let base = std::env::temp_dir();
+        let fichier = base.join("note.md");
+        noter(&dossier, &fichier, 20).unwrap();
+        for nom in ["un", "deux", "trois"] {
+            noter_dans(&dossier, Liste::Dossiers, &base.join(nom), 2).unwrap();
+        }
+        // Chacune a son nombre : les dossiers s'arrêtent à deux, le fichier ne compte pas avec eux.
+        assert_eq!(lire(&dossier), vec![fichier.clone()]);
+        assert_eq!(
+            lire_liste(&dossier, Liste::Dossiers),
+            vec![base.join("trois"), base.join("deux")]
+        );
+        // Couper ou vider l'une laisse l'autre.
+        couper(&dossier, 1).unwrap();
+        vider(&dossier).unwrap();
+        assert!(lire(&dossier).is_empty());
+        assert_eq!(lire_liste(&dossier, Liste::Dossiers).len(), 2);
+        noter(&dossier, &fichier, 20).unwrap();
+        vider_liste(&dossier, Liste::Dossiers).unwrap();
+        assert_eq!(lire(&dossier), vec![fichier]);
+        assert!(lire_liste(&dossier, Liste::Dossiers).is_empty());
+    }
+
+    #[test]
+    fn sans_dossiers_le_fichier_garde_son_format_d_avant() {
+        let (_temp, dossier) = dossier();
+        let fichier = std::env::temp_dir().join("note.md");
+        noter(&dossier, &fichier, 20).unwrap();
+        let ecrit: serde_json::Value =
+            serde_json::from_slice(&fs::read(dossier.racine().join(FICHIER_RECENTS)).unwrap()).unwrap();
+        assert_eq!(ecrit, serde_json::json!({ "chemins": [fichier] }));
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! « Désinstaller », dans les Paramètres (vue `Parametres.svelte`) : retire le démarrage automatique, le raccourci
 //! du Bureau s'il pointe vers l'appli, puis `programme\` : tout de suite si l'exe en cours n'en vient pas, sinon par
 //! une copie de l'exe, une fois l'appli fermée (par « Fermer l'appli », ou de toute autre façon : voir
-//! [`a_la_sortie`]). Les données restent, sauf si l'utilisateur coche « Supprimer aussi mes données » : la copie de
-//! l'exe efface alors tout le dossier de données une fois l'appli fermée. Le dossier commun `.Aria` n'est jamais
-//! touché.
+//! [`a_la_sortie`]). Les données restent, et la copie de l'exe ne laisse pas la sienne dans leur cache. Si
+//! l'utilisateur coche « Supprimer aussi mes données », elle efface tout le dossier de données, sauf ce que l'appli
+//! garde. Le dossier commun `.Aria` n'est jamais touché.
 
 use std::fs;
 use std::path::Path;
@@ -18,6 +18,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::Etat;
+use super::commandes::AGarder;
 use super::icone::MENU;
 use super::raccourci;
 
@@ -36,6 +37,7 @@ const CONFIE: &str = "Programme : confié à une copie de l'exe, supprimé une f
 const HORS_DU_CACHE: &str = "Programme : rien supprimé, la copie de fin ne tourne pas depuis le cache";
 const PAS_FERMEE: &str = "Programme : rien supprimé, l'appli ne s'est pas fermée à temps";
 const EFFACEES_A_LA_FERMETURE: &str = "seront effacées une fois l'appli fermée";
+const CHEMIN_ILLISIBLE: &str = "chemin que cmd ne peut pas lire";
 
 /// Une étape de la désinstallation, telle que l'interface la montre.
 #[derive(Debug, Serialize)]
@@ -51,12 +53,14 @@ pub struct Etape {
 #[serde(rename_all = "camelCase")]
 pub struct BilanDesinstallation {
     etapes: Vec<Etape>,
-    /// Le dossier de données, gardé.
+    /// Le dossier de données.
     donnees: String,
     /// `programme\` ou les données seront supprimés une fois l'appli fermée : l'interface propose de la fermer.
     a_la_fermeture: bool,
     /// Le dossier de données sera effacé une fois l'appli fermée.
     donnees_effacees: bool,
+    /// Ce que l'appli y garde, ou pourquoi elle ne sait pas le dire : le bilan ne conseille jamais de le supprimer.
+    a_garder: AGarder,
 }
 
 /// Ce que l'appli retire de ce qu'elle a posé hors de son dossier : le nom de l'étape et ce qui retire
@@ -179,12 +183,9 @@ pub fn desinstaller(
         etat.desinstallee.store(true, Ordering::SeqCst);
     }
 
-    let donnees = choisir_les_donnees(
-        &etat.effacer_donnees,
-        &etat.dossier,
-        effacer_donnees,
-        etat.garder_a_l_effacement,
-    );
+    // Lu une fois : l'étape « Données » et le bilan disent la même chose.
+    let gardes = desinstallation::gardes_en_place(&etat.dossier, etat.garder_a_l_effacement);
+    let donnees = choisir_les_donnees(&etat.effacer_donnees, &etat.dossier, effacer_donnees, &gardes);
     let donnees_effacees = matches!(donnees, Some(Ok(_)));
     if let Some(issue) = donnees {
         suivi.noter("Données", issue);
@@ -195,34 +196,50 @@ pub fn desinstaller(
         donnees: etat.dossier.racine().display().to_string(),
         a_la_fermeture: sort == Programme::ALaFermeture || donnees_effacees,
         donnees_effacees,
+        a_garder: AGarder::de(gardes),
     })
 }
 
 /// L'étape « Données » : `a_la_fermeture` dit si elles seront effacées une fois l'appli fermée. Le dernier choix seul
-/// compte : une désinstallation sans la case annule un effacement demandé plus tôt. Rend le bilan de l'étape ; rien
-/// sans la case.
+/// compte : une désinstallation sans la case annule un effacement demandé plus tôt. `gardes` : ce que l'appli garde, ou
+/// pourquoi rien ne doit être effacé. Rend le bilan de l'étape ; rien sans la case.
 fn choisir_les_donnees(
     a_la_fermeture: &AtomicBool,
     dossier: &Dossier,
     effacer: bool,
-    gardes: &[(&str, &str)],
+    gardes: &Result<Vec<(String, String)>, String>,
 ) -> Option<Result<String, String>> {
     a_la_fermeture.store(false, Ordering::SeqCst);
     if !effacer {
         return None;
     }
     let racine = dossier.racine();
-    Some(if !effacable(racine) {
-        Err(format!(
+    if !effacable(racine) {
+        return Some(Err(format!(
             "gardées : {} n'est pas un dossier de données d'appli Aria",
             racine.display()
-        ))
-    } else if let Err(raison) = desinstallation::a_garder(dossier, gardes) {
-        Err(format!("gardées : {raison}"))
-    } else {
-        a_la_fermeture.store(true, Ordering::SeqCst);
-        Ok(EFFACEES_A_LA_FERMETURE.to_owned())
+        )));
+    }
+    Some(match gardes {
+        Err(raison) => Err(format!("gardées : {raison}")),
+        Ok(gardes) => {
+            a_la_fermeture.store(true, Ordering::SeqCst);
+            Ok(effacees_sauf(gardes))
+        }
     })
+}
+
+/// Le bilan d'un effacement à venir, avec le nom de ce qui restera.
+fn effacees_sauf(gardes: &[(String, String)]) -> String {
+    if gardes.is_empty() {
+        return EFFACEES_A_LA_FERMETURE.to_owned();
+    }
+    format!("{EFFACEES_A_LA_FERMETURE}, sauf {}", noms_de(gardes).join(", "))
+}
+
+/// Le nom seul des dossiers gardés.
+fn noms_de(gardes: &[(String, String)]) -> Vec<&str> {
+    gardes.iter().map(|(nom, _)| nom.as_str()).collect()
 }
 
 /// Le dossier de l'utilisateur, parent du dossier de données.
@@ -363,16 +380,10 @@ fn confier(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)]) -> Result<
     if desinstallation::sort_de_programme(&exe, &programme) != Programme::ALaFermeture && !effacer {
         return Ok(());
     }
-    let a_effacer = if effacer {
-        dossier.racine()
-    } else {
-        programme.as_path()
+    let echec = |e: std::io::Error| {
+        let a_la_main = desinstallation::a_la_main(dossier, effacer, gardes);
+        format!("Préparation impossible : {e}. {a_la_main}")
     };
-    let a_la_main = format!(
-        "Supprime {} à la main, une fois l'appli fermée.",
-        a_effacer.display()
-    );
-    let echec = |e: std::io::Error| format!("Préparation impossible : {e}. {a_la_main}");
     let aide = desinstallation::preparer_aide(&exe, &dossier.cache()).map_err(echec)?;
     // La copie tourne seule : l'appli ne l'attend pas, elle se ferme juste après.
     let mut copie = Command::new(&aide);
@@ -390,14 +401,17 @@ fn confier(dossier: &Dossier, effacer: bool, gardes: &[(&str, &str)]) -> Result<
 
 /// La copie de l'exe, lancée avec `--finir-desinstallation <numéro>` : attend la fin de l'appli, vide
 /// `programme\` et note le bilan au journal. Avec `effacer`, efface ensuite tout le dossier de données, elle comprise
-/// (par `cmd`, une fois arrêtée). Seulement depuis `cache\desinstallation\` ; ailleurs, rien.
+/// (par `cmd`, une fois arrêtée) ; sinon, seul son propre dossier part, de la même façon. Seulement depuis
+/// `cache\desinstallation\` ; ailleurs, rien.
 pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, &str)]) {
     let cache = dossier.cache();
-    let aide = std::env::current_exe().is_ok_and(|exe| desinstallation::est_l_aide(&exe, &cache));
-    if !aide {
+    let copie = std::env::current_exe()
+        .ok()
+        .filter(|exe| desinstallation::est_l_aide(exe, &cache));
+    let Some(copie) = copie else {
         journal::consigner(dossier, GENRE, HORS_DU_CACHE);
         return;
-    }
+    };
     if !systeme::attendre_fin(processus, ATTENTE_FERMETURE) {
         journal::consigner(dossier, GENRE, PAS_FERMEE);
         return;
@@ -413,7 +427,29 @@ pub fn finir(dossier: &Dossier, processus: u32, effacer: bool, gardes: &[(&str, 
     }
     if effacer {
         effacer_donnees(dossier, gardes);
+    } else {
+        retirer_la_copie(dossier, &copie, super::installation::est_eleve());
     }
+}
+
+/// Les données restent, et aucun lancement ne viendra plus nettoyer leur cache : la copie de fin y fait supprimer son
+/// dossier, et rien d'autre, une fois arrêtée. Quand elle ne le peut pas, elle reste, et le journal dit où.
+fn retirer_la_copie(dossier: &Dossier, copie: &Path, eleve: bool) {
+    let cache = dossier.cache();
+    let issue = desinstallation::copie_a_retirer(copie, &cache, eleve)
+        .map_err(str::to_owned)
+        .and_then(|cible| systeme::commande_effacement(&cible).ok_or_else(|| CHEMIN_ILLISIBLE.to_owned()))
+        .and_then(|commande| {
+            systeme::effacer_apres(&commande).map_err(|e| format!("cmd n'a pas pu être lancé : {e}"))
+        });
+    let bilan = match issue {
+        Ok(()) => "retirée du cache dans quelques secondes".to_owned(),
+        Err(raison) => format!(
+            "laissée dans {} ({raison}) : supprime ce dossier à la main",
+            desinstallation::dossier_aide(&cache).display()
+        ),
+    };
+    journal::consigner(dossier, GENRE, &format!("Copie de l'exe : {bilan}"));
 }
 
 /// Attend la fin d'un processus, au plus `delai` (voir `systeme::attendre_fin`).
@@ -430,8 +466,9 @@ fn droits_admin() -> bool {
 }
 
 /// Efface le dossier de données : tout de suite, sauf la copie de fin, qui tourne, et les dossiers que l'appli garde
-/// (`Appli::garder_a_l_effacement` et `Appli::garder_selon`, relus à cet instant) ; puis, par `cmd`, une fois la copie arrêtée, le dossier entier, ou seulement
-/// `cache\` s'il y a des dossiers gardés. Rien n'est effacé si le dossier n'est pas celui d'une appli Aria.
+/// (`Appli::garder_a_l_effacement` et `Appli::garder_selon`, relus à cet instant) ; puis, par `cmd`, une fois la copie
+/// arrêtée, le dossier entier, ou seulement `cache\` s'il y a des dossiers gardés. Rien n'est effacé si le dossier
+/// n'est pas celui d'une appli Aria.
 fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     let racine = dossier.racine();
     let Some(_profil) = profil().filter(|_| effacable(racine)) else {
@@ -442,22 +479,17 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
         );
         return;
     };
-    let gardes = match desinstallation::a_garder(dossier, gardes) {
+    let gardes = match desinstallation::gardes_en_place(dossier, gardes) {
         Ok(gardes) => gardes,
         Err(raison) => {
             journal::consigner(dossier, GENRE, &format!("Données : gardées, {raison}"));
             return;
         }
     };
-    let noms: Vec<&str> = gardes.iter().map(|(nom, _)| nom.as_str()).collect();
-    let gardes_presents: Vec<&str> = noms
-        .iter()
-        .copied()
-        .filter(|nom| racine.join(nom).exists())
-        .collect();
-    let restes = desinstallation::effacer_donnees_sauf_aide(racine, &noms);
+    let gardes = noms_de(&gardes);
+    let restes = desinstallation::effacer_donnees_sauf_aide(racine, &gardes);
     // Avec des dossiers gardés, le dossier de données reste : cmd n'emporte que cache\, où tourne la copie de fin.
-    let cible = if gardes_presents.is_empty() {
+    let cible = if gardes.is_empty() {
         racine.to_path_buf()
     } else {
         dossier.cache()
@@ -467,12 +499,15 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
         journal::consigner(
             dossier,
             GENRE,
-            "Données : effacées, sauf la copie de fin (chemin que cmd ne peut pas lire) : supprime le dossier à la main",
+            &format!(
+                "Données : effacées, sauf la copie de fin ({CHEMIN_ILLISIBLE}) : supprime {} à la main",
+                cible.display()
+            ),
         );
         return;
     };
     // Cette ligne part avec le dossier si cmd l'efface ; elle ne reste que si l'effacement a échoué.
-    let mut note = if gardes_presents.is_empty() {
+    let mut note = if gardes.is_empty() {
         format!(
             "Données : pas entièrement effacées, supprime {} à la main",
             racine.display()
@@ -480,7 +515,7 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
     } else {
         format!(
             "Données : effacées, sauf {} (gardés par l'appli), dans {}",
-            gardes_presents.join(", "),
+            gardes.join(", "),
             racine.display()
         )
     };
@@ -629,8 +664,131 @@ mod tests {
     fn une_desinstallation_sans_la_case_annule_l_effacement_demande_avant() {
         let temp = tempfile::tempdir().unwrap();
         let a_la_fermeture = AtomicBool::new(true);
-        let issue = choisir_les_donnees(&a_la_fermeture, &Dossier::a(temp.path()), false, &[]);
+        let issue = choisir_les_donnees(&a_la_fermeture, &Dossier::a(temp.path()), false, &Ok(Vec::new()));
         assert!(issue.is_none());
         assert!(!a_la_fermeture.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn l_etape_des_donnees_nomme_ce_qui_restera() {
+        let garde = |nom: &str| (nom.to_owned(), "les modèles".to_owned());
+        assert_eq!(effacees_sauf(&[]), "seront effacées une fois l'appli fermée");
+        assert_eq!(
+            effacees_sauf(&[garde("models"), garde("code")]),
+            "seront effacées une fois l'appli fermée, sauf models, code"
+        );
+    }
+
+    /// Le dialogue lit ces noms (`BilanDesinstallation`, dans `api.ts`).
+    #[test]
+    fn le_bilan_donne_a_l_interface_ce_qui_est_garde_ou_le_refus() {
+        let lu = |gardes| {
+            let bilan = BilanDesinstallation {
+                etapes: Vec::new(),
+                donnees: "dossier".to_owned(),
+                a_la_fermeture: true,
+                donnees_effacees: true,
+                a_garder: AGarder::de(gardes),
+            };
+            serde_json::to_value(bilan).unwrap()["aGarder"].clone()
+        };
+        assert_eq!(
+            lu(Ok(vec![("models".to_owned(), "les modèles".to_owned())])),
+            serde_json::json!({ "garder": [{ "nom": "models", "pourquoi": "les modèles" }], "refus": null })
+        );
+        assert_eq!(
+            lu(Err("réglages illisibles".to_owned())),
+            serde_json::json!({ "garder": [], "refus": "réglages illisibles" })
+        );
+    }
+
+    /// Une copie de l'exe dans `racine`, et ce que le journal dit d'elle une fois qu'elle a fini.
+    fn journal_de_la_copie(racine: &Path, eleve: bool) -> String {
+        let dossier = Dossier::a(racine);
+        fs::create_dir_all(racine).unwrap();
+        let exe = racine.join("depart.exe");
+        fs::write(&exe, "exe").unwrap();
+        let copie = desinstallation::preparer_aide(&exe, &dossier.cache()).unwrap();
+        retirer_la_copie(&dossier, &copie, eleve);
+        journal::lire(&dossier).pop().unwrap().bilan
+    }
+
+    #[test]
+    fn un_chemin_que_cmd_ne_peut_pas_lire_laisse_la_copie_et_le_dit() {
+        let temp = tempfile::tempdir().unwrap();
+        let racine = temp.path().join("a&b");
+        let bilan = journal_de_la_copie(&racine, false);
+        let aide = desinstallation::dossier_aide(&racine.join("cache"));
+        assert_eq!(
+            bilan,
+            format!(
+                "Copie de l'exe : laissée dans {} (chemin que cmd ne peut pas lire) : supprime ce dossier à la main",
+                aide.display()
+            )
+        );
+    }
+
+    #[test]
+    fn avec_les_droits_administrateur_la_copie_reste_et_le_journal_le_dit() {
+        let temp = tempfile::tempdir().unwrap();
+        let bilan = journal_de_la_copie(temp.path(), true);
+        assert!(
+            bilan.starts_with("Copie de l'exe : laissée dans ") && bilan.contains("droits administrateur"),
+            "{bilan}"
+        );
+    }
+
+    /// Joué par la copie de l'exe de test que lance le test suivant, rangée dans `<données>\cache\desinstallation\` ;
+    /// lancé d'ailleurs, il ne fait rien.
+    #[cfg(windows)]
+    #[test]
+    fn la_copie_de_l_exe_de_test_finit_la_desinstallation() {
+        let exe = std::env::current_exe().unwrap();
+        let dossier = Dossier::a(exe.ancestors().nth(3).unwrap());
+        if !desinstallation::est_l_aide(&exe, &dossier.cache()) {
+            return;
+        }
+        // Un numéro que Windows ne donne à aucun processus : l'appli est déjà fermée.
+        finir(&dossier, u32::MAX, false, &[]);
+        // Un poste de CI a les droits administrateur : `finir` y laisse la copie, exprès. Le retrait s'y essaie ici.
+        if super::super::installation::est_eleve() {
+            retirer_la_copie(&dossier, &exe, false);
+        }
+    }
+
+    /// Une vraie copie, qui tourne depuis son dossier : elle part avec lui, et le reste des données ne bouge pas.
+    #[cfg(windows)]
+    #[test]
+    fn les_donnees_restent_la_copie_de_l_exe_part_avec_son_dossier() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        let voisin = dossier.cache_webview().join("Preferences");
+        fs::create_dir_all(dossier.cache_webview()).unwrap();
+        fs::write(&voisin, "{}").unwrap();
+        fs::write(dossier.reglages(), "{}").unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let copie = desinstallation::preparer_aide(&exe, &dossier.cache()).unwrap();
+        let issue = Command::new(&copie)
+            .args([
+                "--exact",
+                "fenetre::desinstallation::tests::la_copie_de_l_exe_de_test_finit_la_desinstallation",
+            ])
+            .current_dir(dossier.racine())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(issue.success(), "{issue}");
+        // cmd attend trois secondes, puis dix de plus si un fichier est encore tenu.
+        let aide = desinstallation::dossier_aide(&dossier.cache());
+        let limite = std::time::Instant::now() + Duration::from_secs(30);
+        while aide.exists() && std::time::Instant::now() < limite {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let bilan = journal::lire(&dossier).pop().unwrap().bilan;
+        assert!(!aide.exists(), "la copie est restée ; journal : {bilan}");
+        assert_eq!(bilan, "Copie de l'exe : retirée du cache dans quelques secondes");
+        assert!(voisin.is_file(), "le reste du cache est encore là");
+        assert!(dossier.reglages().is_file());
     }
 }

@@ -29,7 +29,7 @@ rustup toolchain install
 
 **Lancer l'exe sans toucher à ton profil.** `.\tools\essai-profil.ps1 -Exe <exe> -Secrets <noms>` le lance dans un
 profil jetable, avec de fausses clés à la place de celles du coffre de Windows. Une appli sans secret passe
-`-Secrets @()`.
+`-Secrets @()`. L'appli installée peut rester ouverte pendant l'essai, à partir du socle v2.20.0.
 
 **L'appli se ferme sans rien dire.** L'exe est compilé avec `panic = "abort"`. Depuis le socle v2.5.0, une panique
 laisse une ligne « plantage » au journal (message et endroit du code) et une boîte de Windows. Pour une version plus
