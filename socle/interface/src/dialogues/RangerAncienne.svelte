@@ -60,7 +60,7 @@
     try {
       const fait = await rangerAncienneVersion();
       bilan = fait;
-      if (fait.nonRanges.length > 0) signaler('Une partie n\'a pas pu être rangée : le détail est ci-dessus.', true);
+      if (fait.nonRanges.length > 0) signaler('Rangement incomplet : le détail est ci-dessus.', true);
       else signaler('Rangement fait.');
     } catch (e) {
       signaler(messageErreur(e), true);

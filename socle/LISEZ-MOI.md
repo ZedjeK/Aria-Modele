@@ -465,8 +465,9 @@ Une fois la reprise faite, la fenêtre propose d'elle-même le rangement à son 
 ce sera alors au lancement suivant. Ensuite, les Paramètres montrent un panneau « Ancienne version » avec ce qui reste
 et sa taille. Le rangement se fait avec l'accord de l'utilisateur : tout est déplacé dans `sauvegardes\ancienne-version-<date>\`, les
 entrées de démarrage y sont notées (`demarrage.json`) puis retirées, et le bilan va au journal et dans
-`rangement.json`. Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque
-ouverture, et « Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
+`rangement.json` ; si ce fichier ne s'écrit pas, le bilan le dit et le journal garde la liste de ce qui est rangé.
+Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit l'état à chaque ouverture, et
+« Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
 
 ### Les arguments d'une ancienne version

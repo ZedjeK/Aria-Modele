@@ -104,7 +104,7 @@ pub struct Rangement {
     pub dossier: String,
     /// Ce qui a été rangé, une ligne par reste.
     pub ranges: Vec<String>,
-    /// Ce qui ne l'a pas été, avec la raison.
+    /// Ce qui ne l'a pas été, avec la raison ; et la note du dossier de rangement, si elle ne s'est pas écrite.
     pub non_ranges: Vec<String>,
 }
 
@@ -389,11 +389,12 @@ fn deplacer_en_copiant(de: &Path, vers: &Path) -> io::Result<()> {
 
 /// Range les restes de l'ancienne version dans `sauvegardes\ancienne-version-<date>\` : les entrées de démarrage y
 /// sont notées puis retirées, les fichiers et dossiers y sont déplacés. Un reste qui ne se range pas n'arrête pas
-/// les autres : il est dit dans le bilan. Le bilan va au journal et dans le dossier de rangement.
+/// les autres : il est dit dans le bilan. Le bilan va au journal et dans le dossier de rangement ; s'il ne s'écrit
+/// pas dans ce dossier, il le dit, et le journal garde la liste de ce qui est rangé.
 ///
 /// # Errors
 /// Les restes sont refusés ([`Restes::verifier`]), la reprise n'est pas faite, un processus tourne depuis un reste,
-/// ou le dossier de rangement ne peut pas être écrit : rien n'est rangé.
+/// ou le dossier de rangement ne peut pas être créé : rien n'est rangé.
 pub fn ranger(dossier: &Dossier, restes: &Restes) -> Result<Rangement, String> {
     ranger_avec(dossier, restes, demarrage::CLE_RUN, &systeme::processus())
 }
@@ -473,8 +474,11 @@ pub(crate) fn ranger_avec(
         );
     }
 
-    let note = serde_json::to_string_pretty(&bilan).map_err(|e| e.to_string())?;
-    crate::donnees::ecrire_entier(&cible.join(NOTE), note.as_bytes()).map_err(|e| e.to_string())?;
+    let note = serde_json::to_string_pretty(&bilan)
+        .map_err(|e| e.to_string())
+        .and_then(|note| {
+            crate::donnees::ecrire_entier(&cible.join(NOTE), note.as_bytes()).map_err(|e| e.to_string())
+        });
     journal::consigner(
         dossier,
         "ancienne version",
@@ -487,6 +491,15 @@ pub(crate) fn ranger_avec(
     );
     for ligne in &bilan.non_ranges {
         journal::consigner(dossier, "ancienne version", &format!("non rangé : {ligne}"));
+    }
+    // Tout est déjà déplacé : le rangement est fait. Sans la note, c'est le journal qui garde la liste.
+    if let Err(e) = note {
+        let manque = format!("la note {NOTE} n'a pas pu être écrite dans le dossier de rangement : {e}");
+        journal::consigner(dossier, "ancienne version", &manque);
+        for ligne in &bilan.ranges {
+            journal::consigner(dossier, "ancienne version", &format!("rangé : {ligne}"));
+        }
+        bilan.non_ranges.push(manque);
     }
     Ok(bilan)
 }
@@ -766,6 +779,42 @@ mod tests {
             ],
             ailleurs: vec![ailleurs.to_path_buf()],
             demarrage: Vec::new(),
+        }
+    }
+
+    /// La note s'écrit en dernier, tout est déjà déplacé : si elle ne s'écrit pas, le bilan dit quand même ce qui est
+    /// rangé, et le journal en garde la liste. Ici, un dossier rangé porte le nom de la note.
+    #[test]
+    fn une_note_qui_ne_s_ecrit_pas_se_dit_avec_ce_qui_est_range() {
+        let (_t, dossier) = dossier_repris();
+        let (config, homonyme) = (dossier.racine().join("config.json"), dossier.racine().join(NOTE));
+        fs::write(&config, "{}").unwrap();
+        fs::create_dir(&homonyme).unwrap();
+        let restes = Restes {
+            dans_le_dossier: vec!["config.json".to_owned(), NOTE.to_owned()],
+            ..Restes::default()
+        };
+        let bilan = ranger(&dossier, &restes).unwrap();
+        assert!(!config.exists() && !homonyme.exists(), "tout est déplacé");
+        assert_eq!(
+            bilan.ranges,
+            [config.display().to_string(), homonyme.display().to_string()]
+        );
+        assert_eq!(bilan.non_ranges.len(), 1, "{bilan:?}");
+        assert!(
+            bilan.non_ranges[0].starts_with("la note rangement.json n'a pas pu être écrite"),
+            "{bilan:?}"
+        );
+        let journal: Vec<String> = journal::lire(&dossier).into_iter().map(|o| o.bilan).collect();
+        assert!(
+            journal.contains(&format!(
+                "2 reste(s) rangé(s), 0 non rangé(s), dans {}",
+                bilan.dossier
+            )),
+            "{journal:?}"
+        );
+        for ligne in &bilan.ranges {
+            assert!(journal.contains(&format!("rangé : {ligne}")), "{journal:?}");
         }
     }
 
