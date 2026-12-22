@@ -1275,6 +1275,23 @@ try {
         Verifier (-not (Est-APart @((Nouvelle-Ligne 'Aria Essai 1.0.0')))) 'aucun socle nommé : le doute vaut non'
         Verifier (-not (Est-APart @())) 'journal vide ou absent : le doute vaut non'
     }
+    # Une appli qui plante montre une boîte d'erreur : son processus vit encore, et seul son journal le dit.
+    $fonctionJuger = $arbreProfil.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Juger-Essai' }, $true)
+    Verifier ($null -ne $fonctionJuger) 'essai-profil.ps1 a une fonction Juger-Essai'
+    if ($null -ne $fonctionJuger) {
+        . ([scriptblock]::Create($fonctionJuger.Extent.Text))
+        $lancement = [pscustomobject]@{ date = '2026-12-22 10:00:00'; type = 'lancement'; bilan = 'Aria Essai 1.0.0 (socle 2.20.0)' }
+        $plantage = [pscustomobject]@{ date = '2026-12-22 10:00:01'; type = 'plantage'; bilan = 'index hors bornes (src/main.rs:12)' }
+        Verifier ($null -eq (Juger-Essai @($lancement) $false)) 'lancée, puis fermée à la demande : réussi'
+        Verifier ((Juger-Essai @($lancement, $plantage) $false) -match 'planté.*index hors bornes') 'une ligne « plantage » : échec, avec sa cause'
+        Verifier ((Juger-Essai @($lancement, $plantage) $true) -match 'planté') 'plantée puis arrêtée de force : c''est le plantage qui se dit'
+        Verifier ((Juger-Essai @($lancement) $true) -match 'arrêt forcé') 'arrêtée de force : échec'
+        Verifier ((Juger-Essai @() $false) -match 'journal') 'aucun journal : échec'
+    }
+    # Le socle dit une fenêtre restée vide au bout de DELAI_INTERFACE : un essai plus court ne la verrait pas.
+    $delai = [regex]::Match((Texte $racine 'socle\coeur\src\fenetre\mod.rs'), 'DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs\((\d+)\)')
+    $attente = $arbreProfil.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Secondes' }
+    Verifier ($delai.Success -and [int]$attente.DefaultValue.Extent.Text -gt [int]$delai.Groups[1].Value) "l'essai dure plus que l'attente de l'interface ($($attente.DefaultValue.Extent.Text) s, contre $($delai.Groups[1].Value) s)"
 }
 finally {
     foreach ($copie in $copies) {
