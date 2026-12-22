@@ -48,8 +48,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tauri::ipc::Invoke;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Builder, Context, Emitter, Manager, RunEvent, Theme, WebviewUrl, WebviewWindowBuilder,
-    WindowEvent, Wry,
+    AppHandle, Builder, Context, Emitter, LogicalSize, Manager, RunEvent, Theme, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent, Wry,
 };
 
 use crate::identite::{self, Identite};
@@ -1171,6 +1171,11 @@ fn webview2_present() -> bool {
     tauri::webview_version().is_ok_and(|version| !version.trim().is_empty())
 }
 
+/// Ce que Windows ajoute autour de la zone de l'interface d'une fenêtre sans cadre : huit pixels invisibles à gauche, à
+/// droite et en bas, pour la saisir par le bord, et un en haut. Tauri n'en tient pas compte quand il la réduit à la place
+/// libre : elle dépassait d'autant.
+const BORD_DE_WINDOWS: LogicalSize<f64> = LogicalSize::new(16.0, 9.0);
+
 /// Ouvre la fenêtre de l'appli et, pour une appli qui sert en arrière-plan, son icône de notification.
 ///
 /// # Errors
@@ -1182,6 +1187,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .inner_size(1100.0, 740.0)
         .min_inner_size(900.0, 600.0)
         .center()
+        // Sur un petit écran, ou un affichage agrandi, elle se réduit à la place libre, barre des tâches comprise : sans
+        // cela, sa barre de titre ou ses boutons passaient au-dehors.
+        .prevent_overflow_with_margin(BORD_DE_WINDOWS)
         // Sans cadre de Windows : la barre de titre est celle de l'interface (BarreTitre.svelte).
         .decorations(false)
         .visible(visible)
