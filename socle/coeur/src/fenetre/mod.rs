@@ -26,6 +26,7 @@ pub mod erreur_fatale;
 pub mod fichiers;
 pub mod icone;
 pub mod installation;
+mod instance;
 #[cfg(feature = "liens")]
 pub mod liens;
 mod liste;
@@ -717,7 +718,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     let cache_webview = dossier.cache_webview();
     let Appli {
-        contexte,
+        mut contexte,
         commandes,
         preparation,
         reprise: a_reprendre,
@@ -760,6 +761,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     desinstallation::verifier_retraits(&retraits)?;
     #[cfg(feature = "liens")]
     crate::liens::verifier_hotes(hotes_liens)?;
+    // Avant le greffon d'instance unique, qui y lit le nom de son verrou.
+    let identifiant = instance::identifiant(&contexte.config().identifier, &dossier);
+    contexte.config_mut().identifier = identifiant;
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
         // Un second lancement silencieux (ouverture de session) ne fait pas surgir la fenêtre.
