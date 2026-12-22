@@ -29,6 +29,10 @@ const emettre = (page, evenement, charge) => page.evaluate(([e, c]) => window.ba
 const ancienneLancee = (page, enCours) =>
   page.evaluate(([c, exes]) => window.banc.repondre(c, { ...window.banc.lire(c), enCours: exes }), [ANCIENNE, enCours]);
 
+/** Une demande d'action d'une autre appli, telle que le cœur l'annonce. */
+const demander = (page, numero, description) =>
+  emettre(page, 'echange-a-accepter', { numero, appelant: 'aria-essai', description, details: '{\n  "titre": "Essai"\n}' });
+
 const bouton = (lieu, nom) => lieu.getByRole('button', { name: nom, exact: true }).first();
 const dialogue = (page) => page.locator('dialog[open]');
 
@@ -167,9 +171,8 @@ const ESSAIS = [
     nom: 'accord donné à une autre appli, réponse perdue',
     photo: 'echange-perdu',
     async jouer({ page, noter, photographier }) {
-      const demande = (numero, description) => ({ numero, appelant: 'aria-essai', description, details: '{\n  "titre": "Essai"\n}' });
-      await emettre(page, 'echange-a-accepter', demande(1, 'Ajouter une note'));
-      await emettre(page, 'echange-a-accepter', demande(2, 'Effacer une note'));
+      await demander(page, 1, 'Ajouter une note');
+      await demander(page, 2, 'Effacer une note');
       await refuser(page, 'socle_repondre_echange', REPONSE_PERDUE);
       await cliquer(page, bouton(dialogue(page), 'Accepter'));
       await photographier();
@@ -179,6 +182,27 @@ const ESSAIS = [
       await cliquer(page, bouton(dialogue(page), 'Accepter'));
       noter(si((await dialogue(page).getByText('Effacer une note').count()) === 0, 'la demande suivante ne se montre pas'));
       noter(si((await dialogue(page).getByText(REPONSE_PERDUE).count()) > 0, "l'erreur d'une demande se lit sous la suivante"));
+    },
+  },
+  {
+    nom: 'Échap, deux dialogues ouverts',
+    photo: 'deux-dialogues',
+    async jouer({ page, noter, photographier }) {
+      await cliquer(page, bouton(page, 'Journal'));
+      await cliquer(page, bouton(page, 'Restaurer'));
+      await demander(page, 1, 'Ajouter une note');
+      await bouton(dialogue(page), 'Refuser').click({ trial: true });
+      await photographier();
+      const devant = page.getByRole('dialog', { name: 'Une autre appli demande une action', exact: true });
+      noter(si((await devant.count()) !== 1, "le dialogue de devant ne s'annonce pas par son titre"));
+      // Touche gardée enfoncée : le clavier la répète.
+      await page.keyboard.down('Escape');
+      await page.waitForTimeout(REPOS);
+      await page.keyboard.down('Escape');
+      await page.keyboard.up('Escape');
+      await page.waitForTimeout(REPOS);
+      noter(si((await dialogue(page).getByText('Ajouter une note').count()) > 0, 'Échap ne ferme pas le dialogue de devant'));
+      noter(si((await dialogue(page).getByText('Ce qui sera remis').count()) === 0, 'Échap ferme aussi le dialogue de derrière'));
     },
   },
   {
