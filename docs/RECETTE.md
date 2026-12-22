@@ -155,7 +155,8 @@ Seulement ceux que la fiche déclare.
 - [ ] Icône de notification : elle passe pleine, avec une ligne dans le bloc « État » de son menu, quand le métier de
   l'appli tourne, et redevient délavée quand il s'arrête ; chaque ligne propre à l'appli dans son menu fait ce qu'elle
   dit, et une ligne pas encore possible est grisée. Une alerte que l'appli retire à l'ouverture (`sur_ouverture`)
-  quitte l'icône dès que la fenêtre revient.
+  quitte l'icône dès que la fenêtre revient. Le menu se parcourt au clavier (flèches, Début, Fin, Entrée), et le clic
+  droit l'ouvre encore après Échap et après Alt+F4.
 - [ ] Moteur local : le moteur démarre, répond, et une mise à jour hors de la plage acceptée n'est pas proposée.
 - [ ] Notifications : elles se coupent dans les réglages.
 - [ ] Raccourcis globaux : un conflit avec un autre programme est signalé.

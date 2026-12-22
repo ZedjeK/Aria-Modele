@@ -28,7 +28,8 @@ const ICONE: &str = "principale";
 /// L'étiquette de la fenêtre du menu, citée par capabilities\menu.json.
 pub const MENU: &str = "menu";
 
-/// L'événement qui demande au menu de relire son état.
+/// L'événement qui demande au menu de relire son état. Sa charge vaut `true` quand le menu s'ouvre : le clavier y part
+/// alors de la première ligne.
 const RELIRE: &str = "etat-icone";
 
 /// La largeur du menu ; sa hauteur suit son contenu (commande `taille_menu`).
@@ -345,7 +346,7 @@ fn ouvrir_menu(app: &AppHandle, clic: PhysicalPosition<f64>) {
         return;
     };
     relire_demarrage(app);
-    let _ = app.emit_to(MENU, RELIRE, ());
+    let _ = app.emit_to(MENU, RELIRE, true);
     let taille = menu.outer_size().unwrap_or_default();
     let (largeur, hauteur) = (f64::from(taille.width), f64::from(taille.height));
     let (mut x, mut y) = (clic.x - largeur, clic.y - hauteur);
@@ -449,6 +450,8 @@ pub fn etat_menu(
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ActionMenu {
+    /// Rien de plus que ranger le menu (Échap).
+    Ranger,
     Ouvrir,
     Parametres,
     MiseAJour,
@@ -461,6 +464,7 @@ pub fn action_menu(app: AppHandle, action: ActionMenu) {
         let _ = menu.hide();
     }
     match action {
+        ActionMenu::Ranger => {}
         ActionMenu::Ouvrir => ramener(&app),
         ActionMenu::Parametres => {
             ramener(&app);
@@ -521,6 +525,13 @@ mod tests {
         EntreeMenu::aller_a("sauvegardes", "Sauvegardes"),
         EntreeMenu::agir("sauvegarder", "Sauvegarder maintenant"),
     ];
+
+    /// Le menu se range au clavier par la commande qu'il a déjà : ni commande ni permission de plus.
+    #[test]
+    fn l_interface_peut_seulement_ranger_le_menu() {
+        let action = serde_json::from_str::<ActionMenu>("\"ranger\"").map(|a| format!("{a:?}"));
+        assert_eq!(action.map_err(|e| e.to_string()), Ok("Ranger".to_owned()));
+    }
 
     #[test]
     fn des_lignes_bien_declarees_passent() {

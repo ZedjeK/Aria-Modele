@@ -122,7 +122,8 @@ export interface EtatMenu {
   miseAJour: string | null;
 }
 
-export type ActionMenu = 'ouvrir' | 'parametres' | 'miseAJour' | 'quitter';
+/** `ranger` : rien de plus que ranger le menu (Échap). */
+export type ActionMenu = 'ranger' | 'ouvrir' | 'parametres' | 'miseAJour' | 'quitter';
 
 export const etatMenu = (): Promise<EtatMenu> => invoke<EtatMenu>('socle_etat_menu');
 
