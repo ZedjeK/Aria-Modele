@@ -1,9 +1,15 @@
 <!--
   Une fenêtre de dialogue posée sur la page : voile sombre, cadre à coins coupés au liseré fin, titre en cyan, puis le
   contenu (À savoir, panneaux) et la rangée du bas (ligne d'état, boutons à droite, l'orange en dernier). La fenêtre
-  n'est jamais accentuée : le liseré accentué va au panneau sur lequel agit le bouton orange. Échap la ferme.
+  n'est jamais accentuée : le liseré accentué va au panneau sur lequel agit le bouton orange. Échap la ferme ; deux
+  dialogues ouverts (la demande d'une autre appli par-dessus un premier), Échap ne ferme que celui de devant.
   Elle s'ouvre en dialogue modal : la page derrière est inerte, et le focus revient d'où il venait à la fermeture.
 -->
+<script module lang="ts">
+  /** Les dialogues ouverts, celui de devant en dernier. */
+  const ouverts: HTMLDialogElement[] = [];
+</script>
+
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
@@ -15,6 +21,8 @@
   }
 
   let { titre, fermer, children, pied }: Props = $props();
+  /** Propre à chaque dialogue : deux ouverts ensemble s'annoncent chacun par leur titre. */
+  const idTitre = $props.id();
   let voile = $state<HTMLDialogElement | null>(null);
   let cadre = $state<HTMLElement | null>(null);
 
@@ -24,27 +32,30 @@
     const origine = document.activeElement;
     // Modal : le navigateur rend inerte tout ce qui est derrière.
     dialogue.showModal();
+    ouverts.push(dialogue);
     // Le cadre, pas le premier bouton : une touche Entrée restée enfoncée ne valide rien.
     cadre?.focus();
     const touche = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || ouverts.at(-1) !== dialogue) return;
       // Le navigateur ne doit pas fermer de lui-même : c'est `fermer` qui décide (une action en cours la retient).
       e.preventDefault();
-      fermer();
+      // Gardée enfoncée, la touche se répète : elle fermerait ensuite celui de derrière.
+      if (!e.repeat) fermer();
     };
     window.addEventListener('keydown', touche);
     return () => {
       window.removeEventListener('keydown', touche);
+      ouverts.splice(ouverts.indexOf(dialogue), 1);
       dialogue.close();
       if (origine instanceof HTMLElement && origine.isConnected) origine.focus();
     };
   });
 </script>
 
-<dialog class="voile" aria-labelledby="titre-dialogue" bind:this={voile}>
+<dialog class="voile" aria-labelledby={idTitre} bind:this={voile}>
   <div class="cadre" tabindex="-1" bind:this={cadre}>
     <div class="dedans">
-      <h2 id="titre-dialogue">{titre}</h2>
+      <h2 id={idTitre}>{titre}</h2>
       {@render children()}
       <div class="pied">{@render pied()}</div>
     </div>

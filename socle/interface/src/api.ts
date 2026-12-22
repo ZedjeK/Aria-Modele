@@ -198,12 +198,14 @@ export interface BilanDesinstallation {
   aLaFermeture: boolean;
   /** Le dossier de données sera effacé une fois l'appli fermée. */
   donneesEffacees: boolean;
+  /** Ce que l'appli garde de ce dossier, ou pourquoi elle ne sait pas le dire. */
+  aGarder: AGarder;
 }
 
 /**
  * Retire le démarrage automatique, le raccourci du Bureau s'il pointe vers l'appli, et programme\ (tout de suite, ou
  * une fois l'appli fermée). Les données restent, sauf avec effacerDonnees : tout le dossier de données est alors
- * effacé une fois l'appli fermée.
+ * effacé une fois l'appli fermée, sauf ce que l'appli garde (aGarder).
  */
 export const desinstaller = (effacerDonnees = false): Promise<BilanDesinstallation> =>
   invoke<BilanDesinstallation>('socle_desinstaller', { effacerDonnees });
@@ -365,26 +367,33 @@ export const lireAssociations = (): Promise<EtatAssociation[]> => invoke<EtatAss
 export const reglerAssociation = (extension: string, active: boolean): Promise<EtatAssociation[]> =>
   invoke<EtatAssociation[]>('socle_regler_association', { extension, active });
 
-/** Un fichier de la liste des récents (`Appli::fichiers_recents`). */
+/** Les deux listes de récents : `Appli::fichiers_recents` et `Appli::dossiers_recents`, chacune déclarée à part. */
+export type ListeRecents = 'fichiers' | 'dossiers';
+
+/** Un fichier d'une liste de récents, ou un dossier. */
 export interface FichierRecent {
   chemin: string;
-  /** Le nom du fichier seul. */
+  /** Le nom du fichier ou du dossier seul. */
   nom: string;
-  /** Faux si le fichier n'existe plus : montré grisé, il ne se rouvre pas. */
+  /** Faux s'il n'existe plus : montré grisé, il ne se rouvre pas. */
   existe: boolean;
 }
 
-/** Les fichiers récents, le plus récent d'abord ; null si l'appli n'en garde pas. */
-export const lireRecents = (): Promise<FichierRecent[] | null> => invoke<FichierRecent[] | null>('socle_lire_recents');
+/** Les fichiers récents, ou les dossiers, le plus récent d'abord ; null si l'appli n'en garde pas. */
+export const lireRecents = (liste: ListeRecents = 'fichiers'): Promise<FichierRecent[] | null> =>
+  invoke<FichierRecent[] | null>('socle_lire_recents', { liste });
 
-/** Met un fichier que l'appli vient d'ouvrir en tête des récents ; il doit avoir été choisi par l'utilisateur. */
-export const noterRecent = (chemin: string): Promise<void> => invoke<void>('socle_noter_recent', { chemin });
+/** Met un fichier ou un dossier que l'appli vient d'ouvrir en tête de sa liste ; l'utilisateur doit l'avoir choisi. */
+export const noterRecent = (chemin: string, liste: ListeRecents = 'fichiers'): Promise<void> =>
+  invoke<void>('socle_noter_recent', { chemin, liste });
 
-/** Rend un fichier de la liste de nouveau accessible, avant que l'appli le rouvre. */
-export const rouvrirRecent = (chemin: string): Promise<void> => invoke<void>('socle_rouvrir_recent', { chemin });
+/** Rend un élément de la liste de nouveau accessible, avant que l'appli le rouvre ; un dossier l'est avec son contenu. */
+export const rouvrirRecent = (chemin: string, liste: ListeRecents = 'fichiers'): Promise<void> =>
+  invoke<void>('socle_rouvrir_recent', { chemin, liste });
 
-/** Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas. */
-export const viderRecents = (): Promise<void> => invoke<void>('socle_vider_recents');
+/** Vide une liste de récents ; les fichiers et les dossiers eux-mêmes ne bougent pas. */
+export const viderRecents = (liste: ListeRecents = 'fichiers'): Promise<void> =>
+  invoke<void>('socle_vider_recents', { liste });
 
 /** Les fichiers déposés sur la fenêtre (`fichiers-deposes`) ou ouverts depuis l'Explorateur appli ouverte (`fichiers-ouverts`). */
 export const ecouterFichiers = (

@@ -1,5 +1,6 @@
 // Banc de rendu : simule les réponses de Tauri, puis monte l'appli d'essai. Les données ressemblent à celles d'une
 // vraie appli, longues de préférence : c'est ce qui casse une mise en page.
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { demarrer } from '../src/demarrer';
 import App from './App.svelte';
@@ -46,9 +47,9 @@ const reponses: Record<string, unknown> = {
         : 'service sur 127.0.0.1:8500, annoncé dans le dossier commun',
   })),
   socle_lire_recents: [
-    { chemin: 'C:\\Users\\zeman\\Documents\\Notes\\journal de bord.md', nom: 'journal de bord.md', existe: true },
+    { chemin: 'C:\\Users\\exemple\\Documents\\Notes\\journal de bord.md', nom: 'journal de bord.md', existe: true },
     {
-      chemin: 'C:\\Users\\zeman\\Documents\\Projets\\un dossier au nom assez long pour être coupé\\idées.md',
+      chemin: 'C:\\Users\\exemple\\Documents\\Projets\\un dossier au nom assez long pour être coupé\\idées.md',
       nom: 'idées.md',
       existe: true,
     },
@@ -107,8 +108,8 @@ const reponses: Record<string, unknown> = {
   socle_apercu_ancienne_version: {
     repriseFaite: true,
     restes: [
-      { genre: 'fichier', chemin: 'C:\\Users\\zeman\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 68_933_632 },
-      { genre: 'dossier', chemin: 'C:\\Users\\zeman\\AppData\\Local\\AriaEssai', detail: '', taille: 246_000_000 },
+      { genre: 'fichier', chemin: 'C:\\Users\\exemple\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 68_933_632 },
+      { genre: 'dossier', chemin: 'C:\\Users\\exemple\\AppData\\Local\\AriaEssai', detail: '', taille: 246_000_000 },
       { genre: 'demarrage', chemin: 'AriaEssai', detail: '"C:\\Ancien\\AriaEssai.exe" -tray', taille: 0 },
     ],
     enCours: [],
@@ -118,15 +119,45 @@ const reponses: Record<string, unknown> = {
   },
 };
 
+// Les dossiers récents, l'autre liste de la même commande.
+const dossiersRecents = [
+  { chemin: `${DOSSIER}\\Notes de campagne`, nom: 'Notes de campagne', existe: true },
+  { chemin: 'D:\\', nom: 'D:\\', existe: false },
+];
+
 // Une recherche hors ligne : un message d'erreur assez long pour passer à la ligne, même sur un grand écran.
 const horsLigne =
   'recherche impossible : Aucune connexion n’a pu être établie car l’ordinateur cible l’a expressément refusée. ' +
   '(os error 10061). Vérifie ta connexion, ton pare-feu et ton mandataire, puis recommence dans quelques minutes.';
 
+/** Les commandes que le cœur refuse, avec le message de l'erreur. */
+const refus = new Map<string, string>([['socle_chercher_mise_a_jour', horsLigne]]);
+
+/** Ce que gestes.mjs change pendant un essai : la réponse d'une commande, son refus, un événement du cœur. */
+const banc = {
+  lire: (commande: string): unknown => reponses[commande],
+  repondre: (commande: string, valeur: unknown): void => {
+    refus.delete(commande);
+    reponses[commande] = valeur;
+  },
+  refuser: (commande: string, message: string): void => void refus.set(commande, message),
+  accepter: (commande: string): void => void refus.delete(commande),
+  emettre: (evenement: string, charge: unknown): Promise<void> => emit(evenement, charge),
+};
+
+declare global {
+  interface Window {
+    banc: typeof banc;
+  }
+}
+window.banc = banc;
+
 // Comme le cœur, l'enregistrement rend les réglages reçus : les réglages de l'appli gardent leur valeur à l'écran.
 mockIPC(
   (commande, args) => {
-    if (commande === 'socle_chercher_mise_a_jour') return Promise.reject(horsLigne);
+    const message = refus.get(commande);
+    if (message !== undefined) return Promise.reject(message);
+    if (commande === 'socle_lire_recents' && args && 'liste' in args && args.liste === 'dossiers') return dossiersRecents;
     return commande === 'socle_enregistrer_reglages' && args && 'reglages' in args
       ? args.reglages
       : (reponses[commande] ?? null);

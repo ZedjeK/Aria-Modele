@@ -30,6 +30,7 @@ use crate::ancienne_version::comparable as chemin_reel;
 use crate::fichiers::associations::{self, Cles};
 use crate::fichiers::{EtatAssociation, TypeFichier, chemins_ouverts, extension_valide};
 use crate::installation::nom_exe;
+use crate::recents::{self, Liste};
 use crate::{identite, journal};
 
 /// Les commandes du module, présentes seulement avec la fonction `fichiers` (voir `liste.rs`).
@@ -58,6 +59,8 @@ pub struct Fichiers {
     ouverts: Mutex<Vec<PathBuf>>,
     /// L'appli garde une liste de fichiers récents (`Appli::fichiers_recents`).
     recents: bool,
+    /// Le nombre de dossiers récents gardés (`Appli::dossiers_recents`) ; 0 : aucune liste.
+    dossiers_recents: u32,
 }
 
 impl Fichiers {
@@ -74,7 +77,15 @@ impl Fichiers {
             accordes: Mutex::new(ouverts.iter().cloned().collect()),
             ouverts: Mutex::new(ouverts),
             recents,
+            dossiers_recents: 0,
         }
+    }
+
+    /// Avec une liste de `nombre` dossiers récents ; 0 : aucune.
+    #[must_use]
+    pub fn avec_dossiers_recents(mut self, nombre: u32) -> Self {
+        self.dossiers_recents = nombre;
+        self
     }
 
     fn accorder(&self, chemins: &[PathBuf]) {
@@ -231,24 +242,49 @@ fn choisir(app: &AppHandle, demande: dialogues::Demande) -> Result<Vec<String>, 
     Ok(chemins_en_texte(&choisis))
 }
 
-/// Un fichier de la liste des récents, pour l'interface.
-#[derive(Debug, Serialize)]
+/// Un élément d'une liste de récents, pour l'interface : un fichier, ou un dossier.
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FichierRecent {
     /// Le chemin complet.
     chemin: String,
-    /// Le nom du fichier seul.
+    /// Le nom du fichier ou du dossier seul ; le chemin pour la racine d'un disque.
     nom: String,
-    /// Le fichier existe encore : sinon, la liste le montre grisé et il ne se rouvre pas.
+    /// Il existe encore : sinon, la liste le montre grisé et il ne se rouvre pas.
     existe: bool,
 }
 
-/// L'appli garde-t-elle des fichiers récents ? Sinon, ses commandes refusent.
-fn recents_declares(app: &AppHandle) -> Result<(), String> {
-    match app.try_state::<Fichiers>() {
-        Some(fichiers) if fichiers.recents => Ok(()),
-        _ => Err("cette appli ne garde pas de fichiers récents".to_owned()),
+impl FichierRecent {
+    fn de(liste: Liste, chemin: &Path) -> Self {
+        Self {
+            nom: chemin.file_name().map_or_else(
+                || chemin.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            ),
+            existe: existe(liste, chemin),
+            chemin: chemin.display().to_string(),
+        }
     }
+}
+
+/// Ce chemin mène-t-il encore à ce que garde la liste ? Un fichier n'est pas un dossier, ni l'inverse.
+fn existe(liste: Liste, chemin: &Path) -> bool {
+    match liste {
+        Liste::Fichiers => chemin.is_file(),
+        Liste::Dossiers => chemin.is_dir(),
+    }
+}
+
+/// L'appli garde-t-elle cette liste ? Sinon, ses commandes refusent.
+fn recents_declares(app: &AppHandle, liste: Liste) -> Result<(), String> {
+    let (declares, quoi) = match (liste, app.try_state::<Fichiers>()) {
+        (Liste::Fichiers, fichiers) => (fichiers.is_some_and(|f| f.recents), "fichiers"),
+        (Liste::Dossiers, fichiers) => (fichiers.is_some_and(|f| f.dossiers_recents > 0), "dossiers"),
+    };
+    if declares {
+        return Ok(());
+    }
+    Err(format!("cette appli ne garde pas de {quoi} récents"))
 }
 
 /// Met un fichier ouvert en tête des récents. Le chemin doit avoir été désigné par l'utilisateur ([`accorde`]) :
@@ -258,65 +294,109 @@ fn recents_declares(app: &AppHandle) -> Result<(), String> {
 /// # Errors
 /// Une appli qui ne garde pas de récents, un chemin non accordé, ou l'écriture de la liste.
 pub fn noter_fichier_recent(app: &AppHandle, chemin: &Path) -> Result<(), String> {
-    recents_declares(app)?;
+    noter_dans(app, Liste::Fichiers, chemin)
+}
+
+/// Met un dossier ouvert en tête des dossiers récents (`Appli::dossiers_recents`). Lui aussi doit avoir été désigné par
+/// l'utilisateur ([`accorde`]) : le rouvrir rend accessible tout ce qu'il contient.
+///
+/// # Errors
+/// Une appli qui ne garde pas de dossiers récents, un chemin non accordé ou qui n'est pas un dossier, ou l'écriture de
+/// la liste.
+pub fn noter_dossier_recent(app: &AppHandle, chemin: &Path) -> Result<(), String> {
+    noter_dans(app, Liste::Dossiers, chemin)
+}
+
+fn noter_dans(app: &AppHandle, liste: Liste, chemin: &Path) -> Result<(), String> {
+    recents_declares(app, liste)?;
     if !accorde(app, chemin) {
-        return Err("fichier non choisi par l'utilisateur : il n'entre pas dans les récents".to_owned());
+        return Err(match liste {
+            Liste::Fichiers => {
+                "fichier non choisi par l'utilisateur : il n'entre pas dans les récents".to_owned()
+            }
+            Liste::Dossiers => {
+                "dossier non choisi par l'utilisateur : il n'entre pas dans les récents".to_owned()
+            }
+        });
     }
-    let etat = app.state::<Etat>();
-    let nombre = crate::reglages::Reglages::charger(&etat.dossier).fichiers_recents;
-    crate::recents::noter(&etat.dossier, chemin, nombre)
+    if liste == Liste::Dossiers && !existe(liste, chemin) {
+        return Err(format!("ce n'est pas un dossier : {}", chemin.display()));
+    }
+    let dossier = &app.state::<Etat>().dossier;
+    let nombre = match liste {
+        Liste::Fichiers => crate::reglages::Reglages::charger(dossier).fichiers_recents,
+        Liste::Dossiers => app.state::<Fichiers>().dossiers_recents,
+    };
+    recents::noter_dans(dossier, liste, chemin, nombre)
         .map_err(|e| format!("liste des récents non écrite : {e}"))
 }
 
-/// Les fichiers récents, le plus récent d'abord ; rien si l'appli n'en garde pas.
-#[tauri::command(rename = "socle_lire_recents")]
-pub fn lire_recents(app: AppHandle, etat: State<'_, Etat>) -> Option<Vec<FichierRecent>> {
-    recents_declares(&app).ok()?;
+/// Une liste de récents, le plus récent d'abord ; rien si l'appli n'en garde pas. Sans `liste`, les fichiers.
+///
+/// Sur un fil à part : un fichier d'un partage réseau éteint se cherche plusieurs secondes, fenêtre figée sinon.
+#[tauri::command(async, rename = "socle_lire_recents")]
+pub fn lire_recents(app: AppHandle, liste: Option<Liste>) -> Option<Vec<FichierRecent>> {
+    let liste = liste.unwrap_or_default();
+    recents_declares(&app, liste).ok()?;
+    let chemins = recents::lire_liste(&app.state::<Etat>().dossier, liste);
     Some(
-        crate::recents::lire(&etat.dossier)
-            .into_iter()
-            .map(|chemin| FichierRecent {
-                nom: chemin.file_name().map_or_else(
-                    || chemin.display().to_string(),
-                    |n| n.to_string_lossy().into_owned(),
-                ),
-                existe: chemin.is_file(),
-                chemin: chemin.display().to_string(),
-            })
+        chemins
+            .iter()
+            .map(|chemin| FichierRecent::de(liste, chemin))
             .collect(),
     )
 }
 
-/// Met un fichier ouvert par l'appli en tête des récents (voir [`noter_fichier_recent`]).
+/// Met un fichier ou un dossier ouvert par l'appli en tête de sa liste (voir [`noter_fichier_recent`] et
+/// [`noter_dossier_recent`]). Sans `liste`, les fichiers.
 #[tauri::command(rename = "socle_noter_recent")]
-pub fn noter_recent(app: AppHandle, chemin: PathBuf) -> Result<(), String> {
-    noter_fichier_recent(&app, &chemin)
+pub fn noter_recent(app: AppHandle, chemin: PathBuf, liste: Option<Liste>) -> Result<(), String> {
+    noter_dans(&app, liste.unwrap_or_default(), &chemin)
 }
 
-/// Rend un fichier de la liste de nouveau accessible, pour que l'appli le rouvre sans repasser par « Ouvrir ».
-/// Seul un fichier de la liste, qui existe encore, est accordé.
-#[tauri::command(rename = "socle_rouvrir_recent")]
-pub fn rouvrir_recent(app: AppHandle, etat: State<'_, Etat>, chemin: PathBuf) -> Result<(), String> {
-    recents_declares(&app)?;
-    let liste = crate::recents::lire(&etat.dossier);
-    if !crate::recents::contient(&liste, &chemin) {
-        return Err("ce fichier n'est pas dans la liste des récents".to_owned());
-    }
-    if !chemin.is_file() {
-        return Err(format!("le fichier n'existe plus : {}", chemin.display()));
-    }
+/// Rend un élément d'une liste de nouveau accessible, pour que l'appli le rouvre sans repasser par « Ouvrir ». Seul un
+/// élément de la liste, qui existe encore, est accordé ; un dossier l'est avec ce qu'il contient.
+#[tauri::command(async, rename = "socle_rouvrir_recent")]
+pub fn rouvrir_recent(app: AppHandle, chemin: PathBuf, liste: Option<Liste>) -> Result<(), String> {
+    let liste = liste.unwrap_or_default();
+    recents_declares(&app, liste)?;
+    rouvrable(
+        &recents::lire_liste(&app.state::<Etat>().dossier, liste),
+        liste,
+        &chemin,
+    )?;
     if let Some(fichiers) = app.try_state::<Fichiers>() {
         fichiers.accorder(std::slice::from_ref(&chemin));
     }
     Ok(())
 }
 
-/// Vide la liste des récents ; les fichiers eux-mêmes ne bougent pas.
+/// Ce chemin peut-il se rouvrir ? Il est dans la liste et mène encore à ce qu'elle garde.
+fn rouvrable(gardes: &[PathBuf], liste: Liste, chemin: &Path) -> Result<(), String> {
+    let quoi = match liste {
+        Liste::Fichiers => "fichier",
+        Liste::Dossiers => "dossier",
+    };
+    if !recents::contient(gardes, chemin) {
+        return Err(format!("ce {quoi} n'est pas dans la liste des récents"));
+    }
+    if !existe(liste, chemin) {
+        return Err(format!("le {quoi} n'existe plus : {}", chemin.display()));
+    }
+    Ok(())
+}
+
+/// Vide une liste de récents ; les fichiers et les dossiers eux-mêmes ne bougent pas. Sans `liste`, les fichiers.
 #[tauri::command(rename = "socle_vider_recents")]
-pub fn vider_recents(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
-    recents_declares(&app)?;
-    crate::recents::vider(&etat.dossier).map_err(|e| format!("liste des récents non vidée : {e}"))?;
-    journal::consigner(&etat.dossier, "fichiers récents", "liste vidée");
+pub fn vider_recents(app: AppHandle, etat: State<'_, Etat>, liste: Option<Liste>) -> Result<(), String> {
+    let liste = liste.unwrap_or_default();
+    recents_declares(&app, liste)?;
+    recents::vider_liste(&etat.dossier, liste).map_err(|e| format!("liste des récents non vidée : {e}"))?;
+    let operation = match liste {
+        Liste::Fichiers => "fichiers récents",
+        Liste::Dossiers => "dossiers récents",
+    };
+    journal::consigner(&etat.dossier, operation, "liste vidée");
     Ok(())
 }
 
@@ -578,6 +658,32 @@ mod tests {
             nom: nom.to_owned(),
             extensions: extensions.iter().map(|e| (*e).to_owned()).collect(),
         }
+    }
+
+    #[test]
+    fn un_recent_se_rouvre_s_il_est_dans_sa_liste_et_existe_encore() {
+        let temp = tempfile::tempdir().unwrap();
+        let fichier = temp.path().join("note.md");
+        std::fs::write(&fichier, "x").unwrap();
+        let dossier = temp.path().join("Notes");
+        std::fs::create_dir(&dossier).unwrap();
+        let disparu = temp.path().join("disparu");
+        let gardes = [fichier.clone(), dossier.clone(), disparu.clone()];
+        assert_eq!(rouvrable(&gardes, Liste::Fichiers, &fichier), Ok(()));
+        assert_eq!(rouvrable(&gardes, Liste::Dossiers, &dossier), Ok(()));
+        // Un dossier ne se rouvre pas comme un fichier, ni un fichier comme un dossier : les droits ne sont pas les mêmes.
+        assert!(rouvrable(&gardes, Liste::Fichiers, &dossier).is_err());
+        assert!(rouvrable(&gardes, Liste::Dossiers, &fichier).is_err());
+        assert!(rouvrable(&gardes, Liste::Dossiers, &disparu).is_err());
+        // Le dossier parent d'un élément de la liste n'y est pas.
+        assert!(rouvrable(&gardes, Liste::Dossiers, temp.path()).is_err());
+    }
+
+    #[test]
+    fn la_racine_d_un_disque_garde_un_nom() {
+        let racine = Path::new(if cfg!(windows) { r"Z:\" } else { "/" });
+        let vu = FichierRecent::de(Liste::Dossiers, racine);
+        assert_eq!(vu.nom, racine.display().to_string());
     }
 
     #[test]
