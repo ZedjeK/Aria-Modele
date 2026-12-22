@@ -46,9 +46,9 @@ const reponses: Record<string, unknown> = {
         : 'service sur 127.0.0.1:8500, annoncé dans le dossier commun',
   })),
   socle_lire_recents: [
-    { chemin: 'C:\\Users\\zeman\\Documents\\Notes\\journal de bord.md', nom: 'journal de bord.md', existe: true },
+    { chemin: 'C:\\Users\\exemple\\Documents\\Notes\\journal de bord.md', nom: 'journal de bord.md', existe: true },
     {
-      chemin: 'C:\\Users\\zeman\\Documents\\Projets\\un dossier au nom assez long pour être coupé\\idées.md',
+      chemin: 'C:\\Users\\exemple\\Documents\\Projets\\un dossier au nom assez long pour être coupé\\idées.md',
       nom: 'idées.md',
       existe: true,
     },
@@ -107,8 +107,8 @@ const reponses: Record<string, unknown> = {
   socle_apercu_ancienne_version: {
     repriseFaite: true,
     restes: [
-      { genre: 'fichier', chemin: 'C:\\Users\\zeman\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 68_933_632 },
-      { genre: 'dossier', chemin: 'C:\\Users\\zeman\\AppData\\Local\\AriaEssai', detail: '', taille: 246_000_000 },
+      { genre: 'fichier', chemin: 'C:\\Users\\exemple\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 68_933_632 },
+      { genre: 'dossier', chemin: 'C:\\Users\\exemple\\AppData\\Local\\AriaEssai', detail: '', taille: 246_000_000 },
       { genre: 'demarrage', chemin: 'AriaEssai', detail: '"C:\\Ancien\\AriaEssai.exe" -tray', taille: 0 },
     ],
     enCours: [],
@@ -117,6 +117,12 @@ const reponses: Record<string, unknown> = {
     avertissement: "L'ancienne version ne se lancera plus une fois rangée.",
   },
 };
+
+// Les dossiers récents, l'autre liste de la même commande.
+const dossiersRecents = [
+  { chemin: `${DOSSIER}\\Notes de campagne`, nom: 'Notes de campagne', existe: true },
+  { chemin: 'D:\\', nom: 'D:\\', existe: false },
+];
 
 // Une recherche hors ligne : un message d'erreur assez long pour passer à la ligne, même sur un grand écran.
 const horsLigne =
@@ -127,6 +133,7 @@ const horsLigne =
 mockIPC(
   (commande, args) => {
     if (commande === 'socle_chercher_mise_a_jour') return Promise.reject(horsLigne);
+    if (commande === 'socle_lire_recents' && args && 'liste' in args && args.liste === 'dossiers') return dossiersRecents;
     return commande === 'socle_enregistrer_reglages' && args && 'reglages' in args
       ? args.reglages
       : (reponses[commande] ?? null);
