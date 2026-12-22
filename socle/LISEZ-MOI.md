@@ -268,6 +268,16 @@ icone::changer(&app, |etat| {
 - **Limites** : 6 lignes au plus, coupées à 60 caractères. Le menu ne dépasse pas 640 px de haut : un bloc « État » trop
   long défile, et « Quitter » reste à l'écran.
 
+Une alerte que la fenêtre montre aussi se retire de l'icône quand l'utilisateur ouvre la fenêtre :
+
+```rust
+Appli::new(contexte, commandes).sur_ouverture(|app| icone::changer(app, |etat| etat.attention = None));
+```
+
+Le rappel est appelé à chaque ouverture de la fenêtre principale : au lancement (sauf `--silencieux`), puis quand l'icône,
+un second lancement ou une notification la ramène, même si elle était déjà là, derrière une autre. Jamais pendant la
+proposition d'installation. Il tourne hors du fil de l'interface : il peut prendre son temps, la fenêtre ne l'attend pas.
+
 Une appli dont le service doit reprendre à l'ouverture de session (un coffre que joignent les téléphones) le déclare :
 tant que « Démarrer avec Windows » est décoché, l'icône passe en orange avec « ne démarrera pas avec Windows », dans
 l'infobulle et le bloc « État », après l'alerte propre à l'appli s'il y en a une. La case est relue à la création de
