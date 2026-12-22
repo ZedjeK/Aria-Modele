@@ -296,6 +296,15 @@ Avant l'accord d'installer, le socle n'écrit rien au journal ; dès l'accord, i
 préparation ou reprise de l'appli. Un journal que le socle ne sait pas lire est alors gardé sous
 `journal.illisible.json` et le journal repart de zéro. Pour que l'historique suive, l'appli le convertit avant
 `fenetre::lancer`.
+
+### Un registre abîmé, ou tenu par un autre programme
+
+Le journal, l'origine des sauvegardes (`sauvegardes\index.json`) et les récents se réécrivent en entier à chaque ajout.
+Seul un fichier absent compte comme vide. Tenu par un autre programme (antivirus, synchronisation), le registre est relu
+pendant 200 ms au plus, puis laissé tel quel : la ligne du moment se perd, pas les autres. Abîmé, `index.json` est gardé
+une fois sous `index.illisible.json`, comme le journal ; les copies restent, sans leur origine. `sauvegardes::lister` ne
+rend que des copies, jamais ce que le socle pose dans `sauvegardes\` pour lui-même.
+
 ### Ranger l'ancienne version
 
 Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
