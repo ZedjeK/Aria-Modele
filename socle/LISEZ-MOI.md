@@ -135,8 +135,16 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
 - **Types de fichiers** : `Appli::new(…).types_de_fichiers(&[TypeFichier { extension: "md", description: "Document
   Markdown" }])`. Les Paramètres proposent de les associer, case par case ; rien n'est associé sans la case cochée.
 - **Fenêtres de Windows** : `choisirFichiers`, `choisirDossier`, `choisirEnregistrement` dans l'interface.
-- **Dépôt** : le composant `ZoneDepot` ; les fichiers ouverts depuis l'Explorateur arrivent par `fichiersOuverts()`
-  au lancement, puis par l'événement `fichiers-ouverts`.
+- **Dépôt** : le composant `ZoneDepot`.
+- **Ouverture depuis l'Explorateur** : `fichiersOuverts()` donne les fichiers reçus avant que la page soit prête, même
+  plusieurs ouverts ensemble ; les suivants arrivent par l'événement `fichiers-ouverts`, à partir de cette première
+  lecture seulement. Écoute d'abord, lis ensuite : aucun n'est perdu, ni donné deux fois.
+
+  ```ts
+  await ecouterFichiers('fichiers-ouverts', ouvrir);
+  ouvrir(await fichiersOuverts());
+  ```
+
 - **Chemins accordés** : une commande de l'appli qui touche un fichier de l'utilisateur vérifie
   `fenetre::fichiers::accorde(&app, &chemin)` et réécrit par `fichiers::reecrire`, qui copie d'abord l'ancien
   contenu dans `sauvegardes\`. Le chemin est vérifié tel qu'il est écrit (pas de `..`), puis sur le disque, jonctions
@@ -378,11 +386,55 @@ Appli::new(contexte, commandes).avant_ecriture(convertir)
   désinstallation, ni quand l'appli refuse de s'ouvrir (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces
   lancements n'écrivent rien dans un journal que le socle ne sait pas lire : il reste en place, et leur ligne est perdue.
 
+### Reprendre les données d'une ancienne version
+
+`Appli::reprendre(ancien, reprendre)` le fait une seule fois, au premier lancement de l'appli installée : l'ancien
+dossier est copié dans `sauvegardes\reprise-<date>\`, l'appli reprend depuis cette copie, et le bilan va au journal,
+dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
+
+**Laisser des dossiers sur place.** La copie doublerait des modèles ou un moteur, et un seul fichier verrouillé dedans
+reporterait toute la reprise. L'appli les nomme :
+
+```rust
+Appli::new(contexte, commandes)
+    .reprendre(ancien_dossier, reprendre_les_donnees)
+    .reprendre_sans(&["modeles", "moteurs"])
+```
+
+- Des noms seuls, à la racine de l'ancien dossier, sans tenir compte de la casse ; un dossier du même nom plus bas est
+  copié. Un nom refusé (un chemin, `reglages.json`, `journal.json`) arrête le lancement avec son explication.
+- Ce qui est laissé n'est ni copié ni modifié, et `reprendre` ne le trouve pas dans la copie. L'assistant et le journal le
+  nomment parmi ce qui n'est pas repris (`« modeles » : laissé sur place, hors de la copie`).
+- Hors de la fenêtre (un test, un outil) : `reprise::une_fois_sans`.
+
+**Convertir ses données soi-même.** Une appli qui ne passe pas par `Appli::reprendre` note ce qu'elle a fait ; sans ce
+témoin, « Ranger l'ancienne version » ne se propose jamais :
+
+```rust
+use aria_coeur::reprise::{self, Bilan};
+
+// À chaque lancement, une fois la conversion réussie : seule la première fois compte.
+let bilan = Bilan {
+    repris: vec![r"journal.json converti, original gardé dans sauvegardes\journal-ancien.json".to_owned()],
+    ..Bilan::default()
+};
+if let Err(e) = reprise::noter(&dossier, bilan) {
+    journal::consigner(&dossier, "reprise", &format!("à noter au prochain lancement : {e}"));
+}
+```
+
+- `noter` écrit le témoin et le journal, sans rien copier : c'est à l'appli de copier l'original avant de le convertir,
+  et de dire dans `non_repris` ce qu'elle n'a pas pu reprendre.
+- Elle rend `Ok(None)` si une reprise était déjà notée, et une erreur si le témoin ne s'écrit pas.
+- `copie`, si l'appli le remplit, est le dossier où elle a gardé les originaux : l'assistant du premier lancement montre
+  alors le bilan.
+- Elle remplace `Appli::reprendre` : une fois le témoin écrit, celle-ci ne reprend plus rien.
+
 ### Ranger l'ancienne version
 
-Après la reprise des données (`Appli::reprendre`), l'ancienne version a souvent laissé son exe et ses fichiers à la
-racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de démarrage avec
-Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
+Après la reprise des données (`Appli::reprendre` ou `reprise::noter`), l'ancienne version a souvent laissé son exe et
+ses fichiers à la racine du dossier de données, un dossier ailleurs (un cache dans `%LOCALAPPDATA%`) et une entrée de
+démarrage avec Windows sous un autre nom que celui de l'appli. L'appli les déclare ; le socle ne range rien de lui-même.
 
 ```rust
 use aria_coeur::ancienne_version::Restes;
@@ -469,7 +521,8 @@ journal qui en citent les valeurs. Les autres lignes du journal sont recopiées 
 L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est montée (commande `socle_interface_montee`, ligne
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
-sans un mot. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
+sans un mot. Fermer cette fenêtre arrête alors l'appli, même celle qui sert en arrière-plan : sans interface, le menu de
+son icône est vide lui aussi, et « Quitter » n'est nulle part. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
 « interface », cinq par lancement). `tools\tester-squelettes.ps1` attend « interface montée » de l'exe compilé.
 
 Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
@@ -633,6 +686,12 @@ Pour changer un réglage depuis Rust, l'appli passe par `Reglages::modifier(&dos
 écrit d'un seul tenant, et une écriture en même temps (une commande `async` et une case cochée dans les Paramètres)
 attend son tour au lieu d'effacer le changement de l'autre. `Reglages::charger` suivi de `enregistrer` laisse, lui, passer
 une écriture entre les deux.
+
+`reglages.de_l_appli::<MesReglages>()` rend les réglages de l'appli dans une structure à elle, et `regler_l_appli` les
+remet en place. Chaque champ doit y avoir sa valeur par défaut (`#[serde(default)]` sur la structure) : une valeur
+illisible prend alors la sienne sans emporter les autres, et le fichier est copié dans `sauvegardes\` avant qu'elle soit
+remplacée. `regler_l_appli` remplace tout : un champ `#[serde(flatten)] autres: Map<String, Value>` garde les clés que
+la structure ne connaît pas. Au premier niveau du fichier, le socle garde lui-même celles d'une version plus récente.
 
 ### Page d'ouverture et assistant de l'appli
 
