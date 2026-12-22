@@ -29,6 +29,8 @@ pub fn ouvrir_fenetre(app: &AppHandle) -> tauri::Result<()> {
         .resizable(false)
         .maximizable(false)
         .center()
+        // Comme la fenêtre principale : « Installer » reste à l'écran, même petit ou agrandi.
+        .prevent_overflow()
         .theme(Some(Theme::Dark))
         .background_color(Color(3, 8, 18, 255))
         .data_directory(cache_webview)

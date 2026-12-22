@@ -1078,6 +1078,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
         .inner_size(1100.0, 740.0)
         .min_inner_size(900.0, 600.0)
         .center()
+        // Sur un petit écran, ou un affichage agrandi, elle se réduit à la place libre, barre des tâches comprise : sans
+        // cela, sa barre de titre ou ses boutons passaient au-dehors.
+        .prevent_overflow()
         // Sans cadre de Windows : la barre de titre est celle de l'interface (BarreTitre.svelte).
         .decorations(false)
         .visible(visible)
