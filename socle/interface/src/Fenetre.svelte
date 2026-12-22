@@ -139,6 +139,7 @@
     // Une tâche longue en cours : pastille cyan tant qu'elle tourne.
     ...tachesEnCours(taches).map(
       (t): Pastille => ({
+        id: `tache-${t.id}`,
         nom: t.libelle,
         detail: t.progression === null ? t.detail || 'en cours' : `${Math.round(t.progression * 100)} %`,
         ton: 'actif',

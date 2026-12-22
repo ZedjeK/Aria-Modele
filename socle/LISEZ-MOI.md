@@ -532,8 +532,10 @@ L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu
 ### Pastille remplie et « Vérifier maintenant »
 
 Une pastille d'état peut montrer une part de ce qu'elle suit : `remplissage`, de 0 à 1 (la mémoire d'une carte
-graphique), teinte son fond. Les Paramètres ont un bouton « Vérifier maintenant », qui cherche une version à la demande
-de l'utilisateur, que la recherche au lancement soit cochée ou non.
+graphique), teinte son fond. Deux pastilles du même nom se montrent toutes les deux ; un `id` facultatif les distingue
+quand l'une peut partir avant l'autre (deux téléchargements), et chaque tâche longue a déjà le sien. Les Paramètres ont
+un bouton « Vérifier maintenant », qui cherche une version à la demande de l'utilisateur, que la recherche au lancement
+soit cochée ou non.
 
 ### Appli à une seule page
 
