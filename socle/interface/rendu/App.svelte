@@ -14,9 +14,11 @@
   import MenuDeroulant from '../src/composants/MenuDeroulant.svelte';
   import Panneau from '../src/composants/Panneau.svelte';
   import SousOnglets from '../src/composants/SousOnglets.svelte';
+  import TacheEnCours from '../src/composants/TacheEnCours.svelte';
   import ZoneDepot from '../src/composants/ZoneDepot.svelte';
   import type { Famille, Outils, ReglagesAppli } from '../src/fenetre';
   import type { Pastille } from '../src/menu';
+  import { taches } from '../src/taches.svelte';
   import logo from './logo.svg';
 
   const familles: Famille[] = [
@@ -119,6 +121,9 @@
             surChoix={(format) => outils.signaler(`Export choisi : ${format}`)}
           />
         </div>
+        {#each Object.values(taches) as tache (tache.id)}
+          <TacheEnCours {tache} signaler={outils.signaler} />
+        {/each}
       </Panneau>
     {:else if page === 'editeur'}
       <ZoneDepot texte="Dépose ton document ici" deposer={() => outils.signaler('Document déposé.')} etire>

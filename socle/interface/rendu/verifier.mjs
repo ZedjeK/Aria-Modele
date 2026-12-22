@@ -12,6 +12,7 @@
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
 // - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
+// - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
@@ -271,6 +272,31 @@ async function mesurerContours(page) {
   });
 }
 
+/** Une tâche longue avance puis finit : ce que sa zone annoncée dit à chaque fois. */
+async function mesurerAnnonces(page) {
+  const tache = { id: 1, libelle: 'Chargement du modèle', detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf' };
+  const dire = async (progression, etape, detail = tache.detail) => {
+    await page.evaluate(
+      (payload) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tache', payload }),
+      { ...tache, progression, etape, detail },
+    );
+    await page.waitForTimeout(150);
+    return page.evaluate(() => {
+      const zone = document.querySelector('.tache[role="status"], .tache [role="status"]');
+      return (zone?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    });
+  };
+  const problemes = [];
+  const [debut, pas] = [await dire(0.25, 'en-cours'), await dire(0.5, 'en-cours')];
+  if (!debut.includes(tache.libelle)) problemes.push(`début non annoncé : « ${debut} »`);
+  if (pas !== debut) problemes.push(`relue à chaque pas : « ${debut} », puis « ${pas} »`);
+  const fin = await dire(1, 'finie', 'Modèle chargé');
+  if (fin === pas || !fin.includes('Modèle chargé')) problemes.push(`fin non annoncée : « ${fin} »`);
+  // La tâche reprend, pour les pages suivantes.
+  await dire(0.24, 'en-cours');
+  return problemes;
+}
+
 /** Un petit serveur des fichiers compilés, sur la boucle locale, port libre. */
 function servir() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
@@ -411,6 +437,7 @@ try {
       }
       if (nom === 'accueil') {
         noter(`${variante}${largeur} × ${hauteur}, contour de focus`, await mesurerContours(page));
+        if (variante === 'tache-') noter(`${variante}${largeur} × ${hauteur}, tâche annoncée`, await mesurerAnnonces(page));
       }
     }
     await page.close();
