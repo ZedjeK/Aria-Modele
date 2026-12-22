@@ -9,7 +9,8 @@ Dix-huit scénarios, les six premiers, le neuvième et le onzième chacun dans s
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
-  3. un arbre de travail modifié est refusé, sans rien modifier ;
+  3. un arbre de travail modifié est refusé, sans rien modifier, et de même quand cargo ou npm manque ; un arrêt
+     après le premier changement dit comment tout annuler ;
   4. une promesse qui casserait un tableau ou un script est refusée ; la plus longue permise passe, et le Rust des
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
@@ -312,12 +313,45 @@ try {
         Verifier (($code -eq 0) -eq $cas.Ok) $cas.Nom
     }
 
-    Write-Host "3. Un arbre de travail modifié est refusé"
+    Write-Host "3. Un arbre de travail modifié est refusé, un outil absent aussi"
     $c = Nouvelle-Copie
     Add-Content -LiteralPath (Join-Path $c 'CHANGELOG.md') -Value 'modification non validée'
     $code = Lancer-Init $c 8123
     Verifier ($code -ne 0) "init.ps1 s'arrête en erreur"
     Verifier (Test-Path (Join-Path $c 'stacks')) "rien n'a été modifié : stacks\ est toujours là"
+
+    # Les outils de la stack sont cherchés avant le premier changement, pas quand le dépôt est à moitié transformé.
+    $c = Nouvelle-Copie
+    foreach ($relatif in 'appli\Cargo.toml', 'interface\package.json') {
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent (Join-Path $c "stacks\essai\$relatif")) -Force
+        [IO.File]::WriteAllText((Join-Path $c "stacks\essai\$relatif"), "un manifeste qui ne prend pas le socle`n")
+    }
+    git -C $c add -A
+    git -C $c -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m manifestes
+    $outils = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-outils-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $outils | Out-Null
+    $copies.Add($outils)
+    # Le modèle lui-même tient lieu de socle : le tag publié n'est pas cherché, l'essai ne sort pas du poste.
+    $lancer = {
+        @(& $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $c 'init.ps1') -Nom Essai -Stack essai `
+                -Promesse 'Une appli.' -Symbole 'une clé' -DemarrageAuto non -Port 8123 -Socle $racine) -join ' '
+    }
+    $cheminOrigine = $env:PATH
+    $env:PATH = "$outils;$(Split-Path -Parent (Get-Command git).Source);$env:SystemRoot\System32"
+    try {
+        foreach ($outil in 'cargo', 'npm') {
+            $sortie = & $lancer
+            Verifier ($LASTEXITCODE -ne 0 -and $sortie -match "$outil est introuvable") "$outil absent : init.ps1 s'arrête et le nomme"
+            Verifier ((Test-Path (Join-Path $c 'stacks')) -and $sortie -notmatch 'git clean') "rien n'a été modifié : stacks\ est toujours là, rien à annuler"
+            [IO.File]::WriteAllText((Join-Path $outils "$outil.cmd"), "@exit /b 0`r`n")
+        }
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'ne prend pas le socle') "un arrêt après le premier changement dit sa cause"
+        Verifier ($sortie -match 'git restore \.' -and $sortie -match 'git clean -fd') "un arrêt après le premier changement dit comment tout annuler"
+        $sortie = & $lancer
+        Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'git clean -fd') "relancé sur un dépôt à moitié transformé, init.ps1 dit comment tout annuler"
+    }
+    finally { $env:PATH = $cheminOrigine }
 
     Write-Host "4. Une promesse qui casserait un tableau ou un script est refusée, une promesse longue passe"
     $c = Nouvelle-Copie
