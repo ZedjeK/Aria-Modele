@@ -270,12 +270,10 @@ fn porte_la_trace(fichier: &Value) -> bool {
 ///
 /// # Errors
 /// Le fichier est là, mais ne s'ouvre pas : rien ne dit s'il porte la trace.
-pub(crate) fn reprise_tracee(dossier: &Dossier) -> std::io::Result<bool> {
-    match fs::read(dossier.reglages()) {
-        Ok(texte) => Ok(serde_json::from_slice(&texte).is_ok_and(|fichier| porte_la_trace(&fichier))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
+pub(crate) fn reprise_tracee(dossier: &Dossier) -> io::Result<bool> {
+    let texte = donnees::lire_avec_patience(&dossier.reglages(), std::thread::sleep)?;
+    let fichier = texte.and_then(|texte| serde_json::from_slice(&texte).ok());
+    Ok(fichier.is_some_and(|fichier| porte_la_trace(&fichier)))
 }
 
 /// Note dans `reglages.json` que les données de l'ancienne version ont été reprises. Rien d'autre n'y change : un fichier
@@ -286,9 +284,9 @@ pub(crate) fn reprise_tracee(dossier: &Dossier) -> std::io::Result<bool> {
 pub(crate) fn tracer_reprise(dossier: &Dossier) -> Result<(), Erreur> {
     let _verrou = Reglages::verrouiller();
     let chemin = dossier.reglages();
-    let mut fichier = match fs::read(&chemin) {
-        Ok(texte) => serde_json::from_slice(&texte).unwrap_or_default(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({ "format": FORMAT }),
+    let mut fichier: Value = match donnees::lire_avec_patience(&chemin, std::thread::sleep) {
+        Ok(Some(texte)) => serde_json::from_slice(&texte).unwrap_or_default(),
+        Ok(None) => serde_json::json!({ "format": FORMAT }),
         Err(e) => return Err(Erreur::fichier("lecture de", chemin, e)),
     };
     if porte_la_trace(&fichier) {
