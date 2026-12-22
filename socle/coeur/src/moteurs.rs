@@ -3,15 +3,22 @@
 //! n'est proposée que dans cette plage ; après une mise à jour, un essai vérifie que le moteur démarre et répond, et la
 //! version précédente reste en place s'il échoue. Le registre `usage.json` dit quelle appli utilise quelle version ;
 //! rien ne s'efface sans demande de l'utilisateur, à qui l'on dit d'abord quelles applis s'en servent.
+//!
+//! Installer ou effacer une version prend le verrou de ce moteur, pas celui du dossier commun : les autres applis
+//! continuent d'y écrire pendant un téléchargement de plusieurs gigaoctets.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
-use crate::commun::Commun;
+use crate::commun::{Commun, Verrou};
 use crate::mises_a_jour::{Version, ecrire_version, lire_version};
+
+/// Le témoin « à l'essai », dans le dossier d'une version : posé avant qu'elle prenne sa place, retiré quand l'essai a
+/// réussi. S'il reste (coupure pendant l'essai, retrait raté), la version n'est pas en service.
+const TEMOIN: &str = "a-l-essai.txt";
 
 /// Les versions acceptées d'un moteur : de `minimum` compris à `maximum` exclu (`1.4.0` ≤ v < `2.0.0`, par exemple).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +58,17 @@ fn dossier_moteur(commun: &Commun, moteur: &str) -> Result<PathBuf, String> {
     Ok(commun.moteurs().join(moteur))
 }
 
+fn a_l_essai(version: &Path) -> bool {
+    version.join(TEMOIN).exists()
+}
+
+/// Cette version est-elle installée, son essai réussi ?
+fn en_service(version: &Path) -> bool {
+    version.is_dir() && !a_l_essai(version)
+}
+
 /// Les versions installées d'un moteur, de la plus ancienne à la plus récente. Un dossier en cours d'installation
-/// (`.tmp`) ou dont le nom n'est pas une version n'est pas compté.
+/// (`.tmp`), une version dont l'essai n'a pas réussi ou un nom qui n'est pas une version ne comptent pas.
 pub fn versions(commun: &Commun, moteur: &str) -> Vec<Version> {
     let Ok(dossier) = dossier_moteur(commun, moteur) else {
         return Vec::new();
@@ -61,7 +77,7 @@ pub fn versions(commun: &Commun, moteur: &str) -> Vec<Version> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !a_l_essai(&e.path()))
         .filter_map(|e| lire_version(&e.file_name().to_string_lossy()))
         .collect();
     trouvees.sort_unstable();
@@ -115,16 +131,99 @@ pub enum Issue {
     HorsPlage,
     /// Déjà installée : rien n'a été fait.
     DejaLa(PathBuf),
-    /// L'essai a échoué : la nouvelle version est retirée, la précédente reste en place.
+    /// L'essai a échoué : la nouvelle version est retirée, ou reste hors de service si un fichier encore ouvert
+    /// l'empêche de partir ; la précédente reste en place.
     EssaiRate(String),
+}
+
+/// Prend le verrou d'un moteur : une seule appli à la fois en installe ou en efface une version.
+fn verrouiller_moteur(commun: &Commun, appli: &str, moteur: &str) -> Result<Verrou, String> {
+    commun.verrouiller_dossier(&dossier_moteur(commun, moteur)?, appli, |par| {
+        format!("{par} installe ou efface une version de {moteur} en ce moment : réessaie dans un moment")
+    })
+}
+
+/// Un nom libre à côté d'une version, pour l'installer ou l'écarter : `<version>-<processus>-<n>.tmp`. Aucun socle ne le
+/// prend pour une version, et un socle plus ancien, qui travaille dans `<version>.tmp`, n'y touche pas.
+fn provisoire(dossier: &Path, version: &str) -> PathBuf {
+    let mut n = 0;
+    loop {
+        let chemin = dossier.join(format!("{version}-{}-{n}.tmp", std::process::id()));
+        if !chemin.exists() {
+            return chemin;
+        }
+        n += 1;
+    }
+}
+
+/// Renomme un dossier à effacer, et rend son nouveau chemin. Tout ou rien : effacé sur place, un dossier dont un
+/// fichier est ouvert resterait à moitié vide, peut-être sans son témoin.
+fn ecarter(dossier: &Path, nom: &str) -> io::Result<PathBuf> {
+    let ecarte = provisoire(dossier, nom.trim_end_matches(".tmp"));
+    fs::rename(dossier.join(nom), &ecarte)?;
+    Ok(ecarte)
+}
+
+/// Retire ce que des installations interrompues ont laissé. Au mieux : ce qui ne part pas reste hors de service.
+/// L'appelant tient le verrou du moteur : aucune appli à ce socle n'y travaille.
+fn retirer_les_restes(commun: &Commun, appli: &str, dossier: &Path) {
+    let noms: Vec<String> = fs::read_dir(dossier)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    let est_version = |nom: &str| lire_version(nom).is_some();
+    let mut anciens = Vec::new();
+    let mut a_effacer = Vec::new();
+    for nom in &noms {
+        match nom.strip_suffix(".tmp") {
+            None if est_version(nom) && a_l_essai(&dossier.join(nom)) => {
+                a_effacer.extend(ecarter(dossier, nom))
+            }
+            Some(base) if est_version(base) => anciens.push(nom),
+            Some(base)
+                if base
+                    .split_once('-')
+                    .is_some_and(|(version, _)| est_version(version)) =>
+            {
+                a_effacer.push(dossier.join(nom));
+            }
+            _ => {}
+        }
+    }
+    // `<version>.tmp` est à un socle plus ancien, qui tient le verrou commun tant qu'il y travaille.
+    if !anciens.is_empty()
+        && let Ok(_verrou) = commun.verrouiller(appli)
+    {
+        a_effacer.extend(anciens.into_iter().flat_map(|nom| ecarter(dossier, nom)));
+    }
+    for reste in a_effacer {
+        let _ = fs::remove_dir_all(reste);
+    }
+}
+
+/// Met le dossier de travail à la place de la version, avec le témoin « à l'essai ».
+fn mettre_a_l_essai(appli: &str, travail: &Path, cible: &Path) -> Result<(), String> {
+    let temoin = travail.join(TEMOIN);
+    let texte = format!(
+        "{appli} met cette version à l'essai : aucune appli ne s'en sert tant qu'il n'a pas réussi.\r\n"
+    );
+    fs::write(&temoin, texte).map_err(|e| format!("{} : {e}", temoin.display()))?;
+    fs::rename(travail, cible).map_err(|e| format!("{} : {e}", cible.display()))
 }
 
 /// Installe la version `nouvelle` d'un moteur à côté des autres, si elle est dans la plage : `installer` remplit le
 /// dossier de travail (téléchargement vérifié, décompression), puis `essayer` vérifie que le moteur démarre et
-/// répond. Rien n'est remplacé : les versions précédentes restent, et un essai raté retire seulement la nouvelle.
+/// répond, à sa place définitive. Rien n'est remplacé : les versions précédentes restent, et un essai raté retire
+/// seulement la nouvelle. Une version dont l'essai n'a pas abouti, même coupé par un arrêt du PC, n'est ni choisie ni
+/// « déjà là » : l'installation suivante la retire et recommence.
+///
+/// Seul le verrou de ce moteur est pris. Ne tiens pas celui du dossier commun pendant l'appel.
 ///
 /// # Errors
-/// Le verrou du dossier commun, l'installation ou le rangement échouent ; rien n'a alors changé.
+/// Une autre appli installe ou efface une version de ce moteur, l'installation ou le rangement échouent, ou la version
+/// essayée ne se met pas en service. Les versions déjà en service n'ont pas changé.
 pub fn mettre_a_jour(
     commun: &Commun,
     appli: &str,
@@ -138,29 +237,50 @@ pub fn mettre_a_jour(
         return Ok(Issue::HorsPlage);
     }
     let dossier = dossier_moteur(commun, moteur)?;
-    let cible = dossier.join(ecrire_version(nouvelle));
-    if cible.is_dir() {
+    let version = ecrire_version(nouvelle);
+    let cible = dossier.join(&version);
+    if en_service(&cible) {
         return Ok(Issue::DejaLa(cible));
     }
-    let _verrou = commun.verrouiller(appli)?;
-    let travail = dossier.join(format!("{}.tmp", ecrire_version(nouvelle)));
-    if travail.exists() {
-        fs::remove_dir_all(&travail).map_err(|e| format!("{} : {e}", travail.display()))?;
+    let _verrou = verrouiller_moteur(commun, appli, moteur)?;
+    // Une autre appli a pu l'installer pendant l'attente du verrou.
+    if en_service(&cible) {
+        return Ok(Issue::DejaLa(cible));
     }
-    fs::create_dir_all(&travail).map_err(|e| format!("{} : {e}", travail.display()))?;
-    if let Err(e) = installer(&travail) {
-        let _ = fs::remove_dir_all(&travail);
-        return Err(e);
+    retirer_les_restes(commun, appli, &dossier);
+    if cible.exists() {
+        return Err(format!(
+            "{} est resté d'un essai qui n'a pas abouti et ne se retire pas : ferme ce qui s'en sert, puis réessaie",
+            cible.display()
+        ));
     }
-    fs::rename(&travail, &cible).map_err(|e| {
+    let travail = provisoire(&dossier, &version);
+    fs::create_dir(&travail).map_err(|e| format!("{} : {e}", travail.display()))?;
+    if let Err(e) = installer(&travail).and_then(|()| mettre_a_l_essai(appli, &travail, &cible)) {
         let _ = fs::remove_dir_all(&travail);
-        format!("{} : {e}", cible.display())
-    })?;
+        // Un socle plus ancien ne connaît pas le verrou du moteur : il a pu poser la même version entre-temps.
+        return if en_service(&cible) {
+            Ok(Issue::DejaLa(cible))
+        } else {
+            Err(e)
+        };
+    }
     match essayer(&cible) {
-        Ok(()) => Ok(Issue::Installee(cible)),
+        Ok(()) => {
+            fs::remove_file(cible.join(TEMOIN)).map_err(|e| {
+                format!(
+                    "{} a réussi son essai mais ne se met pas en service, réessaie : {e}",
+                    cible.display()
+                )
+            })?;
+            Ok(Issue::Installee(cible))
+        }
         Err(raison) => {
-            // Seule la version qui vient d'être posée part : les précédentes n'ont pas bougé.
-            let _ = fs::remove_dir_all(&cible);
+            // Seule la version qui vient d'être posée part : les précédentes n'ont pas bougé. Si elle ne part pas,
+            // son témoin la garde hors de service.
+            if let Ok(ecartee) = ecarter(&dossier, &version) {
+                let _ = fs::remove_dir_all(ecartee);
+            }
             Ok(Issue::EssaiRate(raison))
         }
     }
@@ -241,8 +361,10 @@ pub fn utilisateurs(commun: &Commun, moteur: &str, version: Version) -> Vec<Stri
 /// Efface une version d'un moteur, sur demande de l'utilisateur. `confirme` dit qu'il a vu la liste des applis qui
 /// s'en servent (voir [`utilisateurs`]) : sans elle, rien n'est effacé si une autre appli que `appli` s'en sert.
 ///
+///
 /// # Errors
-/// Une autre appli s'en sert et l'utilisateur n'a pas confirmé, ou l'effacement échoue.
+/// Une autre appli s'en sert et l'utilisateur n'a pas confirmé, une autre appli installe ou efface une version de ce
+/// moteur, ou l'effacement échoue.
 pub fn effacer(
     commun: &Commun,
     appli: &str,
@@ -254,28 +376,33 @@ pub fn effacer(
         .into_iter()
         .filter(|a| a != appli)
         .collect();
+    let version = ecrire_version(version);
     if !autres.is_empty() && !confirme {
-        return Err(format!(
-            "{moteur} {} sert aussi à : {}",
-            ecrire_version(version),
-            autres.join(", ")
-        ));
+        return Err(format!("{moteur} {version} sert aussi à : {}", autres.join(", ")));
     }
-    let dossier = dossier_moteur(commun, moteur)?.join(ecrire_version(version));
-    let verrou = commun.verrouiller(appli)?;
+    let dossier = dossier_moteur(commun, moteur)?;
+    let installee = dossier.join(&version);
+    // Sans dossier de ce moteur, rien à effacer : ne pas en créer un pour y poser le verrou.
     if dossier.is_dir() {
-        fs::remove_dir_all(&dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
+        let _verrou = verrouiller_moteur(commun, appli, moteur)?;
+        if installee.is_dir() {
+            ecarter(&dossier, &version)
+                .and_then(fs::remove_dir_all)
+                .map_err(|e| format!("{} : {e}", installee.display()))?;
+        }
     }
-    drop(verrou);
     modifier_registre(commun, appli, |registre| {
         if let Some(versions) = registre.moteurs.get_mut(moteur) {
-            versions.remove(&ecrire_version(version));
+            versions.remove(&version);
         }
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     fn poser(commun: &Commun, moteur: &str, version: &str) {
@@ -383,5 +510,280 @@ mod tests {
         declarer_moteur(&commun, "Aria-MD", "llama", (1, 3, 0)).unwrap();
         assert!(utilisateurs(&commun, "llama", (1, 2, 0)).is_empty());
         assert_eq!(utilisateurs(&commun, "llama", (1, 3, 0)), ["Aria-MD"]);
+    }
+
+    /// Une attente courte : dans ces tests, un verrou pris le reste.
+    const COURTE: Duration = Duration::from_millis(200);
+
+    /// Installe `llama` 1.3.0 au nom de `appli`.
+    fn installer(
+        commun: &Commun,
+        appli: &str,
+        essayer: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<Issue, String> {
+        let remplir = |d: &Path| fs::write(d.join("llama.exe"), "x").map_err(|e| e.to_string());
+        let plage = Plage::majeure((1, 0, 0));
+        mettre_a_jour(commun, appli, "llama", plage, (1, 3, 0), remplir, essayer)
+    }
+
+    /// Un fichier du moteur tenu ouvert sans partage : son dossier ne se renomme pas, et ne s'efface pas.
+    #[cfg(windows)]
+    fn tenir(fichier: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(fichier)
+            .unwrap()
+    }
+
+    #[test]
+    fn pendant_une_installation_les_autres_applis_ecrivent() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let ecrire = |_: &Path| {
+            declarer_modele(&commun, "Aria-MD", "qwen.gguf")?;
+            #[cfg(feature = "carte-graphique")]
+            drop(crate::carte_graphique::declarer(&commun, "Aria-MD", 2000)?);
+            Ok(())
+        };
+        let plage = Plage::majeure((1, 0, 0));
+        let issue = mettre_a_jour(&commun, "Aria-Studio", "llama", plage, (1, 3, 0), ecrire, ecrire);
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+        declarer_moteur(&commun, "Aria-Studio", "llama", (1, 3, 0)).unwrap();
+        assert!(registre(&commun).modeles["qwen.gguf"].contains("Aria-MD"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_version_ratee_qui_ne_part_pas_n_est_pas_choisie() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        poser(&commun, "llama", "1.2.0");
+        let mut tenu = None;
+        let ratee = installer(&commun, "Aria-Studio", |d| {
+            tenu = Some(tenir(&d.join("llama.exe")));
+            Err("ne répond pas".to_owned())
+        });
+        assert_eq!(ratee, Ok(Issue::EssaiRate("ne répond pas".to_owned())));
+        assert!(commun.moteurs().join("llama").join("1.3.0").is_dir());
+        assert_eq!(versions(&commun, "llama"), [(1, 2, 0)]);
+        let (version, _) = choisir(&commun, "llama", Plage::majeure((1, 0, 0))).unwrap();
+        assert_eq!(version, (1, 2, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_version_ratee_qui_ne_part_pas_n_est_pas_deja_la() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let mut tenu = None;
+        installer(&commun, "Aria-Studio", |d| {
+            tenu = Some(tenir(&d.join("llama.exe")));
+            Err("ne répond pas".to_owned())
+        })
+        .unwrap();
+        // Toujours tenue : rien ne s'installe par-dessus, et l'erreur dit quel dossier gêne.
+        let refus = installer(&commun, "Aria-Studio", |_| Ok(())).unwrap_err();
+        assert!(refus.contains("1.3.0"), "{refus}");
+        drop(tenu);
+        let issue = installer(&commun, "Aria-Studio", |_| Ok(()));
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+        assert_eq!(versions(&commun, "llama"), [(1, 3, 0)]);
+    }
+
+    /// Le test se relance lui-même, dans un dossier où il se reconnaît comme l'enfant : son père le tue en plein essai.
+    #[cfg(windows)]
+    #[test]
+    fn une_version_laissee_a_l_essai_par_une_coupure_est_reinstallee() {
+        const MOI: &str = "moteurs::tests::une_version_laissee_a_l_essai_par_une_coupure_est_reinstallee";
+        let de_l_enfant = Path::new("dossier-commun-de-l-enfant");
+        if de_l_enfant.is_dir() {
+            let _ = installer(&Commun::a(de_l_enfant), "Aria-Enfant", |d| {
+                fs::write(d.join("essai-commence"), "").unwrap();
+                thread::sleep(Duration::from_secs(60));
+                Ok(())
+            });
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let racine = temp.path().join(de_l_enfant);
+        fs::create_dir(&racine).unwrap();
+        let commun = Commun::a(racine).attendre_au_plus(COURTE);
+        let commence = commun
+            .moteurs()
+            .join("llama")
+            .join("1.3.0")
+            .join("essai-commence");
+        let mut enfant = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", MOI])
+            .current_dir(temp.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let limite = Instant::now() + Duration::from_secs(20);
+        while !commence.exists() && Instant::now() < limite {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let essai_en_cours = commence.exists();
+        enfant.kill().unwrap();
+        enfant.wait().unwrap();
+        assert!(essai_en_cours);
+        assert!(versions(&commun, "llama").is_empty());
+        let issue = installer(&commun, "Aria-MD", |_| Ok(()));
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+        assert!(!commence.exists(), "la version coupée est repartie de zéro");
+        assert_eq!(versions(&commun, "llama"), [(1, 3, 0)]);
+    }
+
+    #[test]
+    fn deux_applis_n_installent_pas_le_meme_moteur_en_meme_temps() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let mut seconde = None;
+        let premiere = installer(&commun, "Aria-Studio", |_| {
+            seconde = Some(installer(&commun, "Aria-MD", |_| Ok(())));
+            Ok(())
+        });
+        assert!(matches!(premiere, Ok(Issue::Installee(_))), "{premiere:?}");
+        let refus = seconde.unwrap().unwrap_err();
+        assert!(refus.contains("Aria-Studio"), "{refus}");
+    }
+
+    #[test]
+    fn la_seconde_installation_trouve_la_version_deja_la() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(Duration::from_secs(20));
+        let (commencee, a_commence) = std::sync::mpsc::channel();
+        let autre = commun.clone();
+        let seconde = thread::spawn(move || {
+            a_commence.recv().unwrap();
+            let plage = Plage::majeure((1, 0, 0));
+            let rien = |_: &Path| -> Result<(), String> { panic!("rien à réinstaller") };
+            mettre_a_jour(&autre, "Aria-MD", "llama", plage, (1, 3, 0), rien, rien)
+        });
+        let premiere = installer(&commun, "Aria-Studio", |_| {
+            commencee.send(()).unwrap();
+            thread::sleep(Duration::from_millis(150));
+            Ok(())
+        });
+        assert!(matches!(premiere, Ok(Issue::Installee(_))), "{premiere:?}");
+        let seconde = seconde.join().unwrap();
+        assert!(matches!(seconde, Ok(Issue::DejaLa(_))), "{seconde:?}");
+    }
+
+    /// Une appli qui range un modèle sous le verrou commun le déclare avant de le rendre.
+    #[test]
+    fn une_appli_declare_un_modele_sous_le_verrou_qu_elle_tient() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let _verrou = commun.verrouiller("Aria-Studio").unwrap();
+        assert_eq!(declarer_modele(&commun, "Aria-Studio", "voix"), Ok(()));
+        assert!(declarer_modele(&commun, "Aria-MD", "voix").is_err());
+    }
+
+    #[test]
+    fn rien_ne_s_efface_pendant_l_installation_d_une_autre_appli() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        poser(&commun, "llama", "1.2.0");
+        let mut effacement = Ok(());
+        installer(&commun, "Aria-Studio", |_| {
+            effacement = effacer(&commun, "Aria-MD", "llama", (1, 2, 0), true);
+            Ok(())
+        })
+        .unwrap();
+        let refus = effacement.unwrap_err();
+        assert!(refus.contains("Aria-Studio"), "{refus}");
+        assert_eq!(versions(&commun, "llama"), [(1, 2, 0), (1, 3, 0)]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_version_ouverte_ne_s_efface_pas_a_moitie() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        poser(&commun, "llama", "1.2.0");
+        let version = commun.moteurs().join("llama").join("1.2.0");
+        fs::write(version.join("a.dll"), "x").unwrap();
+        fs::write(version.join("llama.exe"), "x").unwrap();
+        let tenu = tenir(&version.join("llama.exe"));
+        effacer(&commun, "Aria-MD", "llama", (1, 2, 0), true).unwrap_err();
+        assert!(version.join("a.dll").is_file());
+        drop(tenu);
+        effacer(&commun, "Aria-MD", "llama", (1, 2, 0), true).unwrap();
+        assert!(!version.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_temoin_qui_ne_part_pas_n_est_pas_un_succes() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        let mut tenu = None;
+        let refus = installer(&commun, "Aria-Studio", |d| {
+            tenu = Some(tenir(&d.join(TEMOIN)));
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(refus.contains("1.3.0"), "{refus}");
+        assert!(versions(&commun, "llama").is_empty());
+        drop(tenu);
+        let issue = installer(&commun, "Aria-Studio", |_| Ok(()));
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+    }
+
+    /// Une coupure de courant peut laisser le fichier du verrou, que plus personne ne tient.
+    #[cfg(windows)]
+    #[test]
+    fn un_verrou_de_moteur_laisse_par_une_coupure_est_repris_aussitot() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        poser(&commun, "llama", "1.2.0");
+        fs::write(commun.moteurs().join("llama").join("verrou"), "Aria-MD").unwrap();
+        let issue = installer(&commun, "Aria-Studio", |_| Ok(()));
+        assert!(matches!(issue, Ok(Issue::Installee(_))), "{issue:?}");
+    }
+
+    /// Un socle plus ancien installe dans `<version>.tmp`, sous le verrou commun, sans connaître celui du moteur.
+    #[test]
+    fn les_restes_partent_sauf_celui_d_un_socle_plus_ancien_au_travail() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path()).attendre_au_plus(COURTE);
+        for reste in ["1.2.0-1-0.tmp", "1.4.0.tmp", "autre-chose.tmp"] {
+            poser(&commun, "llama", reste);
+        }
+        let present = |nom: &str| commun.moteurs().join("llama").join(nom).exists();
+        let son_verrou = temp.path().join("verrou");
+        fs::write(&son_verrou, "Aria-JDR").unwrap();
+        installer(&commun, "Aria-Studio", |_| Ok(())).unwrap();
+        assert!(!present("1.2.0-1-0.tmp") && present("1.4.0.tmp"));
+        // Il a rendu le verrou sans finir : ce dossier est abandonné.
+        fs::remove_file(&son_verrou).unwrap();
+        effacer(&commun, "Aria-Studio", "llama", (1, 3, 0), true).unwrap();
+        installer(&commun, "Aria-Studio", |_| Ok(())).unwrap();
+        assert!(!present("1.4.0.tmp") && present("autre-chose.tmp"));
+    }
+
+    #[test]
+    fn une_version_posee_entre_temps_par_un_socle_plus_ancien_est_deja_la() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        let dossier = commun.moteurs().join("llama");
+        let cible = dossier.join("1.3.0");
+        let remplir = |d: &Path| {
+            fs::write(d.join("llama.exe"), "la nouvelle").unwrap();
+            assert!(versions(&commun, "llama").is_empty());
+            fs::create_dir(&cible).unwrap();
+            fs::write(cible.join("llama.exe"), "la sienne").unwrap();
+            Ok(())
+        };
+        let essayer = |_: &Path| -> Result<(), String> { panic!("rien à essayer") };
+        let plage = Plage::majeure((1, 0, 0));
+        let issue = mettre_a_jour(&commun, "Aria-MD", "llama", plage, (1, 3, 0), remplir, essayer);
+        assert_eq!(issue, Ok(Issue::DejaLa(cible.clone())));
+        assert_eq!(fs::read_to_string(cible.join("llama.exe")).unwrap(), "la sienne");
+        let dossiers = fs::read_dir(dossier).unwrap().flatten();
+        assert_eq!(dossiers.filter(|e| e.path().is_dir()).count(), 1);
     }
 }
