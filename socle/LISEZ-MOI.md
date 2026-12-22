@@ -455,6 +455,24 @@ Appli::new(contexte, commandes)
 Une phrase que le socle ne peut pas deviner (l'ancienne version ne se lancera plus, une fonction attend encore d'être
 reprise) se dit avant le rangement, dans le dialogue : `.avertir_ancienne_version("…")`.
 
+**Garder le démarrage avec Windows.** Quand la nouvelle version s'installe à la même place que l'ancienne, l'entrée de
+celle-ci (« Aria Studio ») lance déjà l'exe installé (« Aria-Studio ») : la retirer ferait perdre le démarrage que
+l'utilisateur avait choisi. `.reprendre_demarrage()` la fait passer au nom de l'appli, activée ou désactivée comme elle
+l'était :
+
+- seulement une entrée déclarée dans `demarrage` et qui lance l'exe installé ; une entrée qui lance l'ancien exe est
+  retirée ;
+- si l'appli a déjà la sienne, elle l'emporte, et l'ancienne est retirée ;
+- l'ancienne ne part qu'une fois la nouvelle écrite et relue. Avant tout changement, `demarrage.json` note pour chaque
+  entrée sa commande, son état (`etat`, celui de `StartupApproved`) et son nouveau nom (`repriseSous`) : de quoi revenir
+  en arrière ;
+- sans effet pour une appli qui n'est pas en arrière-plan, qui n'a pas de case pour couper ce démarrage, ni pour une
+  appli élevée en permanence, dont le démarrage est une tâche planifiée : l'entrée est alors retirée.
+
+L'aperçu, le bilan et le journal disent « repris au nom de l'appli ». Une phrase d'`avertir_ancienne_version` qui
+annonçait la perte du démarrage devient fausse : elle se change en même temps. Hors de la fenêtre :
+`ancienne_version::apercu_en_reprenant` et `ranger_en_reprenant`.
+
 Restes vus sur les postes après une refonte : l'exe et le journal de l'ancienne version à la racine de son dossier,
 son entrée de `Run`, et dans `AppData` son WebView (`Roaming\<Nom>.exe\EBWebView`), son installation
 (`Local\Programs\<Nom>`) et son cache (`Local\<Nom>`). Une ancienne version qui n'est pas déclarée n'est jamais

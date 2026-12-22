@@ -110,6 +110,7 @@ pub struct Appli {
     ancienne: Option<crate::ancienne_version::Restes>,
     avertissement_ancienne: Option<String>,
     arguments_anciens: Vec<(&'static str, demarrage::ArgumentAncien)>,
+    reprendre_demarrage: bool,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
@@ -163,6 +164,7 @@ impl Appli {
             ancienne: None,
             avertissement_ancienne: None,
             arguments_anciens: Vec::new(),
+            reprendre_demarrage: false,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
             garder_selon: None,
@@ -390,6 +392,19 @@ impl Appli {
     #[must_use]
     pub fn argument_ancien(mut self, nom: &'static str, effet: demarrage::ArgumentAncien) -> Self {
         self.arguments_anciens.push((nom, effet));
+        self
+    }
+
+    /// Ranger l'ancienne version garde le démarrage avec Windows qu'elle avait, au lieu de le retirer, quand son entrée
+    /// lance déjà l'exe installé sous un autre nom (« Aria Studio » pour « Aria-Studio ») : l'entrée passe au nom de
+    /// l'appli, activée ou désactivée comme elle l'était (voir [`crate::ancienne_version::ranger_en_reprenant`]).
+    ///
+    /// L'entrée se déclare dans [`Appli::ancienne_version`]. Sans effet pour une appli qui n'est pas en arrière-plan,
+    /// ou élevée en permanence : l'entrée est alors retirée. Une phrase d'[`Appli::avertir_ancienne_version`] qui
+    /// annonce ce retrait devient fausse, et se change en même temps.
+    #[must_use]
+    pub fn reprendre_demarrage(mut self) -> Self {
+        self.reprendre_demarrage = true;
         self
     }
 
@@ -824,6 +839,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         ancienne,
         avertissement_ancienne,
         arguments_anciens,
+        reprendre_demarrage,
         fond_par_defaut: _,
         garder_a_l_effacement,
         garder_selon: _,
@@ -927,6 +943,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(ouverture::Ouverture::new(sur_ouverture))
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
+        .manage(commandes::DemarrageRepris(reprendre_demarrage))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement))
         .manage(desinstallation::Retraits(retraits));

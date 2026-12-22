@@ -459,7 +459,11 @@
     apercu={ancienne}
     fermer={(range) => {
       dialogueAncienne = false;
-      if (range) void relireAncienne();
+      if (range) {
+        void relireAncienne();
+        // Le rangement a pu passer le démarrage avec Windows au nom de l'appli : la case suit.
+        void relireDemarrageAuto();
+      }
     }}
   />
 {/if}
