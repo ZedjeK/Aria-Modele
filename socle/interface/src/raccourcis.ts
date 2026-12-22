@@ -58,3 +58,12 @@ export function combinaisonDe(appui: Appui): string | null {
   morceaux.push(touche);
   return morceaux.join('+');
 }
+
+/** Pourquoi un appui ne convient pas ; null s'il convient, ou tant que seul un modificateur est tenu. */
+export function refusAppui(appui: Appui): string | null {
+  const modificateur = /^(?:Control|Shift|Alt|Meta)(?:Left|Right)$/.test(appui.code);
+  if (modificateur || combinaisonDe(appui) !== null) return null;
+  const touche = nomDeTouche(appui.code, appui.keyCode);
+  if (touche !== null) return `Il manque Ctrl, Alt ou Win : tiens-en une en appuyant sur ${touche}.`;
+  return 'Cette touche ne peut pas servir : prends une lettre, un chiffre, une flèche ou F1 à F24, avec Ctrl, Alt ou Win.';
+}

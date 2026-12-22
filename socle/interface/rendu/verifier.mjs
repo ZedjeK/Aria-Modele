@@ -14,6 +14,7 @@
 // - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
+// - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
 // - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
@@ -449,6 +450,16 @@ try {
           echecs += longue.length;
           for (const p of longue) console.log(`  ÉCHEC  ${variante}${largeur} × ${hauteur}, erreur longue : ${p}`);
         }
+        // Une touche seule, pendant la capture d'un raccourci : la ligne d'état dit ce qui manque.
+        await page.getByRole('button', { name: 'Changer', exact: true }).first().click();
+        await page.keyboard.press('k');
+        await page.waitForTimeout(200);
+        const refus = await page.evaluate(() => document.querySelector('.page > .etat')?.textContent.trim() ?? '');
+        noter(
+          `${variante}${largeur} × ${hauteur}, raccourci refusé`,
+          refus.includes('Ctrl, Alt ou Win') ? await page.evaluate(mesurerEtat) : [`rien ne dit ce qui manque : « ${refus.slice(0, 60)} »`],
+        );
+        await page.keyboard.press('Escape');
         // Puis tout en bas, et le Journal : il s'ouvre en haut.
         await page.evaluate(() => document.querySelector('.page').scrollTo(0, 1e6));
         await page.getByRole('button', { name: 'Journal', exact: true }).first().click();
