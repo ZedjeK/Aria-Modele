@@ -69,8 +69,9 @@ let agent: http::ureq::Agent = http::configuration().timeout_connect(Some(Durati
 ```
 
 - HTTPS seulement, TLS de Windows (SChannel) avec ses certificats, proxy de Windows, `User-Agent` « Aria-Nom/version ».
-- Un service de la boucle locale en HTTP (un moteur local sur `127.0.0.1`) : `http::configuration().https_only(false)`,
-  pour lui seul ; tout le reste de la configuration est gardé.
+- Un service de la boucle locale en HTTP (un moteur local sur `127.0.0.1`) : `http::configuration_locale()` (socle
+  2.20.0), pour lui seul. HTTPS y est levé, et la demande va droit au service : ni proxy, qui ne sert qu'à sortir du PC,
+  ni redirection suivie. Le reste de la configuration est gardé.
 - `http::ureq` donne les types de `ureq` (erreurs, réponses) à la version du socle : l'appli n'ajoute pas sa propre
   dépendance à `ureq`.
 - **Pourquoi c'est obligatoire** : `ureq` est compilé avec le TLS de Windows seul, mais son TLS par défaut est
