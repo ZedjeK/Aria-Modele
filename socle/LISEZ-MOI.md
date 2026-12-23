@@ -622,6 +622,21 @@ Appli::new(…).empecher_mise_a_jour(|app| {
   <raison> » ; rien n'a changé, et l'utilisateur réessaie quand l'appli a fini.
 - Sans fonction enregistrée, la mise à jour s'installe dès que l'utilisateur la demande, comme avant.
 
+Un travail peut encore démarrer après la seconde question, pendant que l'exe se remplace, et se perdre à la relance. Une
+appli qui a une file la ferme à ce moment-là :
+
+```rust
+Appli::new(…).pendant_mise_a_jour(|app| app.state::<File>().suspendre("Aria se met à jour"))
+```
+
+- `pendant_mise_a_jour(suspendre)`, où `suspendre: impl Fn(&AppHandle) -> Result<R, String> + Send + Sync + 'static`, est
+  appelée une fois, après la seconde question, juste avant de remplacer l'exe. Une appli élevée en permanence, dont la
+  copie élevée remplace l'exe, la reçoit juste avant la relance.
+- Ce qu'elle rend (`R: Send + 'static`) vit jusqu'à l'arrêt de l'appli. Si la mise à jour échoue ou s'annule, il
+  disparaît : son `Drop` rouvre la file.
+- `Err(raison)` refuse la mise à jour, avec le même message qu'`empecher_mise_a_jour` : l'appli peut vérifier et fermer sa
+  file d'un seul geste.
+
 ### Diagnostic d'une appli aux réglages privés
 
 Le diagnostic recopie les réglages et les 50 dernières lignes du journal. Une appli dont les réglages propres disent
@@ -672,6 +687,27 @@ L'instance unique suit le dossier de données : lancée dans un autre profil (`U
 `tools\essai-profil.ps1` et `tools\connexions.ps1`), l'appli tourne à côté de celle que tu utilises, et `--quitter` ne
 ferme que celle du même profil. L'icône de notification et les raccourcis clavier globaux restent communs à la session de
 Windows : deux icônes se montrent, et un raccourci déjà pris par l'une est annoncé pris à l'autre.
+
+### Remettre les choses en place avant de quitter
+
+Toujours là, avec la fonction `fenetre`. Une appli qui a changé quelque chose hors d'elle (un réglage de la carte
+graphique, des ventilateurs) ou lancé un moteur le défait ici, sans poser de greffon Tauri sur `RunEvent::Exit` :
+
+```rust
+Appli::new(…).avant_de_quitter(|app| app.state::<Ventilation>().rendre_au_pilote())
+```
+
+- **Quand** : « Quitter », `--quitter`, la croix d'une appli sans arrière-plan, la désinstallation, la fin de la session de
+  Windows, et une mise à jour, avant que la nouvelle version se lance : elle ne trouve pas l'ancienne en train de défaire
+  ce qu'elle vient de régler. Une fois par arrêt. Jamais pendant la proposition d'installation, ni quand la croix range
+  l'appli dans son icône.
+- **Quatre secondes** : la fenêtre disparaît, puis l'arrêt attend le rappel, quatre secondes au plus (Windows en donne cinq
+  à la fermeture de la session). Au-delà, l'appli s'arrête quand même, et le journal le dit. Relancer l'exe pendant ce
+  temps n'ouvre rien : il trouve encore l'ancienne. Fais court.
+- **Limites** : il tourne hors du fil de l'interface, qui l'attend ; il ne touche donc ni à la fenêtre ni à l'icône. Il
+  supporte d'être rejoué, si la relance d'une mise à jour échoue. Un plantage, un arrêt forcé ou une coupure de courant ne
+  le jouent pas : ce qui doit être défait l'est aussi au lancement suivant, comme les
+  [réglages de Windows à rendre](#réglages-de-windows-à-rendre).
 
 ### Connexions de WebView2
 

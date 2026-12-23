@@ -153,6 +153,9 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
   chargement et laisse la fenêtre vide, tests et CI verts.
 - [ ] Relancer l'exe ramène la fenêtre déjà ouverte, même rangée dans l'icône de notification, sans en ouvrir une
   seconde ; `Aria-<Nom>.exe --quitter` la ferme comme « Quitter ».
+- [ ] Appli qui remet des choses en place avant de quitter (`Appli::avant_de_quitter`) : « Quitter », `--quitter` et la
+  fermeture de la session les remettent, et le journal ne dit pas « arrêt quand même ». Après un arrêt forcé
+  (Gestionnaire des tâches), le lancement suivant les remet.
 - [ ] La fenêtre se déplace en l'attrapant n'importe où dans la bande du haut, chemin, pastilles et logo du menu
   compris ; un double clic l'agrandit, un autre la rend à sa taille.
 - [ ] Réduite au plus petit (900 × 600) puis en plein écran : rien ne déborde, aucune case n'est séparée de son texte,
@@ -178,3 +181,5 @@ corrective `vX.Y.(Z+1)` : une version publiée ne change plus (`CONTRIBUTING.md`
   se voit proposer une version d'essai.
 - [ ] Pour une appli qui refuse la mise à jour quand elle est occupée (`Appli::empecher_mise_a_jour`) : pendant ce qui
   l'occupe, « Installer la mise à jour » montre sa raison et rien ne change ; une fois fini, la mise à jour s'installe.
+  Si elle ferme sa file pendant ce temps (`Appli::pendant_mise_a_jour`), un travail demandé entre la fin du
+  téléchargement et la relance est refusé ou attend, jamais perdu.

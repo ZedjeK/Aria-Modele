@@ -23,6 +23,7 @@ pub mod droits;
 #[cfg(feature = "echanges")]
 pub mod echanges;
 pub mod erreur_fatale;
+mod fermeture;
 #[cfg(feature = "fichiers")]
 pub mod fichiers;
 pub mod icone;
@@ -116,6 +117,8 @@ pub struct Appli {
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
     empechement: Option<mise_a_jour::Empechement>,
+    suspension: Option<mise_a_jour::Suspension>,
+    avant_de_quitter: Option<fermeture::Rappel<AppHandle>>,
     retraits: Vec<desinstallation::Retrait<AppHandle>>,
     demarrage_attendu: bool,
     reglages_prives: bool,
@@ -170,6 +173,8 @@ impl Appli {
             garder_a_l_effacement: &[],
             garder_selon: None,
             empechement: None,
+            suspension: None,
+            avant_de_quitter: None,
             retraits: Vec::new(),
             demarrage_attendu: false,
             reglages_prives: false,
@@ -512,6 +517,40 @@ impl Appli {
         occupee: impl Fn(&AppHandle) -> Option<String> + Send + Sync + 'static,
     ) -> Self {
         self.empechement = Some(Box::new(occupee));
+        self
+    }
+
+    /// Ferme la file de l'appli pendant qu'elle se met à jour. `suspendre` est appelée juste avant de remplacer l'exe,
+    /// après la dernière question d'[`Appli::empecher_mise_a_jour`], et ce qu'elle rend vit jusqu'à l'arrêt : sans elle,
+    /// un travail peut démarrer entre cette question et la relance, et se perdre. Si la mise à jour échoue ou s'annule, ce
+    /// qu'elle a rendu disparaît (`Drop`), et l'appli reprend. `Err(raison)` refuse la mise à jour, comme
+    /// `empecher_mise_a_jour`.
+    #[must_use]
+    pub fn pendant_mise_a_jour<R: Send + 'static>(
+        mut self,
+        suspendre: impl Fn(&AppHandle) -> Result<R, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.suspension = Some(Box::new(move |app| {
+            suspendre(app).map(|retenue| Box::new(retenue) as mise_a_jour::Retenue)
+        }));
+        self
+    }
+
+    /// Appelé une fois, juste avant que l'appli s'arrête : elle y remet en place ce qu'elle a changé ailleurs (un réglage
+    /// de la carte graphique, des ventilateurs) et arrête ce qu'elle a lancé. « Quitter », `--quitter`, la croix d'une
+    /// appli sans arrière-plan, une mise à jour (avant de lancer la nouvelle version), la désinstallation et la fin de la
+    /// session de Windows y passent. Jamais pendant la proposition d'installation, ni quand la croix range l'appli dans
+    /// son icône.
+    ///
+    /// Il a quatre secondes : au-delà, l'appli s'arrête quand même, et le journal le dit. Il tourne hors du fil de
+    /// l'interface, qui l'attend : il ne touche ni à la fenêtre ni à l'icône. Il supporte d'être rejoué, si la relance qui
+    /// suit une mise à jour échoue.
+    ///
+    /// Un plantage, un arrêt forcé ou une coupure de courant ne le jouent pas : ce qui doit être remis en place l'est
+    /// aussi au lancement suivant (voir `reglages_windows` pour un réglage de Windows).
+    #[must_use]
+    pub fn avant_de_quitter(mut self, rappel: impl Fn(&AppHandle) + Send + Sync + 'static) -> Self {
+        self.avant_de_quitter = Some(std::sync::Arc::new(rappel));
         self
     }
 }
@@ -858,6 +897,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         garder_a_l_effacement,
         garder_selon: _,
         empechement,
+        suspension,
+        avant_de_quitter,
         retraits,
         demarrage_attendu,
         reglages_prives,
@@ -957,7 +998,9 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(commandes::ReglagesPrives(reglages_prives))
         .manage(commandes::DemarrageRepris(reprendre_demarrage))
         .manage(mise_a_jour::Disponible::default())
-        .manage(mise_a_jour::Occupation::new(empechement))
+        .manage(mise_a_jour::Occupation::new(empechement).avec_suspension(suspension))
+        // Un lancement qui n'ouvre pas l'appli n'a rien à remettre en place.
+        .manage(fermeture::Fermeture::new(avant_de_quitter.filter(|_| ouvre_l_appli)))
         .manage(desinstallation::Retraits(retraits));
     #[cfg(feature = "droits")]
     {
@@ -1046,6 +1089,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     app.run(|app, evenement| {
         if let RunEvent::Exit = evenement {
+            fermeture::a_l_arret(app);
             let etat = app.state::<Etat>();
             if !etat.installation_proposee {
                 journal::consigner(&etat.dossier, "arrêt", "appli fermée");

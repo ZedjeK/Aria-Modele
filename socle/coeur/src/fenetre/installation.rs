@@ -265,14 +265,17 @@ pub(super) fn installer_eleve(_demande: &Value) -> Result<Value, String> {
 }
 
 /// Lance l'exe installé et arrête celui-ci. La place d'exemplaire unique est rendue d'abord : sinon le nouveau
-/// lancement la trouverait prise et s'arrêterait aussitôt.
+/// lancement la trouverait prise et s'arrêterait aussitôt. L'appli remet en place ce qu'elle a changé avant lui
+/// ([`Appli::avant_de_quitter`](super::Appli::avant_de_quitter)).
 pub fn relancer(app: &AppHandle, exe: &Path) -> Result<(), String> {
     tauri_plugin_single_instance::destroy(app);
+    super::fermeture::avant_la_relance(app);
     let mut commande = Command::new(exe);
     if let Some(dossier) = exe.parent() {
         commande.current_dir(dossier);
     }
     commande.spawn().map_err(|e| {
+        super::fermeture::relance_ratee(app);
         format!(
             "L'appli est installée mais n'a pas pu être relancée : {e}. Lance-la depuis {}.",
             exe.display()

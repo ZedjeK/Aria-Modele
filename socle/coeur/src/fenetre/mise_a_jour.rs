@@ -6,8 +6,11 @@
 //! remplacement des fichiers. Une mise à jour demandée qui n'aboutit pas ne laisse rien et se note au journal.
 //!
 //! Une appli occupée (une partie, un calcul) peut refuser la mise à jour : voir
-//! [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour).
+//! [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour). Elle peut aussi fermer sa file jusqu'à la
+//! relance : voir [`Appli::pendant_mise_a_jour`](super::Appli::pendant_mise_a_jour).
 
+use std::any::Any;
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
@@ -38,27 +41,113 @@ impl Disponible {
 /// La fonction de l'appli qui dit si elle est occupée : `Some(raison)` quand une mise à jour doit attendre.
 pub(super) type Empechement<A = AppHandle> = Box<dyn Fn(&A) -> Option<String> + Send + Sync>;
 
+/// Ce que l'appli retient jusqu'à la relance ; sa file se rouvre quand il disparaît.
+pub(super) type Retenue = Box<dyn Any + Send>;
+
+/// La fonction de l'appli qui ferme sa file pendant la mise à jour, ou dit pourquoi elle ne le peut pas.
+pub(super) type Suspension<A = AppHandle> = Box<dyn Fn(&A) -> Result<Retenue, String> + Send + Sync>;
+
 /// Ce que dit l'appli quand elle est occupée sans dire pourquoi.
 const OCCUPEE: &str = "l'appli est occupée";
 
-/// La fonction enregistrée par [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour), s'il y en a une.
-/// Générique pour se tester sans fenêtre ; l'appli la reçoit avec son `AppHandle`.
-pub(super) struct Occupation<A = AppHandle>(Option<Empechement<A>>);
+/// Les fonctions enregistrées par [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour) et
+/// [`Appli::pendant_mise_a_jour`](super::Appli::pendant_mise_a_jour), s'il y en a.
+/// Générique pour se tester sans fenêtre ; l'appli les reçoit avec son `AppHandle`.
+pub(super) struct Occupation<A = AppHandle> {
+    empechement: Option<Empechement<A>>,
+    suspension: Option<Suspension<A>>,
+}
 
 impl<A> Occupation<A> {
     pub(super) fn new(empechement: Option<Empechement<A>>) -> Self {
-        Self(empechement)
+        Self {
+            empechement,
+            suspension: None,
+        }
+    }
+
+    pub(super) fn avec_suspension(self, suspension: Option<Suspension<A>>) -> Self {
+        Self { suspension, ..self }
     }
 
     /// `Ok` si l'appli peut se mettre à jour maintenant (ou si elle n'a rien enregistré) ; sinon le message que le
     /// dialogue de mise à jour affiche tel quel, avec la raison donnée par l'appli.
     fn verifier(&self, app: &A) -> Result<(), String> {
-        let Some(raison) = self.0.as_ref().and_then(|occupee| occupee(app)) else {
-            return Ok(());
-        };
-        let raison = raison.trim();
-        let raison = if raison.is_empty() { OCCUPEE } else { raison };
-        Err(format!("mise à jour impossible pour l'instant : {raison}"))
+        match self.empechement.as_ref().and_then(|occupee| occupee(app)) {
+            Some(raison) => Err(refus(&raison)),
+            None => Ok(()),
+        }
+    }
+
+    /// La même question, posée une dernière fois, puis l'appli ferme sa file : plus rien n'y démarre tant que ce qui
+    /// est rendu vit.
+    fn retenir(&self, app: &A) -> Result<Option<Retenue>, String> {
+        self.verifier(app)?;
+        self.suspension
+            .as_ref()
+            .map(|suspendre| suspendre(app).map_err(|raison| refus(&raison)))
+            .transpose()
+    }
+}
+
+/// Le refus que le dialogue montre, avec la raison de l'appli.
+fn refus(raison: &str) -> String {
+    let raison = raison.trim();
+    let raison = if raison.is_empty() { OCCUPEE } else { raison };
+    format!("mise à jour impossible pour l'instant : {raison}")
+}
+
+/// L'accord de l'appli, demandé deux fois : avant le téléchargement, puis juste avant de remplacer l'exe (une partie a pu
+/// commencer entre les deux).
+trait Accord {
+    /// L'appli peut-elle se mettre à jour maintenant ?
+    fn demander(&self) -> Result<(), String>;
+
+    /// La seconde fois. Une appli qui sait fermer sa file le fait ici.
+    fn retenir(&self) -> Result<(), String> {
+        self.demander()
+    }
+}
+
+/// Une simple question, sans file à fermer : la copie élevée, qui n'a pas d'interface.
+impl<F: Fn() -> Result<(), String>> Accord for F {
+    fn demander(&self) -> Result<(), String> {
+        self()
+    }
+}
+
+/// L'accord de l'appli ouverte. Ce qu'elle retient se rouvre avec lui : une mise à jour qui n'aboutit pas ne laisse pas
+/// l'appli bloquée.
+struct DeLAppli<'a, A> {
+    app: &'a A,
+    occupation: &'a Occupation<A>,
+    retenue: RefCell<Option<Retenue>>,
+}
+
+impl<'a, A> DeLAppli<'a, A> {
+    fn new(app: &'a A, occupation: &'a Occupation<A>) -> Self {
+        Self {
+            app,
+            occupation,
+            retenue: RefCell::new(None),
+        }
+    }
+
+    /// L'appli s'arrête : sa file reste fermée jusqu'au bout.
+    fn garder_jusqu_a_l_arret(self) {
+        std::mem::forget(self.retenue);
+    }
+}
+
+impl<A> Accord for DeLAppli<'_, A> {
+    fn demander(&self) -> Result<(), String> {
+        self.occupation.verifier(self.app)
+    }
+
+    fn retenir(&self) -> Result<(), String> {
+        let retenue = self.occupation.retenir(self.app)?;
+        self.retenue.replace(retenue);
+        Ok(())
     }
 }
 
@@ -287,7 +376,8 @@ pub fn voir_notes(disponible: State<'_, Disponible>) -> Result<(), String> {
 /// Télécharge, vérifie et installe la mise à jour là où tourne l'exe, puis relance l'appli. À la moindre erreur,
 /// rien n'a changé et le message dit pourquoi. Une appli occupée (voir
 /// [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour)) refuse avant le téléchargement, et de
-/// nouveau juste avant l'installation.
+/// nouveau juste avant l'installation. À ce moment, l'appli ferme aussi sa file jusqu'à la relance, si elle sait le faire
+/// ([`Appli::pendant_mise_a_jour`](super::Appli::pendant_mise_a_jour)).
 ///
 /// Jusqu'au remplacement des fichiers, une tâche montre la progression et s'annule. Une appli élevée en permanence n'en
 /// a pas : sa mise à jour se fait tout entière dans une copie élevée de l'exe.
@@ -299,20 +389,32 @@ pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
         .ok_or_else(|| "aucune mise à jour connue".to_owned())?;
     let dossier = app.state::<Etat>().dossier.clone();
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
-    let appli = app.clone();
-    let installe = tauri::async_runtime::spawn_blocking(move || {
-        let libre = || appli.state::<Occupation>().verifier(&appli);
-        #[cfg(feature = "droits")]
-        if dossier.reserve().is_some() && !super::installation::est_eleve() {
-            return demander_a_la_copie(&maj, &dossier, &libre);
-        }
-        let mut suivi = ParTache::new(&appli, libelle(&maj));
-        let source = depuis_github(&maj.paquet);
-        mener(&maj, &dossier, &exe, &libre, &mut suivi, source)
+    tauri::async_runtime::spawn_blocking(move || {
+        let occupation = app.state::<Occupation>();
+        let accord = DeLAppli::new(&app, &occupation);
+        let installe = remplacer(&app, &maj, &dossier, &exe, &accord)?;
+        installation::relancer(&app, &installe)?;
+        accord.garder_jusqu_a_l_arret();
+        Ok(())
     })
     .await
-    .map_err(|e| format!("mise à jour interrompue : {e}"))??;
-    installation::relancer(&app, &installe)
+    .map_err(|e| format!("mise à jour interrompue : {e}"))?
+}
+
+/// Remplace l'exe, ici ou dans une copie élevée. Rend l'exe à lancer.
+fn remplacer(
+    app: &AppHandle,
+    maj: &MiseAJour,
+    dossier: &Dossier,
+    exe: &std::path::Path,
+    accord: &dyn Accord,
+) -> Result<PathBuf, String> {
+    #[cfg(feature = "droits")]
+    if dossier.reserve().is_some() && !super::installation::est_eleve() {
+        return demander_a_la_copie(maj, dossier, accord);
+    }
+    let mut suivi = ParTache::new(app, libelle(maj));
+    mener(maj, dossier, exe, accord, &mut suivi, depuis_github(&maj.paquet))
 }
 
 /// Le nom de la tâche du téléchargement. `dialogues/MiseAJour.svelte` la reconnaît à ce libellé : les deux changent
@@ -324,12 +426,9 @@ fn libelle(maj: &MiseAJour) -> String {
 /// La mise à jour d'une appli élevée dont l'interface n'a pas les droits : une copie élevée de l'exe la fait, après
 /// l'accord de Windows. Une appli devenue occupée pendant ce temps n'est pas relancée.
 #[cfg(feature = "droits")]
-fn demander_a_la_copie(
-    maj: &MiseAJour,
-    dossier: &Dossier,
-    libre: &dyn Fn() -> Result<(), String>,
-) -> Result<PathBuf, String> {
-    let installe = libre()
+fn demander_a_la_copie(maj: &MiseAJour, dossier: &Dossier, accord: &dyn Accord) -> Result<PathBuf, String> {
+    let installe = accord
+        .demander()
         .and_then(|()| {
             let rien = serde_json::Value::Null;
             super::droits::lancer_la_copie(dossier, super::droits::METTRE_A_JOUR, &rien)
@@ -341,7 +440,7 @@ fn demander_a_la_copie(
                 .ok_or_else(|| "réponse illisible de la mise à jour".to_owned())
         })
         .inspect_err(|raison| noter_arret(dossier, maj, raison))?;
-    libre().map_err(|raison| {
+    accord.retenir().map_err(|raison| {
         format!("La mise à jour est installée, elle prendra effet au prochain lancement : {raison}")
     })?;
     Ok(installe)
@@ -368,11 +467,11 @@ fn mener(
     maj: &MiseAJour,
     dossier: &Dossier,
     exe: &std::path::Path,
-    libre: &dyn Fn() -> Result<(), String>,
+    accord: &dyn Accord,
     suivi: &mut dyn Suivi,
     source: Source,
 ) -> Result<PathBuf, String> {
-    installer(maj, dossier, exe, libre, suivi, source).map_err(|raison| {
+    installer(maj, dossier, exe, accord, suivi, source).map_err(|raison| {
         suivi.clore(Err(&raison));
         let raison = if suivi.annulee() {
             ANNULEE.to_owned()
@@ -397,17 +496,17 @@ fn telecharger(
     mises_a_jour::recevoir(&mut flux, paquet, zip).map_err(|e| format!("téléchargement refusé : {e}"))
 }
 
-/// `libre` : l'appli peut-elle se mettre à jour maintenant ? Demandé avant le téléchargement, puis juste avant de
-/// remplacer l'exe (une partie a pu commencer pendant le téléchargement). `suivi` s'annule jusque-là.
+/// L'accord de l'appli se demande avant le téléchargement, puis juste avant de remplacer l'exe ; `suivi` s'annule
+/// jusque-là.
 fn installer(
     maj: &MiseAJour,
     dossier: &Dossier,
     exe: &std::path::Path,
-    libre: &dyn Fn() -> Result<(), String>,
+    accord: &dyn Accord,
     suivi: &mut dyn Suivi,
     source: Source,
 ) -> Result<PathBuf, String> {
-    libre()?;
+    accord.demander()?;
     if !maj
         .paquet
         .adresse
@@ -432,7 +531,7 @@ fn installer(
     let installe = telecharger(&maj.paquet, &zip, suivi, source).and_then(|()| {
         suivi.avancer(None, "décompression");
         let mut feu_vert = || {
-            libre()?;
+            accord.retenir()?;
             suivi.clore(Ok("téléchargée et vérifiée"));
             if suivi.annulee() {
                 Err(ANNULEE.to_owned())
@@ -586,12 +685,12 @@ mod tests {
 
         fn jouer_si(
             &self,
-            libre: &dyn Fn() -> Result<(), String>,
+            accord: &dyn Accord,
             suivi: &mut SuiviEssai,
             source: Source,
         ) -> Result<PathBuf, String> {
             let exe = self.dossier.programme().join(nom_exe());
-            mener(&self.maj, &self.dossier, &exe, libre, suivi, source)
+            mener(&self.maj, &self.dossier, &exe, accord, suivi, source)
         }
 
         fn exe(&self) -> String {
@@ -734,6 +833,98 @@ mod tests {
         );
         assert_eq!(demandes.load(Ordering::SeqCst), 2);
         essai.verifier_intact();
+    }
+
+    /// Ce que l'appli d'essai retient : sa file, fermée tant qu'il vit.
+    struct FileFermee(Arc<AtomicBool>);
+
+    impl Drop for FileFermee {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Une appli libre qui sait fermer sa file, et l'exe en place au moment où elle l'a fermée.
+    fn file_a_fermer(essai: &Essai) -> (Occupation<AppliEssai>, Arc<AtomicBool>, Arc<Mutex<Vec<String>>>) {
+        let (fermee, vus) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
+        let (file, exes) = (Arc::clone(&fermee), Arc::clone(&vus));
+        let exe = essai.dossier.programme().join(nom_exe());
+        let suspension: Suspension<AppliEssai> = Box::new(move |_| {
+            exes.lock().unwrap().push(std::fs::read_to_string(&exe).unwrap());
+            file.store(true, Ordering::SeqCst);
+            Ok(Box::new(FileFermee(Arc::clone(&file))))
+        });
+        (occupation_essai().avec_suspension(Some(suspension)), fermee, vus)
+    }
+
+    #[test]
+    fn la_file_se_ferme_avant_le_remplacement_et_jusqu_a_l_arret() {
+        let essai = Essai::new();
+        let (occupation, fermee, vus) = file_a_fermer(&essai);
+        let app = AppliEssai::default();
+        let accord = DeLAppli::new(&app, &occupation);
+        essai
+            .jouer_si(&accord, &mut SuiviEssai::default(), essai.serveur())
+            .unwrap();
+        assert_eq!(essai.exe(), "exe 2");
+        assert_eq!(
+            *vus.lock().unwrap(),
+            ["exe 1"],
+            "fermée une fois, avant le remplacement"
+        );
+        assert!(fermee.load(Ordering::SeqCst), "la file attend la relance");
+        accord.garder_jusqu_a_l_arret();
+        assert!(
+            fermee.load(Ordering::SeqCst),
+            "la file reste fermée jusqu'à l'arrêt"
+        );
+    }
+
+    #[test]
+    fn une_mise_a_jour_qui_n_aboutit_pas_rouvre_la_file() {
+        let essai = Essai::new();
+        // Un fichier à la place du dossier des versions : l'ancienne ne peut pas être gardée, l'échange échoue.
+        std::fs::create_dir_all(essai.dossier.versions().parent().unwrap()).unwrap();
+        std::fs::write(essai.dossier.versions(), "").unwrap();
+        let (occupation, fermee, vus) = file_a_fermer(&essai);
+        let app = AppliEssai::default();
+        let accord = DeLAppli::new(&app, &occupation);
+        essai
+            .jouer_si(&accord, &mut SuiviEssai::default(), essai.serveur())
+            .unwrap_err();
+        assert_eq!(vus.lock().unwrap().len(), 1, "la file s'était fermée");
+        drop(accord);
+        assert!(!fermee.load(Ordering::SeqCst), "l'appli reprend");
+        assert_eq!(essai.exe(), "exe 1");
+    }
+
+    #[test]
+    fn une_file_qui_ne_peut_pas_se_fermer_refuse_la_mise_a_jour() {
+        let essai = Essai::new();
+        let occupation = occupation_essai()
+            .avec_suspension(Some(Box::new(|_| Err("un rendu vient de commencer".to_owned()))));
+        let app = AppliEssai::default();
+        assert_eq!(
+            essai.jouer_si(
+                &DeLAppli::new(&app, &occupation),
+                &mut SuiviEssai::default(),
+                essai.serveur()
+            ),
+            Err("mise à jour impossible pour l'instant : un rendu vient de commencer".to_owned())
+        );
+        assert_eq!(app.demandes.load(Ordering::SeqCst), 2);
+        essai.verifier_intact();
+    }
+
+    #[test]
+    fn une_appli_occupee_garde_sa_file_ouverte() {
+        let essai = Essai::new();
+        let (occupation, _, vus) = file_a_fermer(&essai);
+        let app = AppliEssai::default();
+        app.en_partie.store(true, Ordering::SeqCst);
+        let accord = DeLAppli::new(&app, &occupation);
+        assert!(accord.retenir().is_err());
+        assert!(vus.lock().unwrap().is_empty());
     }
 
     #[test]
