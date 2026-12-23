@@ -596,8 +596,13 @@ L'interface de la fenêtre principale s'annonce au cœur quand `Fenetre` est mon
 « interface montée » au journal). Sans ce signal 30 s après l'ouverture de la fenêtre, le cœur note un « plantage »
 au journal et ouvre une boîte de Windows : une dépendance qui échoue au chargement ne laisse plus une fenêtre vide
 sans un mot. Fermer cette fenêtre arrête alors l'appli, même celle qui sert en arrière-plan : sans interface, le menu de
-son icône est vide lui aussi, et « Quitter » n'est nulle part. Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre
-« interface », cinq par lancement). `tools\tester-squelettes.ps1` attend « interface montée » de l'exe compilé.
+son icône est vide lui aussi, et « Quitter » n'est nulle part. `tools\tester-squelettes.ps1` attend « interface montée »
+de l'exe compilé.
+
+Ensuite, les erreurs JavaScript et les promesses rejetées sans traitement vont au journal (genre « interface », cinq par
+lancement). Ce que la politique de sécurité de la fenêtre (CSP) refuse ne lève aucune erreur : un style écrit en dur, une
+image ou une police venue d'Internet manque à l'écran sans un mot. Le journal le dit aussi, deux refus différents au plus
+par lancement : la règle, l'hôte seul, et le fichier de l'appli en cause.
 
 Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
 bibliothèque qui y écrit (`o.toString = …`, cas de `@xterm/xterm` 6 dans Aria Pilote) échoue au chargement. On ne

@@ -397,10 +397,10 @@ async function ouvrirReglagesDeLAssistant(page) {
 }
 
 /** Joue chaque essai dans une page neuve, écrit une ligne par résultat, et rend le nombre de problèmes. */
-export async function essayerGestes(navigateur, adresse, captures) {
+export async function essayerGestes(ouvrirPage, adresse, captures) {
   let echecs = 0;
   for (const { nom, photo, suffixe = '', jouer } of ESSAIS) {
-    const page = await navigateur.newPage({ viewport: FENETRE });
+    const page = await ouvrirPage({ viewport: FENETRE });
     page.setDefaultTimeout(PATIENCE);
     const problemes = [];
     page.on('pageerror', (e) => problemes.push(e.message));
