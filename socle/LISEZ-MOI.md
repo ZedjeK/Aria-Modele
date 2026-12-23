@@ -747,8 +747,9 @@ le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille p
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
 un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
 le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, une mise à jour suivie puis annulée,
-deux éléments du même nom. Les photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier
-`rendu/` ne fait pas partie du paquet.
+deux éléments du même nom. Il ouvre enfin les deux petites fenêtres du socle à leur taille réelle (`petites.mjs`), le
+menu de l'icône et la proposition d'installation, chargées puis en échec. Les photos vont dans `rendu/captures/` ; la CI
+les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
 
 ### Page large
 

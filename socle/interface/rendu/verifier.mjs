@@ -19,6 +19,8 @@
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
+// - le menu de l'icône et la proposition d'installation, à leur taille réelle : rien n'y est coupé, et ce que le cœur
+//   refuse s'y lit (petites.mjs) ;
 // - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
 // - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
 // - un travail répété s'arrête fenêtre cachée et repart à son retour ;
@@ -35,6 +37,7 @@ import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
 import { essayerGestes } from './gestes.mjs';
+import { essayerPetitesFenetres } from './petites.mjs';
 
 const ici = import.meta.dirname;
 const sortie = join(ici, 'dist');
@@ -621,6 +624,7 @@ try {
     await page.close();
   }
   echecs += await essayerGestes(ouvrirPage, adresse, captures);
+  await essayerPetitesFenetres(ouvrirPage, adresse, captures, noter);
   noter('contenu refusé par la politique de sécurité, dit au journal', await mesurerRefus());
   noter('rien du socle n’est refusé par la politique de sécurité', [...refuses]);
 } finally {

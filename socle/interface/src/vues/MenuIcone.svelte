@@ -162,6 +162,8 @@
     background: var(--panneau);
     border: 1px solid var(--ligne);
     font-size: 13px;
+    /* Un chemin sans espace passe à la ligne : coupé au bord, il ne se lirait pas. */
+    overflow-wrap: anywhere;
     user-select: none;
   }
 
