@@ -16,7 +16,8 @@ use tauri::window::Color;
 use tauri::{AppHandle, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
 
 use super::avant_ecriture::AvantEcriture;
-use super::{Etat, erreur_fatale, raccourci};
+use super::fermeture::Arret;
+use super::{Etat, erreur_fatale, instance, raccourci};
 
 /// L'étiquette de la fenêtre, citée par capabilities\installation.json.
 pub const FENETRE_INSTALLATION: &str = "installation";
@@ -174,6 +175,9 @@ pub fn installer(app: AppHandle, etat: State<'_, Etat>, raccourci: bool) -> Resu
     let exe = std::env::current_exe().map_err(|e| format!("L'exe de l'appli est introuvable : {e}"))?;
     // L'accord est donné : l'appli convertit les données d'une ancienne version avant que quoi que ce soit ne s'écrive.
     app.state::<AvantEcriture>().jouer(&etat.dossier)?;
+    // Fermer la fenêtre pendant la copie attend qu'elle ait fini.
+    let arret = app.state::<Arret>();
+    let _remplacement = arret.commencer_un_remplacement()?;
     let (installe, de_cote) = if reservee && !systeme::est_eleve() {
         demander_a_la_copie(&etat.dossier)?
     } else {
@@ -264,12 +268,18 @@ pub(super) fn installer_eleve(_demande: &Value) -> Result<Value, String> {
     }))
 }
 
-/// Lance l'exe installé et arrête celui-ci. La place d'exemplaire unique est rendue d'abord : sinon le nouveau
-/// lancement la trouverait prise et s'arrêterait aussitôt. L'appli remet en place ce qu'elle a changé avant lui
-/// ([`Appli::avant_de_quitter`](super::Appli::avant_de_quitter)).
+/// Lance l'exe installé et arrête celui-ci. L'appli remet d'abord en place ce qu'elle a changé
+/// ([`Appli::avant_de_quitter`](super::Appli::avant_de_quitter)), tant qu'elle est encore la seule ouverte : un double-clic
+/// à ce moment la ramène, il n'ouvre pas la nouvelle version à côté d'elle. Elle rend ensuite la place d'exemplaire unique,
+/// que le nouveau lancement trouverait prise. Fermée entre-temps, elle ne se rouvre pas toute seule.
 pub fn relancer(app: &AppHandle, exe: &Path) -> Result<(), String> {
-    tauri_plugin_single_instance::destroy(app);
     super::fermeture::avant_la_relance(app);
+    if super::fermeture::arret_demande(app) {
+        return Ok(());
+    }
+    tauri_plugin_single_instance::destroy(app);
+    // Passé ce délai, la relance se tente quand même.
+    let _ = instance::attendre_le_verrou(&app.config().identifier, instance::FIN_D_UN_SECOND_LANCEMENT);
     let mut commande = Command::new(exe);
     if let Some(dossier) = exe.parent() {
         commande.current_dir(dossier);
@@ -358,6 +368,22 @@ mod systeme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sans fenêtre, une relance ne se joue pas : son ordre se lit dans le code.
+    #[test]
+    fn la_relance_ne_laisse_pas_deux_applis_ouvertes() {
+        let source = include_str!("installation.rs");
+        let relancer = &source[source.find("pub fn relancer(").unwrap()..];
+        let etapes = [
+            "avant_la_relance(app)",
+            "arret_demande(app)",
+            "tauri_plugin_single_instance::destroy(app)",
+            "attendre_le_verrou(",
+            "commande.spawn()",
+        ]
+        .map(|etape| relancer.find(etape).unwrap());
+        assert!(etapes.is_sorted(), "{etapes:?}");
+    }
 
     #[test]
     fn un_double_clic_se_conseille_quand_il_perd_les_droits() {

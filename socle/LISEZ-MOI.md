@@ -598,6 +598,8 @@ Toujours là, avec la fonction `fenetre`, sans rien à changer dans l'appli.
   là. Le dialogue redevient utilisable : recommencer, ou remettre à plus tard.
 - Une mise à jour demandée et non installée (refus, échec, annulation) se note au Journal avec sa raison, sans adresse
   ni chemin complet.
+- L'appli fermée pendant le téléchargement n'est pas mise à jour. Fermée pendant le remplacement de ses fichiers, elle
+  attend qu'il finisse, quatre secondes au plus, et ne se rouvre pas : le lancement suivant ouvre la nouvelle version.
 - Une page de l'appli qui appelle `installerMiseAJour()` reçoit une annulation comme un échec, avec son texte. Elle
   trouve la tâche dans `taches`, à son libellé, et l'arrête par `annulerTache`.
 - Une appli élevée en permanence n'a ni progression ni « Annuler » : sa mise à jour se fait tout entière dans une copie
@@ -704,10 +706,10 @@ Appli::new(…).avant_de_quitter(|app| app.state::<Ventilation>().rendre_au_pilo
 - **Quatre secondes** : la fenêtre disparaît, puis l'arrêt attend le rappel, quatre secondes au plus (Windows en donne cinq
   à la fermeture de la session). Au-delà, l'appli s'arrête quand même, et le journal le dit. Relancer l'exe pendant ce
   temps n'ouvre rien : il trouve encore l'ancienne. Fais court.
-- **Limites** : il tourne hors du fil de l'interface, qui l'attend ; il ne touche donc ni à la fenêtre ni à l'icône. Il
-  supporte d'être rejoué, si la relance d'une mise à jour échoue. Un plantage, un arrêt forcé ou une coupure de courant ne
-  le jouent pas : ce qui doit être défait l'est aussi au lancement suivant, comme les
-  [réglages de Windows à rendre](#réglages-de-windows-à-rendre).
+- **Limites** : il tourne hors du fil de l'interface, qui l'attend ; il ne touche donc pas à la fenêtre. Il peut attendre un
+  fil de l'appli qui finit sa tâche (`taches`) ou change l'icône (`icone::changer`). Il supporte d'être rejoué, si la
+  relance d'une mise à jour échoue. Un plantage, un arrêt forcé ou une coupure de courant ne le jouent pas : ce qui doit
+  être défait l'est aussi au lancement suivant, comme les [réglages de Windows à rendre](#réglages-de-windows-à-rendre).
 
 ### Connexions de WebView2
 
