@@ -161,6 +161,8 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   l'échange en deux temps : si le courant se coupe entre les deux, le document peut manquer, et sa copie se restaure depuis
   le Journal. `donnees::ecrire_entier` ne garde rien de tel et se fait d'un seul geste : il est pour les fichiers de
   l'appli, et `reecrire` s'en sert dans le dossier de données.
+- **Au journal** : une réécriture ou une restauration y note l'opération et la date de la copie, jamais le nom ni le
+  dossier du fichier (décision 0022). L'appli tient la même règle dans les lignes qu'elle écrit elle-même.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
 - **Fichiers récents** : une appli à documents déclare `Appli::fichiers_recents()`. Après avoir ouvert un fichier,
@@ -647,7 +649,8 @@ Appli::new(…).pendant_mise_a_jour(|app| app.state::<File>().suspendre("Aria se
 Le diagnostic recopie les réglages et les 50 dernières lignes du journal. Une appli dont les réglages propres disent
 quelque chose de l'utilisateur (des mots, des phrases, des favoris, des chemins) le déclare :
 `.diagnostic_sans_reglages_propres()`. Le diagnostic n'en donne alors que les noms, et masque les lignes « réglages » du
-journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles.
+journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles. Une seule exception,
+dans toutes les applis : le chemin d'un fichier noté par un socle jusqu'à la 2.20.0 est masqué.
 
 ### Un registre abîmé, ou tenu par un autre programme
 

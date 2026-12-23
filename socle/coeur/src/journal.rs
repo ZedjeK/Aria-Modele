@@ -72,6 +72,9 @@ fn attend_sa_conversion(journal: &Path) -> bool {
 
 /// Ajoute une opération au journal. Ne renvoie pas d'erreur : un journal qui ne s'écrit pas ne doit pas faire
 /// échouer l'opération elle-même.
+///
+/// Le diagnostic recopie les dernières lignes, et se colle dans un signalement public : un bilan ne nomme ni un secret,
+/// ni un fichier choisi par l'utilisateur (décision 0022).
 pub fn consigner(dossier: &Dossier, genre: &str, bilan: &str) {
     consigner_a(dossier, genre, bilan, crate::maintenant());
 }
