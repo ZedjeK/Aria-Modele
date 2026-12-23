@@ -11,7 +11,8 @@ l'accessibilité de Windows :
   1. l'exe ne demande pas les droits administrateur dans son manifeste (décision 0018) ;
   2. à côté de bibliothèques illisibles, « Installer » la range dans Program Files et la relance de là ;
   3. « Démarrer avec Windows » inscrit l'exe installé, sans tâche pour une appli sans opération élevée ;
-  4. « Désinstaller » retire le dossier de Program Files et l'inscription, et garde les données.
+  4. « Désinstaller » retire le dossier de Program Files et l'inscription, et garde les données ;
+  5. avant de se fermer, elle remet en place ce qu'elle a changé (`Appli::avant_de_quitter`), une seule fois.
 
 La machine d'essai tourne en administrateur sans jeton filtré : l'interface y a les droits. Que l'interface sans droits
 s'ouvre et parle au processus élevé ne se prouve que sur un vrai poste (docs/RECETTE.md).
@@ -176,7 +177,16 @@ try {
 
     Remplacer 'appli\build.rs' 'ELEVEE_EN_PERMANENCE: bool = false' 'ELEVEE_EN_PERMANENCE: bool = true'
     Remplacer 'appli\src\main.rs' 'fn main() {' "fn main() {`n    fenetre::proteger_lancement();"
-    Remplacer 'appli\src\main.rs' '.menu_icone(MENU_ICONE),' ".menu_icone(MENU_ICONE)`n        .elevee_en_permanence(),"
+    # Ce que l'appli remet en place avant de quitter : ici, une ligne au journal.
+    $rappel = @'
+.menu_icone(MENU_ICONE)
+        .elevee_en_permanence()
+        .avant_de_quitter(|app| {
+            let etat = tauri::Manager::state::<fenetre::Etat>(app);
+            aria_coeur::journal::consigner(&etat.dossier, "essai", "remis en place avant de quitter");
+        }),
+'@
+    Remplacer 'appli\src\main.rs' '.menu_icone(MENU_ICONE),' $rappel
     Remplacer 'appli\Cargo.toml' 'features = ["fenetre"]' 'features = ["fenetre", "droits"]'
     & $hote -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Appli 'build.ps1') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "L'appli élevée ne se compile pas." }
@@ -246,6 +256,11 @@ try {
             Photographier 'desinstallation'
             $null = Cliquer "^Fermer l.appli$"
             Verifier (Attendre { @(Lire-Processus).Count -eq 0 } 30) "elle se ferme après la désinstallation"
+            # Ni les lancements « --quitter » ni la proposition d'installation n'ont ouvert l'appli : une seule ligne en tout.
+            $bilans = @(Lire-Journal | ForEach-Object { "$($_.bilan)" })
+            $remis = @($bilans | Where-Object { $_ -eq 'remis en place avant de quitter' }).Count
+            Verifier ($remis -eq 1) "elle remet en place ce qu'elle a changé avant de se fermer, une seule fois ($remis)"
+            Verifier ([array]::IndexOf($bilans, 'remis en place avant de quitter') -lt [array]::LastIndexOf($bilans, 'appli fermée')) "elle le fait avant de noter sa fermeture"
             Verifier (Attendre { -not (Test-Path -LiteralPath $programme) } 60) "son dossier de Program Files est retiré"
             Verifier ($null -eq (Lire-Demarrage)) "son inscription au démarrage est retirée"
             Verifier (Test-Path -LiteralPath (Join-Path $donnees 'journal.json')) "les données sont gardées"
