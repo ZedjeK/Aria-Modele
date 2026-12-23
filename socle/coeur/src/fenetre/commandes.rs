@@ -73,10 +73,11 @@ impl AGarder {
 
 #[tauri::command(async, rename = "socle_gardes")]
 pub fn gardes(etat: State<'_, Etat>) -> AGarder {
-    AGarder::de(crate::desinstallation::gardes_en_place(
-        &etat.dossier,
-        etat.garder_a_l_effacement,
-    ))
+    AGarder::de(
+        super::desinstallation::sans_les_droits(&etat.dossier).and_then(|()| {
+            crate::desinstallation::gardes_en_place(&etat.dossier, etat.garder_a_l_effacement)
+        }),
+    )
 }
 
 #[tauri::command(rename = "socle_identite")]
