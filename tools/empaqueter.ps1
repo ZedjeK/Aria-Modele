@@ -12,6 +12,9 @@ fichiers.txt liste, un nom par ligne, tout ce que contient le dossier du zip (sa
 et les mises à jour copient exactement cette liste ; un exe lancé sans ce fichier à côté de lui ne propose pas de
 s'installer.
 
+Une appli dont une ancienne version ne sait lire qu'un zip à plat, sans dossier, le déclare dans tools\zip-a-plat.txt,
+en y écrivant pourquoi : les mêmes fichiers sont alors à la racine du zip.
+
 Une appli qui publie d'autres fichiers (le paquet d'un moteur, une extension) les déclare dans tools\release-en-plus.txt
 et les pose dans .work\en-plus\ : chacun est rangé dans .work\release\en-plus\ avec son .sha256.
 
@@ -82,7 +85,11 @@ $liste = @(Get-ChildItem -LiteralPath $dossier -File | ForEach-Object Name | Sor
 [IO.File]::WriteAllLines((Join-Path $dossier 'fichiers.txt'), [string[]]$liste, (New-Object Text.UTF8Encoding($false)))
 
 $zip = Join-Path $release "$nom-$version.zip"
-Compress-Archive -LiteralPath $dossier -DestinationPath $zip
+$contenu = $dossier
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'zip-a-plat.txt') -PathType Leaf) {
+    $contenu = @(Get-ChildItem -LiteralPath $dossier -File | ForEach-Object { $_.FullName })
+}
+Compress-Archive -LiteralPath $contenu -DestinationPath $zip
 $empreinte = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$zip.sha256", "$empreinte  $nom-$version.zip`n", (New-Object Text.UTF8Encoding($false)))
 

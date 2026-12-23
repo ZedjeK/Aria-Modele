@@ -87,6 +87,10 @@ Un fichier ou un dossier dont le nom contient `Aria-Modele` est renommé en `Ari
 l'exe et les mises à jour d'un squelette copient exactement cette liste. Tout ce que `build.ps1` pose dans
 `.work\sortie\` doit donc être à la racine de ce dossier, sans sous-dossier.
 
+Le zip range ces fichiers dans un dossier `Aria-<Nom>-<version>\`. Une appli dont une ancienne version ne sait lire
+qu'un zip à plat, sans dossier, crée `tools\zip-a-plat.txt` et y écrit pourquoi : `empaqueter.ps1` met les fichiers à la
+racine du zip, et `publier.ps1` contrôle cette forme.
+
 Une appli publie d'autres fichiers à côté de son zip (le paquet d'un moteur que le module téléchargement ira chercher,
 le zip d'une extension) en les nommant dans `tools\release-en-plus.txt`, un par ligne, `{VERSION}` remplacé par la
 version :

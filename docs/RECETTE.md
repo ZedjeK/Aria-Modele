@@ -24,9 +24,10 @@ Un tag `vX.Y.Z` ne se déplace plus : une remarque qui arrive après lui coûte 
 - [ ] Le README décrit cette version : les mentions « À partir de la version qui suivra la … » qu'elle fait sortir sont
   réécrites au présent.
 - [ ] Pour la première version sur le socle : la mise à jour de l'ancienne version acceptera celle-ci. Son code, lu au
-  tag de la dernière version publiée, dit ce qu'elle attend de la release : le nom du zip, la ligne d'empreinte de
-  l'exe dans les notes, la taille maximale. L'issue de recette note le lien vers ce code et ce qu'il attend. Sinon, les
-  installations de l'ancienne version ne verront jamais la nouvelle, sans un mot.
+  tag de la dernière version publiée, dit ce qu'elle attend de la release : le nom du zip, sa forme (à plat, sans
+  dossier, elle se déclare dans `tools\zip-a-plat.txt`), la ligne d'empreinte de l'exe dans les notes, la taille
+  maximale. L'issue de recette note le lien vers ce code et ce qu'il attend. Sinon, les installations de l'ancienne
+  version ne verront jamais la nouvelle, sans un mot.
 
 ## Téléchargement
 
