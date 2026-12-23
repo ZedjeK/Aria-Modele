@@ -294,7 +294,8 @@ origines.rendre(&Plan)?;
   la valeur d'origine ; une restauration ratée la garde, pour un nouvel essai.
 - **Changé depuis par quelqu'un d'autre** : `rendre` n'y touche pas et répond `Rendu::ChangeDepuis`.
 - **Rien n'est rendu tout seul.** L'appli appelle `rendre` quand elle n'en a plus besoin, au lancement pour ce qu'un
-  arrêt brutal a laissé (`a_rendre()` en donne les noms), et à la désinstallation (`a_la_desinstallation`).
+  arrêt brutal a laissé (`a_rendre()` en donne les noms), et à la désinstallation (`a_la_desinstallation`). Au lancement,
+  c'est dans le `setup` d'un greffon donné à `Appli::preparer` : relancer l'exe d'une appli ouverte ne doit rien rendre.
 - **`Valeur`** ne porte que ce que l'appli pose, et se relit d'une version à l'autre ; `poser` rend la main une fois le
   réglage en place.
 - **Appli élevée** : `Origines::dans` reçoit un dossier réservé aux administrateurs. Dans le profil, n'importe quel
@@ -423,14 +424,16 @@ Appli::new(contexte, commandes).avant_ecriture(convertir)
 - Le socle l'appelle une fois par lancement, juste avant sa première écriture, dossier de données prêt : quand l'appli
   s'ouvre, et quand l'utilisateur accepte l'installation. L'appli n'a plus à deviner dans `main` si l'installation sera
   proposée, ni à calculer le dossier de données.
-- Il se rejoue à chaque lancement, y compris un second lancement pendant que l'appli est ouverte : il reconnaît ce qui
-  est déjà converti, et n'y touche plus. Au premier lancement de tous, le dossier est vide : il n'a rien à faire.
+- Il se rejoue à chaque lancement qui ouvre l'appli, et deux lancements au même instant peuvent le jouer tous les deux :
+  il reconnaît ce qui est déjà converti, et n'y touche plus. Au premier lancement de tous, le dossier est vide : il n'a
+  rien à faire.
 - Une erreur veut dire qu'il n'a rien changé : il prépare tout à côté, puis remplace. Le socle n'écrit alors rien non
   plus. Le lancement s'arrête en disant que les données d'une version précédente n'ont pas pu être préparées ; une
   installation acceptée échoue avec ce message, dans sa fenêtre, et « Installer » réessaie.
-- Il n'est pas appelé quand l'installation est seulement proposée, ni par `--quitter`, une copie élevée ou la fin d'une
-  désinstallation, ni quand l'appli refuse de s'ouvrir (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces
-  lancements n'écrivent rien dans un journal que le socle ne sait pas lire : il reste en place, et leur ligne est perdue.
+- Il n'est pas appelé quand l'installation est seulement proposée, quand l'exe est relancé alors que l'appli est
+  ouverte, ni par `--quitter`, une copie élevée ou la fin d'une désinstallation, ni quand l'appli refuse de s'ouvrir
+  (WebView2 absent, exe lancé depuis l'aperçu du zip). Ces lancements n'écrivent rien dans un journal que le socle ne
+  sait pas lire : il reste en place, et leur ligne est perdue.
 
 ### Reprendre les données d'une ancienne version
 

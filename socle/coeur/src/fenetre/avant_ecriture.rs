@@ -2,9 +2,9 @@
 //! elle garde le dossier de données d'une ancienne version, et en convertit elle-même le journal et les réglages.
 //!
 //! Il se joue une fois par lancement, juste avant cette écriture : au lancement qui ouvre l'appli, ou quand l'utilisateur
-//! accepte l'installation. Les autres lancements (installation seulement proposée, `--quitter`, WebView2 absent, aperçu
-//! du zip, copies élevées, fin de désinstallation) ne convertissent rien. D'ici là, le socle ne remplace pas un journal
-//! qu'il ne sait pas lire ([`journal::attendre_la_conversion`]) : il renonce à sa ligne.
+//! accepte l'installation. Les autres lancements (appli déjà ouverte, installation seulement proposée, `--quitter`,
+//! WebView2 absent, aperçu du zip, copies élevées, fin de désinstallation) ne convertissent rien. D'ici là, le socle ne
+//! remplace pas un journal qu'il ne sait pas lire ([`journal::attendre_la_conversion`]) : il renonce à sa ligne.
 
 use std::sync::{Mutex, PoisonError};
 
