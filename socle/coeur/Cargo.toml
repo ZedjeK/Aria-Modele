@@ -45,6 +45,8 @@ raccourcis = []
 # Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC), et le
 # contrôle d'un dossier réservé aux administrateurs (module reserve, décision 0017).
 droits = []
+# Réglages de Windows à rendre : la valeur d'origine gardée avant le changement, remise, puis relue avant d'être oubliée.
+reglages-windows = []
 # Échanges entre applis : service sur la boucle locale, jeton tiré à chaque lancement, port fixe ou libre annoncé
 # dans le dossier commun ; une action qui modifie passe par l'accord de l'utilisateur dans l'appli.
 echanges = []
