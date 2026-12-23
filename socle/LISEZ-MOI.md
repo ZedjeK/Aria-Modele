@@ -245,7 +245,9 @@ l'accord de Windows. Les bibliothèques chargées viennent de `System32`, jamais
 `WEBVIEW2_*` sont ignorées. « Démarrer avec Windows » inscrit l'interface comme pour toute appli, et, s'il y a des
 opérations, une tâche planifiée qui lance le processus élevé. La première ligne de `main` est
 `fenetre::proteger_lancement();` : sans elle, l'appli refuse de démarrer. Dans `appli/build.rs`,
-`ELEVEE_EN_PERMANENCE` passe à `true`. L'exe ne demande pas les droits par son manifeste.
+`ELEVEE_EN_PERMANENCE` passe à `true`. L'exe ne demande pas les droits par son manifeste. Ouverte « en tant
+qu'administrateur », une telle appli n'efface pas les données à la désinstallation : la case est fermée, et le dialogue
+dit de la rouvrir d'un double-clic (socle 2.20.0).
 
 **Livrer une bibliothèque** (celle d'un pilote, par exemple ; décision 0020), pour une appli élevée en permanence
 seulement :

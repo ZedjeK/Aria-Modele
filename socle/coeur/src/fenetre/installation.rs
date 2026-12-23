@@ -122,6 +122,14 @@ pub fn est_eleve() -> bool {
     systeme::est_eleve()
 }
 
+/// Ce lancement a-t-il des droits que le compte n'a pas d'ordinaire (« Exécuter en tant qu'administrateur ») ? Faux sans
+/// contrôle de compte : tout ce que lance le compte a alors les mêmes.
+pub(super) fn droits_empruntes() -> bool {
+    systeme::type_d_elevation().map_or_else(systeme::est_eleve, |elevation| {
+        elevation == TypeElevation::Complet
+    })
+}
+
 /// Le type d'élévation du jeton de ce processus, tel que Windows le donne (`TOKEN_ELEVATION_TYPE`).
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -9,6 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::desinstallation::{self, Programme};
@@ -38,6 +39,8 @@ const HORS_DU_CACHE: &str = "Programme : rien supprimé, la copie de fin ne tour
 const PAS_FERMEE: &str = "Programme : rien supprimé, l'appli ne s'est pas fermée à temps";
 const EFFACEES_A_LA_FERMETURE: &str = "seront effacées une fois l'appli fermée";
 const CHEMIN_ILLISIBLE: &str = "chemin que cmd ne peut pas lire";
+const OUVERTE_AVEC_LES_DROITS: &str = "l'appli est ouverte avec les droits administrateur. Ferme-la, puis rouvre-la d'un \
+                                       simple double-clic.";
 
 /// Une étape de la désinstallation, telle que l'interface la montre.
 #[derive(Debug, Serialize)]
@@ -185,7 +188,8 @@ pub fn desinstaller(
 
     // Lu une fois : l'étape « Données » et le bilan disent la même chose.
     let gardes = desinstallation::gardes_en_place(&etat.dossier, etat.garder_a_l_effacement);
-    let donnees = choisir_les_donnees(&etat.effacer_donnees, &etat.dossier, effacer_donnees, &gardes);
+    let effacables = sans_les_droits(&etat.dossier).and_then(|()| gardes.clone());
+    let donnees = choisir_les_donnees(&etat.effacer_donnees, &etat.dossier, effacer_donnees, &effacables);
     let donnees_effacees = matches!(donnees, Some(Ok(_)));
     if let Some(issue) = donnees {
         suivi.noter("Données", issue);
@@ -198,6 +202,25 @@ pub fn desinstaller(
         donnees_effacees,
         a_garder: AGarder::de(gardes),
     })
+}
+
+/// Une appli élevée efface les données sans les droits administrateur : leur dossier est à l'utilisateur. Un double-clic
+/// l'ouvre ainsi ; sans contrôle de compte, elle les a toujours, et rien n'est refusé.
+///
+/// # Errors
+/// Elle est ouverte « en tant qu'administrateur » : la raison, et quoi faire.
+pub(super) fn sans_les_droits(dossier: &Dossier) -> Result<(), String> {
+    permis(
+        dossier.reserve().is_some(),
+        super::installation::droits_empruntes(),
+    )
+}
+
+fn permis(elevee: bool, droits_empruntes: bool) -> Result<(), String> {
+    if elevee && droits_empruntes {
+        return Err(OUVERTE_AVEC_LES_DROITS.to_owned());
+    }
+    Ok(())
 }
 
 /// L'étape « Données » : `a_la_fermeture` dit si elles seront effacées une fois l'appli fermée. Le dernier choix seul
@@ -274,16 +297,10 @@ fn retirer_raccourci(app: &AppHandle, exes: &[&Path]) -> Result<String, String> 
 
 /// Ferme l'appli après la désinstallation. Si elle tourne depuis `programme\`, une copie de l'exe, rangée dans le
 /// cache, attend sa fermeture puis vide `programme\`.
-#[tauri::command(rename = "socle_fermer_apres_desinstallation")]
+// Sur un fil à part : pour une appli élevée, Windows demande l'accord, et la fenêtre se figerait en l'attendant.
+#[tauri::command(async, rename = "socle_fermer_apres_desinstallation")]
 pub fn fermer_apres_desinstallation(app: AppHandle, etat: State<'_, Etat>) -> Result<(), String> {
-    confier(
-        &etat.dossier,
-        etat.effacer_donnees.load(Ordering::SeqCst),
-        etat.garder_a_l_effacement,
-    )?;
-    // Confié : la fermeture n'a plus à le faire.
-    etat.desinstallee.store(false, Ordering::SeqCst);
-    etat.effacer_donnees.store(false, Ordering::SeqCst);
+    confier_la_fin(&etat)?;
     app.exit(0);
     Ok(())
 }
@@ -291,14 +308,36 @@ pub fn fermer_apres_desinstallation(app: AppHandle, etat: State<'_, Etat>) -> Re
 /// À la fermeture de l'appli : désinstallée sans passer par « Fermer l'appli » (Quitter, croix), `programme\` est
 /// confié maintenant à la copie de fin. Un échec est noté au journal : il n'y a plus de fenêtre pour le dire.
 pub fn a_la_sortie(etat: &Etat) {
-    let desinstallee = etat.desinstallee.swap(false, Ordering::SeqCst);
-    let effacer = etat.effacer_donnees.swap(false, Ordering::SeqCst);
-    if !desinstallee && !effacer {
-        return;
-    }
-    if let Err(e) = confier(&etat.dossier, effacer, etat.garder_a_l_effacement) {
+    if let Err(e) = confier_la_fin(etat) {
         journal::consigner(&etat.dossier, GENRE, &format!("Programme : {e}"));
     }
+}
+
+/// Confie ce qui reste à supprimer, s'il en reste.
+fn confier_la_fin(etat: &Etat) -> Result<(), String> {
+    une_seule_fois(&etat.desinstallee, &etat.effacer_donnees, |effacer| {
+        confier(&etat.dossier, effacer, etat.garder_a_l_effacement)
+    })
+}
+
+/// Joue `confier` si une fin est demandée, puis oublie la demande. « Fermer l'appli » le fait sur un autre fil que la
+/// fermeture de la fenêtre : la seconde attend la première, et n'a plus rien à confier. Un échec laisse la demande, pour
+/// l'essai suivant.
+fn une_seule_fois(
+    desinstallee: &AtomicBool,
+    effacer_donnees: &AtomicBool,
+    confier: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    static EN_COURS: Mutex<()> = Mutex::new(());
+    let _seul = EN_COURS.lock().unwrap_or_else(PoisonError::into_inner);
+    let effacer = effacer_donnees.load(Ordering::SeqCst);
+    if !desinstallee.load(Ordering::SeqCst) && !effacer {
+        return Ok(());
+    }
+    confier(effacer)?;
+    desinstallee.store(false, Ordering::SeqCst);
+    effacer_donnees.store(false, Ordering::SeqCst);
+    Ok(())
 }
 
 /// Retire le démarrage avec Windows : l'entrée du registre et, pour une appli élevée, sa tâche planifiée. Vrai s'il y
@@ -479,13 +518,14 @@ fn effacer_donnees(dossier: &Dossier, gardes: &[(&str, &str)]) {
         );
         return;
     };
-    let gardes = match desinstallation::gardes_en_place(dossier, gardes) {
-        Ok(gardes) => gardes,
-        Err(raison) => {
-            journal::consigner(dossier, GENRE, &format!("Données : gardées, {raison}"));
-            return;
-        }
-    };
+    let gardes =
+        match sans_les_droits(dossier).and_then(|()| desinstallation::gardes_en_place(dossier, gardes)) {
+            Ok(gardes) => gardes,
+            Err(raison) => {
+                journal::consigner(dossier, GENRE, &format!("Données : gardées, {raison}"));
+                return;
+            }
+        };
     let gardes = noms_de(&gardes);
     let restes = desinstallation::effacer_donnees_sauf_aide(racine, &gardes);
     // Avec des dossiers gardés, le dossier de données reste : cmd n'emporte que cache\, où tourne la copie de fin.
@@ -700,6 +740,67 @@ mod tests {
             lu(Err("réglages illisibles".to_owned())),
             serde_json::json!({ "garder": [], "refus": "réglages illisibles" })
         );
+    }
+
+    #[test]
+    fn seule_une_appli_elevee_ouverte_en_administrateur_refuse_d_effacer_les_donnees() {
+        let refus = permis(true, true).unwrap_err();
+        assert!(refus.contains("double-clic"), "{refus}");
+        assert_eq!(permis(true, false), Ok(()));
+        assert_eq!(permis(false, true), Ok(()));
+    }
+
+    /// Pour une appli élevée, « Fermer l'appli » attend l'accord de Windows, puis la fin de la copie élevée.
+    #[test]
+    fn fermer_l_appli_ne_fige_pas_la_fenetre() {
+        let source = include_str!("desinstallation.rs");
+        let lignes: Vec<&str> = source.lines().map(str::trim).collect();
+        let fonction = lignes
+            .iter()
+            .position(|l| l.starts_with("pub fn fermer_apres_desinstallation"))
+            .unwrap();
+        let attribut = lignes[fonction - 1];
+        assert!(attribut.starts_with("#[tauri::command(async"), "{attribut}");
+    }
+
+    #[test]
+    fn la_fenetre_fermee_pendant_l_accord_de_windows_ne_confie_pas_la_fin_deux_fois() {
+        let (desinstallee, effacer) = (AtomicBool::new(true), AtomicBool::new(true));
+        let (debut, accord) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+        let confies = Mutex::new(Vec::new());
+        let attendait = std::thread::scope(|fils| {
+            let bouton = fils.spawn(|| {
+                une_seule_fois(&desinstallee, &effacer, |donnees| {
+                    confies.lock().unwrap().push(("bouton", donnees));
+                    debut.wait();
+                    accord.wait();
+                    Ok(())
+                })
+            });
+            debut.wait();
+            let fermeture = fils.spawn(|| {
+                une_seule_fois(&desinstallee, &effacer, |donnees| {
+                    confies.lock().unwrap().push(("fermeture", donnees));
+                    Ok(())
+                })
+            });
+            std::thread::sleep(Duration::from_millis(50));
+            let attendait = !fermeture.is_finished();
+            accord.wait();
+            assert_eq!(bouton.join().unwrap(), Ok(()));
+            assert_eq!(fermeture.join().unwrap(), Ok(()));
+            attendait
+        });
+        assert_eq!(*confies.lock().unwrap(), [("bouton", true)]);
+        assert!(attendait, "la fermeture n'a pas attendu");
+    }
+
+    #[test]
+    fn un_refus_de_windows_laisse_la_fin_a_confier() {
+        let (desinstallee, effacer) = (AtomicBool::new(true), AtomicBool::new(false));
+        let refus = une_seule_fois(&desinstallee, &effacer, |_| Err("refusé".to_owned()));
+        assert_eq!(refus, Err("refusé".to_owned()));
+        assert!(desinstallee.load(Ordering::SeqCst), "l'essai suivant la confie");
     }
 
     /// Une copie de l'exe dans `racine`, et ce que le journal dit d'elle une fois qu'elle a fini.
