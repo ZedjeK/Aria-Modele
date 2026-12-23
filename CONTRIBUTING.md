@@ -43,19 +43,18 @@ Start-Process -FilePath $exe -RedirectStandardError "$env:TEMP\aria-panique.txt"
 
 Refais le geste qui ferme l'appli, puis lis `$env:TEMP\aria-panique.txt`.
 
-**Rejouer une commande sans cliquer.** WebView2 ouvre un port de débogage, sur la boucle locale seulement, si on le
-lui demande au lancement :
+**Rejouer une commande sans cliquer.** Un exe compilé en débogage a les outils de développement de WebView2, que l'exe
+livré n'a pas. Une fois l'interface compilée (`.\build.ps1` le fait), lance-le dans un profil jetable :
 
 ```powershell
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333 --remote-debugging-address=127.0.0.1'
-Start-Process -FilePath $exe
+cargo build --locked -p aria-appli --features custom-protocol
+.\tools\essai-profil.ps1 -Exe .\target\debug\aria-appli.exe -Nom Aria-Nom -Secrets @() -Secondes 0
 ```
 
-`http://127.0.0.1:9333/json` liste les pages de la fenêtre. Seule celle de la fenêtre principale accepte les
-commandes de l'appli : essaie d'abord une commande qui ne fait que lire. Dans sa console (par `edge://inspect`, ou en
-CDP) : `window.__TAURI_INTERNALS__.invoke('nom_de_commande', { … })`.
-Ce port donne la main sur l'appli à tout programme du poste : seulement pour un essai, l'appli fermée ensuite, et
-jamais dans un exe livré.
+Dans la fenêtre principale, Ctrl+Maj+I ouvre la console, où une commande se lance par
+`window.__TAURI_INTERNALS__.invoke('nom_de_commande', { … })`. Essaie d'abord une commande qui ne fait que lire. Le port
+de débogage ne s'ouvre plus de l'extérieur : les versions récentes de WebView2 (vu avec la 159) ignorent la variable
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`.
 
 **Un build qui casse alors que les tests passent.** `cargo test` et `clippy --all-targets` ajoutent les
 dev-dépendances, dont les fonctions s'additionnent à celles du code livré. `tester.ps1` lance aussi `cargo check`

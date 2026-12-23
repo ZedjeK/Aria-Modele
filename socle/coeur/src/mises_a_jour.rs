@@ -5,7 +5,7 @@
 //! L'empreinte prouve que le téléchargement est intact, pas d'où il vient : la provenance repose sur le compte de
 //! l'auteur, les releases immuables et l'attestation jointe.
 //!
-//! Ce module analyse, vérifie et installe ; la requête HTTPS elle-même est dans la crate `aria-appli`.
+//! Ce module analyse, vérifie et installe ; la requête HTTPS elle-même est dans `fenetre\mise_a_jour.rs`.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
