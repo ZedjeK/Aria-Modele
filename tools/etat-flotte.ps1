@@ -1,7 +1,8 @@
 ﻿<#
 .SYNOPSIS
-État de la flotte : pour chaque appli publique de la famille, retard sur le socle, PR Dependabot ouvertes, ruleset de
-la branche par défaut, dernière analyse CodeQL, dernière version publiée.
+État de la flotte : pour chaque appli publique de la famille, retard sur le socle et sa PR de montée, modules activés,
+droits administrateur, workflows absents, PR Dependabot ouvertes, ruleset de la branche par défaut, dernière analyse
+CodeQL, dernière version publiée.
 
 .DESCRIPTION
 Fichier du dépôt modèle seulement : init.ps1 le retire de l'appli créée.
@@ -11,9 +12,12 @@ sur le disque. Les applis sont les dépôts du propriétaire du modèle dont le 
 archivés, modèle exclu. Un dépôt privé est écarté par sa visibilité, sans être lu ni nommé.
 
 Socle : la version qu'épingle l'appli (tag d'aria-coeur dans ses Cargo.toml), et la dernière publiée si c'en est une
-autre. Fichiers : les fichiers du socle commun absents ou différents de ceux du modèle à ce tag, et non à la pointe de
-sa branche ; ce qui a changé depuis viendra avec la montée. Une valeur qui ne se lit pas (droits, API indisponible)
-s'affiche « non lu ».
+autre ; « en retard » au-delà d'une version mineure. Montee : la version que vise la PR « Monter le socle » ouverte,
+« périmée » si une plus récente est sortie : elle ne sera jamais fusionnée. Fichiers : les fichiers du socle commun
+absents ou différents de ceux du modèle au tag épinglé, et non à la pointe de sa branche ; ce qui a changé depuis viendra
+avec la montée. Workflows : ceux que init.ps1 pose et que l'appli n'a pas ; ils ont des marqueurs, donc seule leur
+présence se vérifie. Modules : les fonctions d'aria-coeur activées. Droits : sans, à la demande (module droits), ou
+administrateur en permanence. Une valeur qui ne se lit pas (accès refusé, API indisponible) s'affiche « non lu ».
 
     .\tools\etat-flotte.ps1
     .\tools\etat-flotte.ps1 | Format-Table -AutoSize
@@ -92,18 +96,63 @@ function Compter-Retard($socle, $arbre) {
     return @($socle.Keys | Where-Object { -not $arbre.ContainsKey($_) -or $arbre[$_] -cne $socle[$_] }).Count
 }
 
-# La version du socle qu'épingle une appli, d'après tous ses Cargo.toml : X.Y.Z, « aucun », « plusieurs » ou « non lu ».
-function Lire-VersionEpinglee([string]$depot, $arbre) {
-    if ($null -eq $arbre) { return 'non lu' }
-    $versions = New-Object Collections.Generic.List[string]
+# Le texte de chaque Cargo.toml d'une appli ; $null si l'un d'eux ne se lit pas.
+function Lire-Manifeste([string]$depot, $arbre) {
+    if ($null -eq $arbre) { return $null }
+    $textes = New-Object Collections.Generic.List[string]
     foreach ($chemin in @($arbre.Keys | Where-Object { ($_ -split '/')[-1] -ceq 'Cargo.toml' })) {
         $texte = Lire-Fichier $depot $chemin
-        if ($null -eq $texte) { return 'non lu' }
-        foreach ($version in @(Lire-VersionsDuTexte $texte)) { if (-not $versions.Contains($version)) { $versions.Add($version) } }
+        if ($null -eq $texte) { return $null }
+        $textes.Add($texte)
     }
+    return , $textes.ToArray()
+}
+
+# La version du socle qu'épingle une appli, d'après tous ses Cargo.toml : X.Y.Z, « aucun », « plusieurs » ou « non lu ».
+function Lire-VersionEpinglee($textes) {
+    if ($null -eq $textes) { return 'non lu' }
+    $versions = @($textes | ForEach-Object { Lire-VersionsDuTexte $_ } | Select-Object -Unique)
     if ($versions.Count -eq 0) { return 'aucun' }
     if ($versions.Count -gt 1) { return 'plusieurs' }
     return $versions[0]
+}
+
+# Les modules du socle qu'une appli active, toutes ses crates réunies.
+function Lire-Module($textes) {
+    return @($textes | ForEach-Object { [regex]::Matches($_, '(?m)^\s*aria-coeur\s*=\s*\{[^}]*?\bfeatures\s*=\s*\[([^\]]*)\]') } |
+        ForEach-Object { [regex]::Matches($_.Groups[1].Value, '"([\w-]+)"') } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+}
+
+# La version épinglée face à la dernière publiée (vX.Y.Z ; vide si elle ne se lit pas).
+function Dire-Socle([string]$epinglee, [string]$derniere) {
+    if (-not $derniere -or $derniere -eq "v$epinglee") { return "v$epinglee" }
+    $ici = [version]$epinglee
+    $la = [version]$derniere.TrimStart('v')
+    $loin = $la.Major -gt $ici.Major -or ($la.Major -eq $ici.Major -and $la.Minor - $ici.Minor -gt 1)
+    return "v$epinglee$(if ($loin) { ', en retard' }) (dernière : $derniere)"
+}
+
+# Les PR « Monter le socle » ouvertes, d'après la branche que ce workflow leur donne.
+function Dire-Montee($demandes, [string]$derniere) {
+    $visees = @($demandes | ForEach-Object { if ($_.head.ref -cmatch '\Adeps/socle-(v\d+\.\d+\.\d+)\z') { $Matches[1] } })
+    if ($visees.Count -eq 0) { return 'aucune' }
+    return @($visees | ForEach-Object { "$_$(if ($derniere -and $_ -ne $derniere) { ' périmée' })" }) -join ', '
+}
+
+# Les workflows que init.ps1 pose dans une appli : tous là, ou ceux qu'elle n'a pas.
+function Dire-Workflow($arbre) {
+    if ($null -eq $arbre) { return 'non lu' }
+    $absents = @('tests', 'codeql', 'release', 'monter-socle' | Where-Object { -not $arbre.ContainsKey(".github/workflows/$_.yml") })
+    if ($absents.Count -eq 0) { return 'complets' }
+    return "sans $($absents -join ', ')"
+}
+
+# Comment une appli agit en administrateur, d'après ses modules et le texte de son point d'entrée.
+function Dire-Droit([string[]]$modules, $principal) {
+    if ($modules -notcontains 'droits') { return 'sans' }
+    if ($null -eq $principal) { return 'non lu' }
+    if ($principal -match '(?m)^\s*\.elevee_en_permanence\(\)') { return 'en permanence' }
+    return 'à la demande'
 }
 
 # Les éléments d'une réponse en tableau, un objet par élément ; $null si la lecture échoue. Les filtres passés à gh
@@ -130,11 +179,12 @@ foreach ($appli in $applis) {
 
     # Socle : la version épinglée, puis les fichiers communs comparés à ceux du modèle à cette version.
     $arbreAppli = Lire-Arbre $depot $appli.default_branch
-    $epinglee = Lire-VersionEpinglee $depot $arbreAppli
+    $manifestes = Lire-Manifeste $depot $arbreAppli
+    $epinglee = Lire-VersionEpinglee $manifestes
     $etatSocle = $epinglee
     $etatFichiers = if ($epinglee -eq 'non lu') { 'non lu' } else { 'sans objet' }
     if ($epinglee -match '^\d') {
-        $etatSocle = if (-not $derniere -or $derniere -eq "v$epinglee") { "v$epinglee" } else { "v$epinglee (dernière : $derniere)" }
+        $etatSocle = Dire-Socle $epinglee $derniere
         $socle = Lire-SocleDuTag "v$epinglee"
         $etatFichiers = 'non lu'
         if ($null -ne $socle) {
@@ -142,6 +192,9 @@ foreach ($appli in $applis) {
             $etatFichiers = if ($retard -eq 0) { 'à jour' } else { "$retard en retard" }
         }
     }
+
+    $modules = @(Lire-Module $manifestes)
+    $principal = if ($modules -contains 'droits') { Lire-Fichier $depot 'appli/src/main.rs' }
 
     $demandes = Lire-Liste "repos/$depot/pulls?state=open&per_page=100"
     $dependabot = if ($null -eq $demandes) { 'non lu' }
@@ -168,7 +221,11 @@ foreach ($appli in $applis) {
         Stack      = if ($appli.language) { $appli.language } else { 'inconnue' }
         Version    = if ($null -eq $version) { 'aucune' } else { $version -join '' }
         Socle      = $etatSocle
+        Montee     = if ($null -eq $demandes) { 'non lu' } else { Dire-Montee $demandes $derniere }
         Fichiers   = $etatFichiers
+        Workflows  = Dire-Workflow $arbreAppli
+        Modules    = if ($null -eq $manifestes) { 'non lu' } elseif ($modules.Count -eq 0) { 'aucun' } else { $modules -join ', ' }
+        Droits     = if ($null -eq $manifestes) { 'non lu' } else { Dire-Droit $modules $principal }
         Dependabot = $dependabot
         Ruleset    = $etatRuleset
         CodeQL     = $codeql
