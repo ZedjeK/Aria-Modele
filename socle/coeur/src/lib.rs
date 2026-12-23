@@ -42,6 +42,8 @@ pub mod raccourcis;
 #[cfg(feature = "fichiers")]
 pub mod recents;
 pub mod reglages;
+#[cfg(feature = "reglages-windows")]
+pub mod reglages_windows;
 pub mod reprise;
 #[cfg(feature = "droits")]
 pub mod reserve;

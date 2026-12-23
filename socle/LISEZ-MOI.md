@@ -33,6 +33,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
 | `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
 | `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
+| `reglages-windows` | réglages de Windows changés par l'appli puis rendus : valeur d'origine gardée avant le changement, relue avant d'être oubliée | disponible |
 | `echanges` | service sur la boucle locale pour les autres applis Aria, appel du service d'une autre appli, accord de l'utilisateur pour une action | disponible |
 
 **Secrets et identité** : la clé de DPAPI dépend du nom de l'appli. `secrets::Dpapi` refuse donc de chiffrer tant
@@ -259,6 +260,46 @@ seulement :
 
 La fiche projet la nomme (composants tiers, écritures hors du dossier de données) et dit ce que le pilote pose dans
 Windows.
+
+### Réglages de Windows à rendre
+
+```toml
+aria-coeur = { …, features = ["fenetre", "reglages-windows"] }
+```
+
+Pour ce que l'appli change dans Windows et promet de remettre comme avant : le DNS d'une carte, le plan d'alimentation,
+une stratégie. L'appli dit comment lire et poser le réglage, le socle garde sa valeur d'origine :
+
+```rust
+use aria_coeur::reglages_windows::{Origines, ReglageWindows};
+
+struct Plan;
+
+impl ReglageWindows for Plan {
+    type Valeur = String;
+    fn nom(&self) -> String { "plan-alimentation".to_owned() }
+    fn lire(&self) -> Result<String, String> { plan_actif() }
+    fn poser(&self, plan: &String) -> Result<(), String> { activer_plan(plan) }
+}
+
+let origines = Origines::dans(etat.dossier.racine());
+origines.changer(&Plan, &performances)?;
+// … puis, quand l'appli n'en a plus besoin :
+origines.rendre(&Plan)?;
+```
+
+- **Avant le changement**, la valeur d'origine est écrite dans `windows-origine.json` ; si elle ne peut pas l'être,
+  Windows n'est pas touché. Un réglage qui n'existait pas se garde aussi : `Valeur` est alors un `Option`.
+- **Après chaque écriture**, Windows est relu : une écriture acceptée sans effet est un échec. Un changement raté remet
+  la valeur d'origine ; une restauration ratée la garde, pour un nouvel essai.
+- **Changé depuis par quelqu'un d'autre** : `rendre` n'y touche pas et répond `Rendu::ChangeDepuis`.
+- **Rien n'est rendu tout seul.** L'appli appelle `rendre` quand elle n'en a plus besoin, au lancement pour ce qu'un
+  arrêt brutal a laissé (`a_rendre()` en donne les noms), et à la désinstallation (`a_la_desinstallation`).
+- **`Valeur`** ne porte que ce que l'appli pose, et se relit d'une version à l'autre ; `poser` rend la main une fois le
+  réglage en place.
+- **Appli élevée** : `Origines::dans` reçoit un dossier réservé aux administrateurs. Dans le profil, n'importe quel
+  programme choisirait la valeur qu'elle remet avec ses droits.
+
 ### Échanges entre applis
 
 ```toml

@@ -125,6 +125,9 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
 - [ ] **Bibliothèques livrées** (`Appli::dll_livrees`), sur un compte dont l'interface n'a pas les droits :
   l'installation depuis le zip, l'opération qui charge la bibliothèque et la désinstallation passent ; un autre `.dll`
   posé à côté de l'exe du zip fait refuser l'installation.
+- [ ] **Réglages de Windows à rendre** : chacun reprend sa valeur d'avant quand l'appli n'en a plus besoin, à la
+  désinstallation, et au lancement qui suit un arrêt par le Gestionnaire des tâches ; changé à la main entre-temps, il
+  garde la valeur choisie.
 - [ ] **Échanges** : une lecture répond sans accord ; une action ouvre le dialogue, « Refuser » et une minute sans
   réponse refusent ; le port pris au lancement donne un port libre annoncé ; l'annonce disparaît à la fermeture.
 
