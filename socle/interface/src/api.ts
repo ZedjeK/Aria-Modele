@@ -226,6 +226,8 @@ export interface Sauvegarde {
   /** Le fichier d'où elle vient ; null si l'appli ne le sait pas (copie d'une ancienne version). */
   origine: string | null;
   taille: number;
+  /** Ce dont il s'agit, quand l'appli sait le lire dans la copie (`Appli::titre_de_sauvegarde`) ; null sinon. */
+  titre: string | null;
 }
 
 /** Les sauvegardes, la plus récente d'abord. */

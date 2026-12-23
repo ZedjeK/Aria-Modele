@@ -102,7 +102,9 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   Avant de réécrire un fichier qui ne se relisait pas tel quel, ou sans numéro de format, l'appli le sauvegarde et le
   note au journal.
 - **Restauration** : chaque sauvegarde se restaure depuis l'interface. Une restauration commence par sauvegarder
-  l'état actuel, puis remet l'ancien ; elle ne supprime rien.
+  l'état actuel, puis remet l'ancien ; elle ne supprime rien. Une appli dont les fichiers portent un numéro dit au
+  socle comment lire leur titre (`Appli::titre_de_sauvegarde`) : la liste le montre à côté de la copie, et il ne va ni
+  au journal ni dans le diagnostic.
 - **Secrets** (jetons, mots de passe, clés) : jamais en clair dans `reglages.json`, le journal ni les sauvegardes. Au
   minimum, ils sont chiffrés par la protection des données de Windows (DPAPI), liée au compte de l'utilisateur, avec
   une entropie propre à l'appli, et restent dans le dossier de données. Le README dit contre quoi cette protection ne

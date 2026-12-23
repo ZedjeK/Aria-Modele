@@ -154,7 +154,14 @@
       <tbody>
         {#each sauvegardes as sauvegarde (sauvegarde.nom)}
           <tr>
-            <td class="code">{sauvegarde.nom}</td>
+            {#if sauvegarde.titre}
+              <td>
+                <p class="titre">{sauvegarde.titre}</p>
+                <p class="code discret">{sauvegarde.nom}</p>
+              </td>
+            {:else}
+              <td class="code">{sauvegarde.nom}</td>
+            {/if}
             <td class="code">{sauvegarde.origine ?? 'inconnu : à restaurer à la main'}</td>
             <td>{octetsLisibles(sauvegarde.taille)}</td>
             <td>
@@ -173,6 +180,7 @@
   <Dialogue titre="Restaurer une sauvegarde" fermer={() => !restauration && (aRestaurer = null)}>
     <ASavoir>L'état actuel du fichier est d'abord sauvegardé : tu pourras revenir en arrière.</ASavoir>
     <Panneau titre="Ce qui sera remis" accentue>
+      {#if aRestaurer.titre}<p class="titre">{aRestaurer.titre}</p>{/if}
       <p class="code">{aRestaurer.origine}</p>
       <p class="discret">depuis la copie <span class="code">{aRestaurer.nom}</span></p>
       {#if comparaisonImpossible}
@@ -255,6 +263,15 @@
 
   td.code {
     color: var(--texte-2);
+  }
+
+  /* Le titre d'une copie, au-dessus de son nom. */
+  td p {
+    margin: 0;
+  }
+
+  .titre {
+    overflow-wrap: anywhere;
   }
 
   /* La date reste d'un bloc ; un chemin, un bilan ou une valeur passe à la ligne. */
