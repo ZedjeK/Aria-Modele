@@ -16,6 +16,8 @@ Contrôles :
   - LICENCES-TIERS.txt ne garde ni « à renseigner » ni « à compléter » ;
   - avec un Cargo.lock, LICENCES-TIERS.txt porte son empreinte (liste des crates Rust à jour), sur une ligne
     « Cargo.lock (SHA-256, fins de ligne LF) : <empreinte> », quel que soit l'outil qui génère la liste ;
+  - les versions que LICENCES-TIERS.txt cite pour l'interface et pour Rust sont celles que l'appli embarque
+    (tools\licences-versions.ps1) ;
   - aucune ligne du tableau de docs\FICHE.md ne garde « à renseigner ».
 
 À regarder, sans bloquer la version (la vitrine du dépôt) :
@@ -62,7 +64,8 @@ else {
     # Motif écrit « <<STACK\: » : écrit en clair, il serait pris pour un marqueur oublié dans ce fichier même.
     if ($notes -match '\{\{|<<STACK\:') { $problemes.Add("$relatifNotes garde un marqueur du modèle.") }
     if ($notes.Contains('<!--')) { $problemes.Add("$relatifNotes garde un commentaire HTML : celui du modèle est à supprimer.") }
-    if ($notes -notmatch "(?i)d[ée]compresse d'abord") {
+    # Les mots d'une mention peuvent être coupés par une fin de ligne, ici comme dans les contrôles qui suivent.
+    if ($notes -notmatch "(?i)d[ée]compresse\s+d['’]abord") {
         $problemes.Add("$relatifNotes ne dit pas « décompresse d'abord le zip » : c'est obligatoire dans chaque version.")
     }
 }
@@ -70,7 +73,7 @@ else {
 # Licences des composants embarqués
 $licences = Lire 'LICENCES-TIERS.txt'
 if ($null -eq $licences) { $problemes.Add("LICENCES-TIERS.txt n'existe pas.") }
-elseif ($licences -match '(?i)à renseigner|à compléter') {
+elseif ($licences -match '(?i)à\s+(renseigner|compléter)') {
     $problemes.Add("LICENCES-TIERS.txt garde « à renseigner » ou « à compléter ».")
 }
 
@@ -93,6 +96,15 @@ if ($null -ne $licences -and (Test-Path -LiteralPath $verrou -PathType Leaf)) {
     }
     elseif ($ecrite.Groups[1].Value -ne $empreinte) {
         $problemes.Add("LICENCES-TIERS.txt ne correspond plus à Cargo.lock : relance $commande.")
+    }
+}
+
+# Les versions citées pour l'interface et pour Rust : une montée de dépendance ne touche pas ce fichier.
+$versionsCitees = Join-Path $PSScriptRoot 'licences-versions.ps1'
+if ($null -ne $licences -and (Test-Path -LiteralPath $versionsCitees -PathType Leaf)) {
+    foreach ($perimee in @(& $versionsCitees)) {
+        $problemes.Add("LICENCES-TIERS.txt cite $($perimee.Nom) $($perimee.Citee), l'appli embarque la $($perimee.Embarquee) : " +
+            'lance .\tools\licences-versions.ps1 -Corriger.')
     }
 }
 
@@ -119,7 +131,7 @@ $readme = Lire 'README.md'
 if ($null -ne $readme) {
     $lignesReadme = @($readme -split "`r?`n")
     # Une mention « à partir de la version qui suivra » décrit ce que cette version fait sortir (contrat, principe 4).
-    if ($readme -match "(?i)à partir de la version qui suivra") {
+    if ($readme -match "(?i)à\s+partir\s+de\s+la\s+version\s+qui\s+suivra") {
         $avertissements.Add("README.md garde « À partir de la version qui suivra… » : réécris ces passages au présent, cette version les fait sortir.")
     }
     # Lignes de plus de 120 caractères, hors blocs de code et hors lignes qui portent une adresse.
