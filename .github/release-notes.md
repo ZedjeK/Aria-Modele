@@ -2,7 +2,14 @@
 
 <!-- Modèle des notes de version. À chaque version : copie ce fichier vers docs/releases/v{VERSION}.md dans la PR
      de version, remplace {VERSION} et {REPO_URL}, remplis les sections, supprime ce commentaire. Le workflow de
-     release publie ce fichier tel quel. -->
+     release publie ce fichier tel quel.
+
+     Appli élevée en permanence (décision 0017) : à l'étape 3 de l'installation, « l'appli demande l'accord de Windows,
+     se range dans `C:\Program Files\Aria-{{NOM}}` et se relance de là » ; la mise à jour demande le même accord.
+
+     Version d'essai (X.Y.Z-essai.N) : l'appli ne la propose à personne. Le premier paragraphe de « Mise à jour depuis
+     une version précédente » devient : « Cette version d'essai s'installe à la main. L'appli te proposera elle-même la
+     version publiée quand elle sortira. » -->
 
 ## Nouveautés
 

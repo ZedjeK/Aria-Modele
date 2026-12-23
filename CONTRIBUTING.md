@@ -104,7 +104,9 @@ La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y
 1. Une pull request monte la version et ajoute les notes `docs/releases/vX.Y.Z.md` (à partir de
    `.github/release-notes.md`), complètes, avec « décompresse d'abord le zip » ; s'il y a un `Cargo.lock`,
    `.\tools\licences-rust.ps1` régénère la liste des crates de `LICENCES-TIERS.txt`. Une appli qui n'a pas ce script la
-   régénère avec sa propre commande de licences : la préparation le rappelle, sans la lancer.
+   régénère avec sa propre commande de licences : la préparation le rappelle, sans la lancer. Les versions de
+   l'interface et de Rust que ce fichier cite sont corrigées par `.\tools\licences-versions.ps1 -Corriger`, que la
+   préparation lance.
 2. `.\tools\verifier-release.ps1 -Tag vX.Y.Z` vérifie les notes, la fiche et les licences.
 3. Le tag `vX.Y.Z`, posé sur le commit de fusion dans `main`, déclenche `release.yml` : tests, exe, zip, empreinte,
    attestation de provenance, puis une release en **brouillon**. Aucun workflow ne publie.
@@ -114,7 +116,9 @@ La version vit à un seul endroit, lu par `.\tools\version.ps1`, et le tag `vX.Y
    utilisateurs sont prévenus. Les dernières cases de la recette se jouent juste après.
 
 `.\tools\publier.ps1 -Version X.Y.Z` pose le tag après ses contrôles et suit les runs ; si le réseau coupe le suivi,
-`-Suivre` le reprend sans toucher au tag.
+`-Suivre` le reprend sans toucher au tag. Il dit combien de commits sont venus depuis le dernier essai (à blanc, ou
+version d'essai) : le tag les ferait sortir sans que personne les ait essayés. `-Commit <sha>`, que `-WhatIf` donne,
+refuse le tag si une pull request a été fusionnée depuis tes contrôles.
 
 Avec `-Publier`, il contrôle la release avant d'y toucher, aux étapes 4 et 5 : empreintes, attestation, contenu du zip
 et manifeste de l'exe ; avec `-Secrets`, il lance aussi l'exe dans un profil jetable. Ajoute `-WhatIf` pour les

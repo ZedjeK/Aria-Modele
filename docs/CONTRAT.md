@@ -432,7 +432,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Dépendances Rust** : `cargo deny` (`deny.toml`) passe à chaque test : licences d'une liste explicite, aucune
   faille connue, crates.io et le dépôt modèle pour seules origines. La liste des crates de `LICENCES-TIERS.txt` est
   générée par `.\tools\licences-rust.ps1` (cargo-about) ; `verifier-release.ps1` refuse une liste qui ne correspond
-  plus à `Cargo.lock`.
+  plus à `Cargo.lock`. Il refuse de même une version citée qui n'est plus celle de l'interface ou de Rust ;
+  `.\tools\licences-versions.ps1 -Corriger` la corrige, et la préparation d'une version le fait.
 - **Licences des composants embarqués** : tout ce que l'exe embarque (crates, paquets npm, polices, données) est sous
   une licence de la liste de `deny.toml`, ou sous la SIL Open Font License pour les polices. Un moteur lancé à part
   (processus séparé, téléchargé, non lié à l'exe) peut avoir une autre licence : la fiche la nomme et

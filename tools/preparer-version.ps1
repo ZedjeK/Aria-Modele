@@ -6,8 +6,9 @@ Prépare les fichiers d'une version : numéro, verrous, licences, notes et journ
 Fichier du socle commun : le même dans toutes les applis et dans le dépôt modèle.
 
 Dans une appli : le numéro dans [workspace.package] de Cargo.toml (là où tools\version.ps1 le lit), les crates de
-l'appli dans Cargo.lock, LICENCES-TIERS.txt (tools\licences-rust.ps1), docs\releases\vX.Y.Z.md tiré de
-.github\release-notes.md avec les lignes « Non publié » du CHANGELOG, et le bloc « Non publié » qui devient la version.
+l'appli dans Cargo.lock, LICENCES-TIERS.txt (crates par tools\licences-rust.ps1, versions de l'interface et de Rust par
+tools\licences-versions.ps1), docs\releases\vX.Y.Z.md tiré de .github\release-notes.md avec les lignes « Non publié »
+du CHANGELOG, et le bloc « Non publié » qui devient la version.
 Puis verifier-release.ps1 liste ce qui reste à faire. Les notes gardent le commentaire du modèle : la version reste
 refusée tant que tu ne les as pas relues et ce commentaire supprimé. Une appli qui génère ses licences avec un autre
 outil n'a pas licences-rust.ps1 : le script le dit, et c'est à toi de lancer cet outil avant de committer.
@@ -211,6 +212,11 @@ foreach ($relatif in @($aEcrire.Keys)) { if ($aEcrire[$relatif] -ceq (Lire $rela
 
 Write-Host "Version $Version, fichiers $(if ($Montrer) { 'qui changeraient' } else { 'préparés' }) :"
 foreach ($relatif in $aEcrire.Keys) { Write-Host "  $relatif" }
+$versionsCitees = Join-Path $PSScriptRoot 'licences-versions.ps1'
+$perimees = @(if (-not $dansLeModele -and (Test-Path -LiteralPath $versionsCitees -PathType Leaf)) { & $versionsCitees })
+foreach ($perimee in $perimees) {
+    Write-Host "  LICENCES-TIERS.txt ($($perimee.Nom) $($perimee.Citee) devient $($perimee.Embarquee))"
+}
 $licences = Join-Path $PSScriptRoot 'licences-rust.ps1'
 $avecVerrou = -not $dansLeModele -and (Test-Path -LiteralPath (Join-Path $racine 'Cargo.lock'))
 $avecLicences = $avecVerrou -and (Test-Path -LiteralPath $licences)
@@ -225,6 +231,7 @@ if ($Montrer) {
 }
 
 foreach ($relatif in $aEcrire.Keys) { Ecrire $relatif $aEcrire[$relatif] }
+if ($perimees.Count -gt 0) { $null = & $versionsCitees -Corriger }
 
 if ($avecLicences) {
     try { & $licences }
