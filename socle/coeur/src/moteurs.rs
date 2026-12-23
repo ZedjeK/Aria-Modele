@@ -369,6 +369,41 @@ pub fn declarer_modele(commun: &Commun, appli: &str, modele: &str) -> Result<(),
     })
 }
 
+/// Note que l'appli ne se sert plus de ce modèle : elle l'a supprimé, ou en utilise un autre. Sinon, les autres applis
+/// diraient toujours qu'elle s'en sert. Rien n'est écrit si elle ne l'avait pas déclaré.
+///
+/// # Errors
+/// Le verrou, la lecture ou l'écriture du registre échouent.
+pub fn oublier_modele(commun: &Commun, appli: &str, modele: &str) -> Result<(), String> {
+    if !utilisateurs_du_modele(commun, modele)?.iter().any(|a| a == appli) {
+        return Ok(());
+    }
+    modifier_registre(commun, appli, |registre| {
+        if let Some(applis) = registre.modeles.get_mut(modele) {
+            applis.remove(appli);
+            if applis.is_empty() {
+                registre.modeles.remove(modele);
+            }
+        }
+    })
+}
+
+/// Les applis qui se servent de ce modèle, nommé comme pour [`declarer_modele`]. À montrer avant de le supprimer : un
+/// modèle ne s'efface que sur demande, après avoir dit quelles applis s'en servent.
+///
+/// # Errors
+/// Le registre ne se lit pas : on ne sait pas qui s'en sert, ce qui ne veut pas dire personne.
+pub fn utilisateurs_du_modele(commun: &Commun, modele: &str) -> Result<Vec<String>, String> {
+    let connu = registre_connu(commun).map_err(|e| {
+        format!("{modele} : on ne sait pas quelles applis s'en servent, le registre ne se lit pas ({e})")
+    })?;
+    Ok(connu
+        .modeles
+        .get(modele)
+        .map(|applis| applis.iter().cloned().collect())
+        .unwrap_or_default())
+}
+
 /// Les applis qui utilisent cette version du moteur.
 pub fn utilisateurs(commun: &Commun, moteur: &str, version: Version) -> Vec<String> {
     utilisateurs_dans(&registre(commun), moteur, version)
@@ -725,7 +760,41 @@ mod tests {
         assert!(matches!(seconde, Ok(Issue::DejaLa(_))), "{seconde:?}");
     }
 
-    /// Une appli qui range un modèle sous le verrou commun le déclare avant de le rendre.
+    #[test]
+    fn un_modele_dont_l_appli_ne_se_sert_plus_ne_la_nomme_plus() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        for appli in ["Aria Atrium", "Aria Studio"] {
+            declarer_modele(&commun, appli, "llm/qwen.gguf").unwrap();
+        }
+        declarer_modele(&commun, "Aria Studio", "voix").unwrap();
+        oublier_modele(&commun, "Aria Studio", "llm/qwen.gguf").unwrap();
+        let reste = utilisateurs_du_modele(&commun, "llm/qwen.gguf").unwrap();
+        assert_eq!(reste, ["Aria Atrium"]);
+        assert_eq!(utilisateurs_du_modele(&commun, "voix").unwrap(), ["Aria Studio"]);
+        oublier_modele(&commun, "Aria Atrium", "llm/qwen.gguf").unwrap();
+        assert!(!registre(&commun).modeles.contains_key("llm/qwen.gguf"));
+    }
+
+    #[test]
+    fn oublier_un_modele_jamais_declare_n_ecrit_rien() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path().join(".Aria"));
+        assert_eq!(oublier_modele(&commun, "Aria-Essai", "qwen.gguf"), Ok(()));
+        assert!(!commun.racine().exists());
+    }
+
+    #[test]
+    fn un_registre_abime_ne_veut_pas_dire_que_personne_ne_se_sert_du_modele() {
+        let temp = tempfile::tempdir().unwrap();
+        let commun = Commun::a(temp.path());
+        fs::write(commun.registre(), "{ coupé").unwrap();
+        let refus = utilisateurs_du_modele(&commun, "qwen.gguf").unwrap_err();
+        assert!(refus.contains("on ne sait pas quelles applis"), "{refus}");
+        assert!(oublier_modele(&commun, "Aria-Essai", "qwen.gguf").is_err());
+        assert_eq!(fs::read_to_string(commun.registre()).unwrap(), "{ coupé");
+    }
+
     /// Un antivirus tient le registre : il n'est pas vide, et les déclarations des autres applis y restent.
     #[cfg(windows)]
     #[test]
@@ -759,6 +828,7 @@ mod tests {
         assert_eq!(registre(&commun), Registre::default());
     }
 
+    /// Une appli qui range un modèle sous le verrou commun le déclare avant de le rendre.
     #[test]
     fn une_appli_declare_un_modele_sous_le_verrou_qu_elle_tient() {
         let temp = tempfile::tempdir().unwrap();
