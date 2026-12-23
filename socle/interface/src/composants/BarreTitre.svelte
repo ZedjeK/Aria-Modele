@@ -82,7 +82,13 @@
   button.fermer:hover,
   button.fermer:focus-visible {
     background: var(--rouge);
-    color: #fff;
+    color: var(--fond);
+  }
+
+  /* L'ambre se perd sur le rouge. */
+  button.fermer:focus-visible {
+    outline-color: var(--fond);
+    outline-offset: -5px;
   }
 
   svg {
