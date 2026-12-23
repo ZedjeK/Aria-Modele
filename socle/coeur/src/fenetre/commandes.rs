@@ -32,6 +32,9 @@ pub struct Identite {
 /// Les réglages propres de l'appli sont-ils privés (`Appli::diagnostic_sans_reglages_propres`) ?
 pub struct ReglagesPrives(pub bool);
 
+/// Comment l'appli lit le titre d'une sauvegarde, si elle le dit (`Appli::titre_de_sauvegarde`).
+pub struct TitreDeSauvegarde(pub Option<sauvegardes::LireTitre>);
+
 /// L'appli reprend-elle à son nom le démarrage avec Windows de l'ancienne version (`Appli::reprendre_demarrage`) ?
 pub struct DemarrageRepris(pub bool);
 
@@ -171,10 +174,15 @@ pub fn diagnostic(etat: State<'_, Etat>, prives: State<'_, ReglagesPrives>) -> S
     }
 }
 
-/// Les sauvegardes du dossier de données, la plus récente d'abord.
-#[tauri::command(rename = "socle_lister_sauvegardes")]
-pub fn lister_sauvegardes(etat: State<'_, Etat>) -> Vec<Sauvegarde> {
-    sauvegardes::lister(&etat.dossier)
+/// Les sauvegardes du dossier de données, la plus récente d'abord, avec leur titre quand l'appli sait le lire. Sur un
+/// fil à part : les copies se lisent pour ça.
+#[tauri::command(async, rename = "socle_lister_sauvegardes")]
+pub fn lister_sauvegardes(etat: State<'_, Etat>, titre: State<'_, TitreDeSauvegarde>) -> Vec<Sauvegarde> {
+    let mut copies = sauvegardes::lister(&etat.dossier);
+    if let Some(lire) = titre.0 {
+        sauvegardes::titrer(&etat.dossier, &mut copies, lire);
+    }
+    copies
 }
 
 /// Restaure une sauvegarde après avoir sauvegardé l'état actuel ; l'interface relit ce qui a pu changer

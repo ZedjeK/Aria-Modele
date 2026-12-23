@@ -93,12 +93,12 @@ fn present(texte: Option<&String>) -> Option<&str> {
 }
 
 /// Les espaces et retours à la ligne ramenés à un seul espace.
-fn une_ligne(texte: &str) -> String {
+pub(crate) fn une_ligne(texte: &str) -> String {
     texte.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Au plus `max` caractères, avec « … » à la fin d'un texte coupé.
-fn couper(texte: String, max: usize) -> String {
+pub(crate) fn couper(texte: String, max: usize) -> String {
     if texte.chars().count() <= max {
         return texte;
     }

@@ -409,6 +409,18 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'sauvegarde reconnue à son titre',
+    photo: 'sauvegarde-titree',
+    async jouer({ page, noter, photographier }) {
+      const titre = await page.evaluate(() => window.banc.lire('socle_lister_sauvegardes')[0].titre);
+      await cliquer(page, bouton(page, 'Journal'));
+      noter(si((await page.locator('tbody tr', { hasText: titre }).count()) !== 1, 'le titre ne se lit pas dans la liste'));
+      await cliquer(page, bouton(page, 'Restaurer'));
+      await photographier();
+      noter(si((await dialogue(page).getByText(titre).count()) !== 1, 'le titre ne se lit pas dans le dialogue'));
+    },
+  },
+  {
     nom: 'deux champs qui se lisent pareil dans une comparaison',
     photo: 'champs-jumeaux',
     async jouer({ page, noter, photographier }) {

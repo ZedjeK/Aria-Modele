@@ -652,6 +652,27 @@ quelque chose de l'utilisateur (des mots, des phrases, des favoris, des chemins)
 journal qui en citent les valeurs. Les autres lignes du journal sont recopiées telles quelles. Une seule exception,
 dans toutes les applis : le chemin d'un fichier noté par un socle jusqu'à la 2.20.0 est masqué.
 
+### Titre d'une sauvegarde
+
+Des fichiers rangés sous un numéro (`conversations\2.json`) donnent des sauvegardes que rien ne distingue. L'appli dit
+comment lire leur titre, et la page « Journal » le montre au-dessus du nom de la copie et dans le dialogue de
+restauration :
+
+```rust
+.titre_de_sauvegarde(|origine, contenu| {
+    // `origine` : le fichier d'où vient la copie, tel qu'il s'affiche. Un autre fichier de l'appli n'a pas de titre.
+    if origine.parent()?.file_name()? != "conversations" {
+        return None;
+    }
+    serde_json::from_slice::<Conversation>(contenu).ok()?.titre
+})
+```
+
+Rien n'est ajouté aux sauvegardes : les copies déjà faites ont leur titre elles aussi, même quand l'original est
+supprimé. Il se montre sur une ligne, coupé à 120 caractères, et ne va ni au journal ni dans le diagnostic
+(décision 0022). La fonction reçoit les copies de 8 Mo au plus, jusqu'à 64 Mo en tout à chaque ouverture de la page, la
+plus récente d'abord ; les autres gardent leur seul nom.
+
 ### Un registre abîmé, ou tenu par un autre programme
 
 Le journal, l'origine des sauvegardes (`sauvegardes\index.json`) et les récents se réécrivent en entier à chaque ajout.

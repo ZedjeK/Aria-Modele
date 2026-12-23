@@ -8,7 +8,7 @@
 //! côté une fois (`index.illisible.json`) avant de repartir de zéro ; les copies, elles, restent.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -20,7 +20,7 @@ use time::OffsetDateTime;
 use time::format_description::BorrowedFormatItem;
 use time::macros::format_description;
 
-use crate::{Dossier, Erreur, donnees, journal, reprise};
+use crate::{Dossier, Erreur, donnees, journal, presence, reprise};
 
 /// Le registre des copies : nom de la copie → chemin d'origine.
 pub const INDEX: &str = "index.json";
@@ -180,7 +180,29 @@ pub struct Sauvegarde {
     /// Le fichier d'où elle vient ; `None` si le registre ne le sait pas (copie d'une ancienne version).
     pub origine: Option<String>,
     pub taille: u64,
+    /// Ce dont il s'agit, quand l'appli sait le lire dans la copie ([`titrer`]).
+    pub titre: Option<String>,
 }
+
+/// Le titre d'une copie, lu par l'appli (`Appli::titre_de_sauvegarde`) : elle reçoit le fichier d'où vient la copie,
+/// puis le contenu de la copie. `None` : rien à montrer.
+pub type LireTitre = fn(&Path, &[u8]) -> Option<String>;
+
+/// Ce que les titres font lire à chaque ouverture de la page, en octets : une copie plus grosse, et les copies qui ne
+/// tiennent plus dans le total, restent sans titre.
+#[derive(Clone, Copy)]
+struct Lectures {
+    copie: u64,
+    total: u64,
+}
+
+const LECTURES: Lectures = Lectures {
+    copie: 8 * 1024 * 1024,
+    total: 64 * 1024 * 1024,
+};
+
+/// Le plus long titre montré, en caractères.
+const TITRE_MAX: usize = 120;
 
 /// Les copies, la plus récente d'abord (leur nom commence par la date). Les versions gardées du programme
 /// (`sauvegardes\versions\`), les dossiers et les fichiers du socle lui-même ne sont pas listés.
@@ -198,11 +220,46 @@ pub fn lister(dossier: &Dossier) -> Vec<Sauvegarde> {
         .map(|nom| Sauvegarde {
             taille: fs::metadata(racine.join(&nom)).map(|m| m.len()).unwrap_or(0),
             origine: origine_de(&index, &nom).map(donnees::chemin_lisible),
+            titre: None,
             nom,
         })
         .collect();
     copies.sort_by(|a, b| b.nom.cmp(&a.nom));
     copies
+}
+
+/// Donne leur titre aux copies que l'appli sait lire, dans l'ordre reçu : une conversation gardée sous un numéro se
+/// reconnaît dans la liste. Une copie d'origine inconnue reste sans titre. Le texte vient de l'utilisateur : il se montre
+/// sur la page, et ne va ni au journal ni dans le diagnostic (décision 0022).
+pub fn titrer(dossier: &Dossier, copies: &mut [Sauvegarde], lire: LireTitre) {
+    titrer_dans(&dossier.sauvegardes(), copies, lire, LECTURES);
+}
+
+fn titrer_dans(racine: &Path, copies: &mut [Sauvegarde], lire: LireTitre, limites: Lectures) {
+    let mut reste = limites.total;
+    for copie in copies {
+        let Some(origine) = &copie.origine else { continue };
+        let max = limites.copie.min(reste);
+        if copie.taille > max {
+            continue;
+        }
+        let Some(contenu) = contenu_borne(&racine.join(&copie.nom), max) else {
+            continue;
+        };
+        reste = reste.saturating_sub(copie.taille);
+        copie.titre = lire(Path::new(origine), &contenu)
+            .map(|titre| presence::couper(presence::une_ligne(&titre), TITRE_MAX))
+            .filter(|titre| !titre.is_empty());
+    }
+}
+
+/// Le contenu d'un fichier, s'il se lit et ne dépasse pas `max` octets.
+fn contenu_borne(chemin: &Path, max: u64) -> Option<Vec<u8>> {
+    let mut contenu = Vec::new();
+    let lus = fs::File::open(chemin)
+        .and_then(|f| f.take(max.saturating_add(1)).read_to_end(&mut contenu))
+        .ok()?;
+    u64::try_from(lus).is_ok_and(|n| n <= max).then_some(contenu)
 }
 
 /// Ce qu'une restauration changerait.
@@ -712,6 +769,90 @@ mod tests {
                 "reglages.json remis depuis la sauvegarde 2026-11-02_19-05-00_…",
             ]
         );
+    }
+
+    /// Comme une appli le lirait : un champ du JSON, pour les seuls fichiers de son dossier de conversations.
+    fn titre_de_conversation(origine: &Path, contenu: &[u8]) -> Option<String> {
+        if origine.parent()?.file_name()? != "conversations" {
+            return None;
+        }
+        let lue: serde_json::Value = serde_json::from_slice(contenu).ok()?;
+        lue.get("titre")?.as_str().map(str::to_owned)
+    }
+
+    fn titres(copies: &[Sauvegarde]) -> Vec<Option<&str>> {
+        copies.iter().map(|copie| copie.titre.as_deref()).collect()
+    }
+
+    #[test]
+    fn l_appli_donne_leur_titre_aux_copies_qu_elle_sait_lire() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let conversation = dossier.racine().join("conversations").join("2.json");
+        fs::create_dir_all(conversation.parent().unwrap()).unwrap();
+        fs::write(&conversation, r#"{ "titre": "Week-end\n  en Normandie" }"#).unwrap();
+        sauvegarder(&dossier, &conversation).unwrap();
+        let notes = dossier.racine().join("notes.json");
+        fs::write(&notes, r#"{ "titre": "Pas une conversation" }"#).unwrap();
+        sauvegarder(&dossier, &notes).unwrap();
+        // Une copie dont le registre ne connaît pas l'origine.
+        let inconnue = dossier.sauvegardes().join("2020-01-01_10-00-00_1.json");
+        fs::write(inconnue, r#"{ "titre": "Origine inconnue" }"#).unwrap();
+        // La conversation supprimée, sa copie dit encore laquelle c'était.
+        fs::remove_file(&conversation).unwrap();
+        let mut copies = lister(&dossier);
+        assert_eq!(
+            titres(&copies),
+            [None, None, None],
+            "sans l'appli, rien ne change"
+        );
+        titrer(&dossier, &mut copies, titre_de_conversation);
+        assert_eq!(titres(&copies), [None, Some("Week-end en Normandie"), None]);
+    }
+
+    #[test]
+    fn les_titres_ne_font_lire_que_des_copies_bornees() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut copies = ["onze octets", "dix octets", "dix autres", "dix encore"].map(|contenu| {
+            fs::write(temp.path().join(contenu), contenu).unwrap();
+            Sauvegarde {
+                nom: contenu.to_owned(),
+                origine: Some("origine".to_owned()),
+                taille: u64::try_from(contenu.len()).unwrap(),
+                titre: None,
+            }
+        });
+        // La troisième a grossi depuis que sa taille a été lue.
+        fs::write(temp.path().join("dix autres"), "bien plus de dix").unwrap();
+        let lire: LireTitre = |_, contenu| String::from_utf8(contenu.to_vec()).ok();
+        let limites = |total| Lectures { copie: 10, total };
+        titrer_dans(temp.path(), &mut copies, lire, limites(100));
+        assert_eq!(
+            titres(&copies),
+            [None, Some("dix octets"), None, Some("dix encore")]
+        );
+        copies.iter_mut().for_each(|copie| copie.titre = None);
+        titrer_dans(temp.path(), &mut copies, lire, limites(19));
+        assert_eq!(titres(&copies), [None, Some("dix octets"), None, None]);
+    }
+
+    #[test]
+    fn un_titre_vide_ne_se_montre_pas_et_un_titre_trop_long_se_coupe() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("copie"), "contenu").unwrap();
+        let mut copie = [Sauvegarde {
+            nom: "copie".to_owned(),
+            origine: Some("origine".to_owned()),
+            taille: 7,
+            titre: None,
+        }];
+        titrer_dans(temp.path(), &mut copie, |_, _| Some(" \n ".to_owned()), LECTURES);
+        assert_eq!(titres(&copie), [None]);
+        titrer_dans(temp.path(), &mut copie, |_, _| Some("é".repeat(500)), LECTURES);
+        let titre = copie[0].titre.as_deref().unwrap();
+        assert_eq!(titre.chars().count(), TITRE_MAX);
+        assert!(titre.ends_with('…'));
     }
 
     #[test]

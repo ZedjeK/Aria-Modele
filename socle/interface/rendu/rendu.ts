@@ -58,9 +58,14 @@ const reponses: Record<string, unknown> = {
     { chemin: 'D:\\Clé USB\\ancien.md', nom: 'ancien.md', existe: false },
   ],
   socle_lister_sauvegardes: [
-    { nom: '2026-11-29_07-30-12_1.json', origine: `${DOSSIER}\\conversations\\1.json`, taille: 8_120 },
-    { nom: '2026-11-28_19-02-44_reglages.json', origine: `${DOSSIER}\\reglages.json`, taille: 812 },
-    { nom: '2026-11-20_10-00-00_ancien.json', origine: null, taille: 96 },
+    {
+      nom: '2026-11-29_07-30-12_1.json',
+      origine: `${DOSSIER}\\conversations\\1.json`,
+      taille: 8_120,
+      titre: 'Un week-end en Normandie, avec un détour par Étretat, le Mont-Saint-Michel et les marais du Cotentin',
+    },
+    { nom: '2026-11-28_19-02-44_reglages.json', origine: `${DOSSIER}\\reglages.json`, taille: 812, titre: null },
+    { nom: '2026-11-20_10-00-00_ancien.json', origine: null, taille: 96, titre: null },
   ],
   socle_comparer_sauvegarde: {
     json: true,

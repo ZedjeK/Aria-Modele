@@ -122,6 +122,7 @@ pub struct Appli {
     retraits: Vec<desinstallation::Retrait<AppHandle>>,
     demarrage_attendu: bool,
     reglages_prives: bool,
+    titre_de_sauvegarde: Option<crate::sauvegardes::LireTitre>,
     #[cfg(feature = "fichiers")]
     types_fichiers: &'static [crate::fichiers::TypeFichier],
     #[cfg(feature = "fichiers")]
@@ -178,6 +179,7 @@ impl Appli {
             retraits: Vec::new(),
             demarrage_attendu: false,
             reglages_prives: false,
+            titre_de_sauvegarde: None,
             #[cfg(feature = "fichiers")]
             types_fichiers: &[],
             #[cfg(feature = "fichiers")]
@@ -434,6 +436,17 @@ impl Appli {
     #[must_use]
     pub fn diagnostic_sans_reglages_propres(mut self) -> Self {
         self.reglages_prives = true;
+        self
+    }
+
+    /// Donne un titre aux sauvegardes de la page « Journal », pour des fichiers dont le nom ne dit rien (une
+    /// conversation gardée sous un numéro). `lire` reçoit le fichier d'où vient la copie, puis le contenu de la copie, et
+    /// rend son titre ; `None` pour un fichier qu'il ne connaît pas. Les copies déjà faites en ont un aussi. Appelée hors
+    /// du fil de la fenêtre, à chaque ouverture de la page, pour les copies de 8 Mo au plus. Sans cet appel, la page ne
+    /// montre que le nom des copies.
+    #[must_use]
+    pub fn titre_de_sauvegarde(mut self, lire: crate::sauvegardes::LireTitre) -> Self {
+        self.titre_de_sauvegarde = Some(lire);
         self
     }
 
@@ -905,6 +918,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         retraits,
         demarrage_attendu,
         reglages_prives,
+        titre_de_sauvegarde,
         #[cfg(feature = "droits")]
             dll_livrees: _,
         #[cfg(feature = "fichiers")]
@@ -999,6 +1013,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(ouverture::Ouverture::new(sur_ouverture))
         .manage(taches::Taches::default())
         .manage(commandes::ReglagesPrives(reglages_prives))
+        .manage(commandes::TitreDeSauvegarde(titre_de_sauvegarde))
         .manage(commandes::DemarrageRepris(reprendre_demarrage))
         .manage(mise_a_jour::Disponible::default())
         .manage(mise_a_jour::Occupation::new(empechement).avec_suspension(suspension))
