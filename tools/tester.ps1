@@ -21,8 +21,8 @@ Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dan
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
-  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée est signalée, et
-     la référence est le tag qu'épingle l'appli ;
+  9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée ou sans un de ses
+     workflows est signalée, et la référence est le tag qu'épingle l'appli ; ce que l'état de la flotte dit de chacune ;
   10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
       une écriture, et seule une réponse 404 vaut une absence ; un brouillon part en préversion ou en version courante,
       une préversion devient courante, et rien d'autre ne change ; verifier-socle.ps1 relit de même ;
@@ -627,6 +627,10 @@ try {
     Remove-Item -LiteralPath (Join-Path $c '.github\release.yml') -Force
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-Host
     Verifier ($LASTEXITCODE -eq 1) "un fichier du socle absent de l'appli est signalé"
+    Copy-Item -LiteralPath (Join-Path $racine '.github\release.yml') -Destination (Join-Path $c '.github')
+    Remove-Item -LiteralPath (Join-Path $c '.github\workflows\monter-socle.yml') -Force
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Modele $racine | Out-String
+    Verifier ($LASTEXITCODE -eq 1 -and $sortie -match 'ABSENT +\.github/workflows/monter-socle\.yml' -and $sortie -notmatch 'DIFF') "un workflow du socle absent de l'appli est signalé, même sans autre écart"
 
     # Sans -Ref, la référence est le tag qu'épingle l'appli, pas la pointe du modèle.
     $arbreVerif = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\verifier-socle.ps1'), [ref]$null, [ref]$null)
@@ -660,6 +664,27 @@ try {
         $attendu = @{ 'a.ps1' = '1'; 'b.md' = '2'; 'c.txt' = '3' }
         Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '2'; 'c.txt' = '3'; 'autre' = '9' }) -eq 0) 'mêmes empreintes : aucun retard, un fichier de l''appli en plus ne compte pas'
         Verifier ((Compter-Retard $attendu @{ 'a.ps1' = '1'; 'b.md' = '8' }) -eq 2) 'un fichier différent et un fichier absent : deux en retard'
+    }
+    $fonctionsFlotte = @($arbreFlotte.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -match '\A(Dire-|Lire-(Module|VersionEpinglee)\z)' }, $true))
+    & {
+        . (Join-Path $racine 'tools\monter-socle.ps1')
+        foreach ($f in $fonctionsFlotte) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $crates = @(
+            "aria-coeur = { git = `"https://example.invalid/m`", tag = `"v2.17.0`", features = [`"fenetre`", `"droits`"] }`nserde = { version = `"1`", features = [`"derive`"] }",
+            "aria-coeur = { git = `"https://example.invalid/m`", tag = `"v2.17.0`", features = [`n    `"moteur`",`n    `"fenetre`",`n] }")
+        Verifier ((Lire-VersionEpinglee $crates) -ceq '2.17.0' -and (Lire-VersionEpinglee @('serde = "1"')) -ceq 'aucun' -and (Lire-VersionEpinglee $null) -ceq 'non lu') 'flotte : la version épinglée par toutes les crates d''une appli'
+        Verifier (((Lire-Module $crates) -join ' ') -ceq 'droits fenetre moteur') 'flotte : les modules de toutes les crates, sans ceux des autres dépendances'
+        Verifier ((Dire-Socle '2.19.0' 'v2.19.0') -ceq 'v2.19.0' -and (Dire-Socle '2.18.3' 'v2.19.0') -ceq 'v2.18.3 (dernière : v2.19.0)') 'flotte : une version mineure de retard se lit sans alerte'
+        Verifier ((Dire-Socle '2.17.0' 'v2.19.0') -ceq 'v2.17.0, en retard (dernière : v2.19.0)' -and (Dire-Socle '1.9.0' 'v2.0.0') -match 'en retard') 'flotte : deux mineures ou une majeure de retard se signalent'
+        $demandes = @('deps/socle-v2.13.1', 'deps/socle-v2.19.0', 'deps/cargo-abc' | ForEach-Object { [pscustomobject]@{ head = [pscustomobject]@{ ref = $_ } } })
+        Verifier ((Dire-Montee $demandes 'v2.19.0') -ceq 'v2.13.1 périmée, v2.19.0' -and (Dire-Montee @($demandes[2]) 'v2.19.0') -ceq 'aucune') 'flotte : une PR de montée dépassée est dite périmée'
+        $arbreAppli = @{}
+        foreach ($nom in 'tests', 'codeql', 'monter-socle') { $arbreAppli[".github/workflows/$nom.yml"] = '1' }
+        Verifier ((Dire-Workflow $arbreAppli) -ceq 'sans release' -and (Dire-Workflow $null) -ceq 'non lu') 'flotte : le workflow absent est nommé'
+        $arbreAppli['.github/workflows/release.yml'] = '1'
+        Verifier ((Dire-Workflow $arbreAppli) -ceq 'complets') 'flotte : une appli qui a les quatre workflows est complète'
+        Verifier ((Dire-Droit @('fenetre') $null) -ceq 'sans' -and (Dire-Droit @('droits') $null) -ceq 'non lu') 'flotte : sans le module droits, rien à lire'
+        Verifier ((Dire-Droit @('droits') "    Appli::new(X)`n        .elevee_en_permanence()`n") -ceq 'en permanence' -and (Dire-Droit @('droits') '// .elevee_en_permanence()') -ceq 'à la demande') 'flotte : le mode d''élévation'
     }
 
     Write-Host "`n10. publier.ps1 ne publie jamais sur une simple touche Entrée"
