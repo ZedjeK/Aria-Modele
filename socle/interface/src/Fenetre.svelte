@@ -161,6 +161,9 @@
     erreur = estErreur;
   }
 
+  /** Une lecture refusée : l'erreur se dit sur la ligne d'état. */
+  const direErreur = (e: unknown) => signaler(messageErreur(e), true);
+
   /** Change de page : elle s'ouvre en haut, et le message de la ligne d'état reste à celle où il a été donné. */
   function changerPage(id: string) {
     if (id === page) return;
@@ -222,7 +225,7 @@
         const assistantDeLAppli = ouvrirAssistant !== undefined && !reglages.assistantVu;
         if (aProposer(ancienne) && !assistant && !assistantDeLAppli && !dialogueMiseAJour) {
           ancienneAProposer = ancienne;
-          void ancienneVersionProposee().catch((e: unknown) => signaler(messageErreur(e), true));
+          void ancienneVersionProposee().catch(direErreur);
         }
       } catch (e) {
         signaler(`Démarrage incomplet : ${messageErreur(e)}`, true);
@@ -238,16 +241,20 @@
     suivreTaches();
     // Une sauvegarde restaurée a pu remettre les réglages : ils sont relus.
     const arretRestauree = ecouter<string>('restauree', () => {
-      void lireReglages().then((frais) => {
-        reglages = frais;
-        lus = frais;
-      });
+      lireReglages()
+        .then((frais) => {
+          reglages = frais;
+          lus = frais;
+        })
+        .catch(direErreur);
     });
     // Une version plus récente trouvée au lancement (la recherche ne bloque pas l'appli).
     const arretMiseAJour = ecouter<string>('mise-a-jour', () => {
       // Une version annoncée remontre le bandeau, même rangé par « Plus tard » : c'est lui qui mène à l'installation.
       bandeauRange = false;
-      void miseAJourDisponible().then((infos) => (miseAJour = infos));
+      miseAJourDisponible()
+        .then((infos) => (miseAJour = infos))
+        .catch(direErreur);
     });
     return () => {
       window.removeEventListener('error', surErreur);

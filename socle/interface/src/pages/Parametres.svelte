@@ -8,13 +8,11 @@
     chercherMiseAJour,
     apercuAncienneVersion,
     lireAssociations,
-    lireDemarrageAuto,
     lireEchanges,
     lireRaccourcis,
     lireRecents,
     messageErreur,
     reglerAssociation,
-    reglerDemarrageAuto,
     reglerRaccourci,
     viderRecents,
   } from '../api';
@@ -29,6 +27,7 @@
     Reglages,
   } from '../api';
   import { placeRestes } from '../ancienne';
+  import { demarrage, reglerDemarrage, relireDemarrage } from '../demarrage.svelte';
   import { combinaisonDe, refusAppui } from '../raccourcis';
   import { nombresProposes } from '../recents';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
@@ -51,7 +50,6 @@
   }
 
   let { identite, reglages = $bindable(), enregistrer, signaler, ouvrirAssistant, appli }: Props = $props();
-  let demarrageAuto = $state(false);
   let enRecherche = $state(false);
   let retourRecherche = $state('Une seule requête vers GitHub, seulement quand tu cliques ; rien n’est installé sans ton accord.');
 
@@ -197,20 +195,15 @@
   async function relireDemarrageAuto() {
     if (!identite.enFond) return;
     try {
-      demarrageAuto = await lireDemarrageAuto();
+      await relireDemarrage();
     } catch (e) {
       signaler(messageErreur(e), true);
     }
   }
 
   async function changerDemarrageAuto() {
-    try {
-      demarrageAuto = await reglerDemarrageAuto(demarrageAuto);
-      signaler(demarrageAuto ? 'Démarrage avec Windows activé.' : 'Démarrage avec Windows désactivé.');
-    } catch (e) {
-      signaler(messageErreur(e), true);
-      await relireDemarrageAuto();
-    }
+    const { texte, erreur } = await reglerDemarrage();
+    signaler(texte, erreur);
   }
 
   /** La valeur d'un champ nombre au moment où il prend le focus. */
@@ -254,7 +247,7 @@
 
 {#if identite.enFond}
   <Panneau titre="Démarrage">
-    <Case bind:cochee={demarrageAuto} onchange={changerDemarrageAuto}>
+    <Case bind:cochee={demarrage.actif} onchange={changerDemarrageAuto}>
       Démarrer avec Windows (dans l'icône de notification, sans ouvrir la fenêtre)
     </Case>
   </Panneau>
@@ -266,13 +259,13 @@
       <Case cochee={type.associee} onchange={(active) => void changerAssociation(type, active)}>
         Ouvrir les fichiers <span class="code">.{type.extension}</span> ({type.description}) avec {identite.nom}
         {#if type.associee}
-          <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par « Ouvrir avec »'}</span>
+          <span class="aide">{type.parDefaut ? '— par un double-clic' : '— par «\u00a0Ouvrir avec\u00a0»'}</span>
         {/if}
       </Case>
     {/each}
     <p class="aide note">
-      L'appli s'ajoute à « Ouvrir avec » ; elle ne prend le double-clic que si aucune autre appli ne l'a déjà, et
-      Windows te laisse changer ce choix. La désinstallation retire tout.
+      L'appli s'ajoute à «&nbsp;Ouvrir avec&nbsp;» ; elle ne prend le double-clic que si aucune autre appli ne l'a déjà,
+      et Windows te laisse changer ce choix. La désinstallation retire tout.
     </p>
   </Panneau>
 {/if}

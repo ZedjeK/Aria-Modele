@@ -7,13 +7,12 @@
   import { onMount } from 'svelte';
   import {
     bilanReprise,
-    lireDemarrageAuto,
     messageErreur,
-    reglerDemarrageAuto,
     type BilanReprise,
     type Identite,
     type Reglages,
   } from '../api';
+  import { demarrage, reglerDemarrage, relireDemarrage } from '../demarrage.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
@@ -30,7 +29,6 @@
   let { identite, reglages = $bindable(), enregistrer, fermer }: Props = $props();
 
   let reprise = $state<BilanReprise | null>(null);
-  let demarrageAuto = $state(false);
   let rang = $state(0);
   let etat = $state('');
   let erreur = $state(false);
@@ -76,7 +74,7 @@
     void (async () => {
       try {
         reprise = await bilanReprise();
-        if (identite.enFond) demarrageAuto = await lireDemarrageAuto();
+        if (identite.enFond) await relireDemarrage();
       } catch (e) {
         signaler(messageErreur(e), true);
       }
@@ -84,14 +82,8 @@
   });
 
   async function changerDemarrageAuto() {
-    try {
-      demarrageAuto = await reglerDemarrageAuto(demarrageAuto);
-      signaler(demarrageAuto ? 'Démarrage avec Windows activé.' : 'Démarrage avec Windows désactivé.');
-    } catch (e) {
-      signaler(messageErreur(e), true);
-      // La case montre ce que Windows a vraiment, pas ce qui a été demandé.
-      demarrageAuto = await lireDemarrageAuto().catch(() => !demarrageAuto);
-    }
+    const { texte, erreur: refuse } = await reglerDemarrage();
+    signaler(texte, refuse);
   }
 
   /** Enregistre un réglage et le dit ici ; rend faux si rien n'a été écrit. */
@@ -135,7 +127,7 @@
     <Panneau titre="Où vit l'appli" accentue>
       <p>Tout ce qu'elle garde (réglages, journal, sauvegardes) est dans ton dossier de données, et nulle part ailleurs :</p>
       <p class="code discret">{identite.dossier}</p>
-      <p>La page « Journal » dit ce qu'elle a fait ; « Paramètres » règle l'appli elle-même.</p>
+      <p>La page «&nbsp;Journal&nbsp;» dit ce qu'elle a fait ; «&nbsp;Paramètres&nbsp;» règle l'appli elle-même.</p>
     </Panneau>
   {:else if etape?.id === 'reglages'}
     <Panneau titre="L'essentiel" accentue>
@@ -145,7 +137,7 @@
       </label>
       {#if identite.enFond}
         <label class="ligne">
-          <input type="checkbox" bind:checked={demarrageAuto} onchange={() => void changerDemarrageAuto()} />
+          <input type="checkbox" bind:checked={demarrage.actif} onchange={() => void changerDemarrageAuto()} />
           Démarrer avec Windows (dans l'icône de notification)
         </label>
       {/if}

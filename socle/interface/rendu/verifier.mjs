@@ -14,7 +14,8 @@
 // - au clavier, les flèches, Début et Fin passent d'un sous-onglet à l'autre, et Tab n'en visite qu'un ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
-// - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
+// - au clavier, le contour de focus se détache du bouton orange, de la barre de titre, de la croix rouge et d'un choix
+//   du menu déroulant ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
@@ -309,7 +310,10 @@ async function mesurerContours(page) {
       bouton.focus();
       const dessin = getComputedStyle(bouton);
       const contour = dessin.outlineStyle === 'none' ? undefined : dessin.outlineColor;
-      juger(bouton.title, contour, getComputedStyle(document.body).backgroundColor);
+      // Un fond opaque passe sous le contour, posé en dedans ; un fond transparent laisse voir celui de la fenêtre.
+      const propre = dessin.backgroundColor.startsWith('rgb(') ? dessin.backgroundColor : undefined;
+      juger(bouton.title, contour, propre ?? getComputedStyle(document.body).backgroundColor);
+      if (propre) juger(`${bouton.title}, son dessin`, dessin.color, propre);
     }
     document.activeElement?.blur();
     return problemes;
@@ -355,6 +359,8 @@ async function mesurerListe(page, largeur, hauteur) {
     const liste = document.querySelector('[role="menu"]')?.getBoundingClientRect();
     const devant = document.querySelector('[aria-haspopup="menu"]').getBoundingClientRect();
     if (!liste) return ['la liste ne s’ouvre pas'];
+    const choix = getComputedStyle(document.activeElement);
+    if (choix.outlineStyle === 'none' || choix.outlineWidth === '0px') return ['le choix atteint n’a pas de contour de focus'];
     if (liste.top < 0 || liste.bottom > innerHeight) {
       return [`liste coupée : de ${Math.round(liste.top)} à ${Math.round(liste.bottom)} px, dans une fenêtre de ${innerHeight}`];
     }
