@@ -5,7 +5,9 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { demarrer } from '../src/demarrer';
 import App from './App.svelte';
 
-mockWindows('principale');
+// « ?fenetre=menu » ou « ?fenetre=installation » : les deux petites fenêtres du socle, à la place de la principale.
+const adresse = new URLSearchParams(location.search);
+mockWindows(adresse.get('fenetre') ?? 'principale');
 
 // Un chemin long et sans tiret : il doit passer à la ligne partout où il se montre.
 const DOSSIER = 'C:\\Users\\essai\\Desktop\\UnDossierAuNomVraimentTresLongSansAucunTiret\\.Aria-Essai';
@@ -108,6 +110,35 @@ const reponses: Record<string, unknown> = {
     ],
   },
   socle_fichiers_ouverts: [],
+  // Le menu de l'icône : des lignes longues, dont un chemin sans espace, une ligne grisée et une mise à jour.
+  socle_etat_menu: {
+    nom: 'Aria Essai',
+    lignes: [
+      { ton: 'actif', texte: 'Service : 127.0.0.1:8500, annoncé dans le dossier commun' },
+      { ton: 'attention', texte: `Dossier surveillé introuvable : ${DOSSIER}` },
+      { ton: 'repos', texte: 'Aucune tâche' },
+    ],
+    agir: [
+      { id: 'capturer', libelle: "Capturer l'écran", active: true },
+      { id: 'pause', libelle: "Mettre la surveillance en pause jusqu'à demain matin", active: false },
+    ],
+    allerA: [{ id: 'atelier', libelle: 'Atelier', active: true }],
+    demarrageAuto: false,
+    miseAJour: '0.2.0',
+  },
+  socle_regler_demarrage_auto: true,
+  // La proposition d'installation ; « ?installation={…} » en change des champs.
+  socle_infos_installation: {
+    nom: 'Aria Essai',
+    version: '0.1.0',
+    dossier: `${DOSSIER}\\programme`,
+    reservee: false,
+    versionInstallee: null,
+    miseDeCote: null,
+    raccourci: 'C:\\Users\\exemple\\OneDrive - Une organisation au nom assez long\\Bureau\\Aria Essai.lnk',
+    raccourciExistant: 'absent',
+    ...(JSON.parse(adresse.get('installation') ?? '{}') as object),
+  },
   // Le panneau « Ancienne version » des Paramètres, avec un chemin long qui doit se replier.
   socle_apercu_ancienne_version: {
     repriseFaite: true,

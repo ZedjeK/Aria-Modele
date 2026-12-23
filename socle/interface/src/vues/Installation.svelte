@@ -1,7 +1,7 @@
 <!--
   La proposition d'installation, montrée au lancement d'un exe hors de son dossier programme\. Fenêtre de dialogue :
   titre en cyan, « À savoir », le panneau sur lequel agit le bouton orange (accentué), puis la ligne d'état et les
-  boutons, l'orange en dernier.
+  boutons, l'orange en dernier. Quand tout ne tient pas, le milieu défile : l'état et les boutons restent à l'écran.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -43,47 +43,49 @@
 
 <div class="dialogue">
   <h1>{infos ? `Installer ${infos.nom}` : 'Installer'}</h1>
-  {#if infos}
-    <ASavoir>
-      {#if infos.reservee}
-        Cette appli tourne avec les droits administrateur : elle s'installe dans Program Files avant de s'ouvrir, et
-        Windows peut te demander ton accord. Tes données restent dans ton profil. Annuler ferme l'appli sans rien
-        installer.
-      {:else}
-        L'appli s'installe dans ton dossier de données avant de s'ouvrir, et se lance ensuite de là. Rien n'est installé
-        ailleurs, et rien ne change dans Windows. Annuler ferme l'appli sans rien installer.
-      {/if}
-    </ASavoir>
-  {/if}
-
-  <Panneau titre="Dossier d'installation" accentue>
+  <div class="contenu">
     {#if infos}
-      <p class="code">{infos.dossier}</p>
-      {#if infos.miseDeCote}
-        <p class="discret">
-          L'ancienne version déjà installée sera mise de côté, entière, puis remplacée par la {infos.version} :
-        </p>
-        <p class="code">{infos.miseDeCote}</p>
-      {:else if infos.versionInstallee}
-        <p class="discret">
-          {infos.versionInstallee === 'precedente' ? 'La version' : `La version ${infos.versionInstallee}`} déjà installée
-          sera remplacée par la {infos.version}, et gardée
-          {infos.reservee ? 'avec les versions précédentes' : 'dans les sauvegardes'}.
-        </p>
-      {/if}
+      <ASavoir>
+        {#if infos.reservee}
+          Cette appli tourne avec les droits administrateur : elle s'installe dans Program Files avant de s'ouvrir, et
+          Windows peut te demander ton accord. Tes données restent dans ton profil. Annuler ferme l'appli sans rien
+          installer.
+        {:else}
+          L'appli s'installe dans ton dossier de données avant de s'ouvrir, et se lance ensuite de là. Rien n'est
+          installé ailleurs, et rien ne change dans Windows. Annuler ferme l'appli sans rien installer.
+        {/if}
+      </ASavoir>
     {/if}
-  </Panneau>
 
-  <div class="options">
-    <Case bind:cochee={raccourci} desactive={!infos?.raccourci || infos.raccourciExistant === 'ailleurs'}>
-      {infos?.raccourciExistant === 'a-nous'
-        ? 'Mettre à jour le raccourci du Bureau'
-        : 'Créer un raccourci sur le Bureau'}
-    </Case>
-    {#if infos?.raccourci}<p class="aide code">{infos.raccourci}</p>{/if}
-    {#if infos?.raccourciExistant === 'ailleurs'}
-      <p class="aide">Un raccourci du même nom pointe vers un autre programme : il reste tel quel.</p>
-    {/if}
+    <Panneau titre="Dossier d'installation" accentue>
+      {#if infos}
+        <p class="code">{infos.dossier}</p>
+        {#if infos.miseDeCote}
+          <p class="discret">
+            L'ancienne version déjà installée sera mise de côté, entière, puis remplacée par la {infos.version} :
+          </p>
+          <p class="code">{infos.miseDeCote}</p>
+        {:else if infos.versionInstallee}
+          <p class="discret">
+            {infos.versionInstallee === 'precedente' ? 'La version' : `La version ${infos.versionInstallee}`} déjà
+            installée sera remplacée par la {infos.version}, et gardée
+            {infos.reservee ? 'avec les versions précédentes' : 'dans les sauvegardes'}.
+          </p>
+        {/if}
+      {/if}
+    </Panneau>
+
+    <div class="options">
+      <Case bind:cochee={raccourci} desactive={!infos?.raccourci || infos.raccourciExistant === 'ailleurs'}>
+        {infos?.raccourciExistant === 'a-nous'
+          ? 'Mettre à jour le raccourci du Bureau'
+          : 'Créer un raccourci sur le Bureau'}
+      </Case>
+      {#if infos?.raccourci}<p class="aide code">{infos.raccourci}</p>{/if}
+      {#if infos?.raccourciExistant === 'ailleurs'}
+        <p class="aide">Un raccourci du même nom pointe vers un autre programme : il reste tel quel.</p>
+      {/if}
+    </div>
   </div>
 
   <p class="etat" class:erreur role="status">{etat}</p>
@@ -107,7 +109,23 @@
     gap: 16px;
     height: 100%;
     padding: 24px;
+  }
+
+  /* Ce qui ne défile pas garde sa hauteur : rétrécie, la ligne d'état passerait sous les boutons. */
+  .dialogue > :global(*),
+  .contenu > :global(*) {
+    flex: none;
+  }
+
+  .dialogue > .contenu {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ligne) transparent;
   }
 
   h1 {
@@ -153,6 +171,5 @@
     display: flex;
     justify-content: flex-end;
     gap: 12px;
-    margin-top: auto;
   }
 </style>
