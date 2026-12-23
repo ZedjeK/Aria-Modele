@@ -10,6 +10,30 @@ qu'au dépôt modèle : `init.ps1` les supprime dans l'appli créée.
 | --- | --- | --- |
 | `rust-tauri/` | Rust, Tauri 2, Svelte 5 en TypeScript | socle posé : dossier de données, réglages, journal, sauvegardes, fond animé, instance unique, icône de notification et son menu, démarrage automatique, secrets (DPAPI), installation par l'exe, mises à jour intégrées (release GitHub, taille et SHA-256 vérifiées), interface sur le modèle d'Aria Studio et d'Aria Cockpit (logo et icône Windows de la famille tirés de `docs/logo.svg` par `tools/icone.ps1`, fenêtre sans cadre, menu latéral par familles, état en direct, bandeau de mise à jour, dialogues posés sur la page), exe en un seul fichier (WebView2 de Windows, données de WebView2 dans le dossier de l'appli) ; contrat complet |
 
+## Poser le modèle dans un dépôt qui existe déjà
+
+« Use this template » crée un dépôt neuf. Une ancienne appli qui passe sur une de ces stacks garde le sien, avec son
+historique, ses versions et ses issues : sur une branche, les fichiers du modèle prennent la place des anciens. Fais-le
+dans un clone neuf, où aucun reste (`node_modules`, `target`) ne gêne. `vX.Y.Z` est la dernière version publiée du
+modèle.
+
+```powershell
+git switch -c feat/socle-rust-tauri
+git fetch https://github.com/ZedjeK/Aria-Modele.git refs/tags/vX.Y.Z
+git rm -rq .
+git checkout FETCH_HEAD -- .
+git commit -m "Modèle : fichiers de la vX.Y.Z"
+.\init.ps1
+```
+
+Le tag du modèle n'entre pas dans le dépôt de l'appli, qui peut avoir le même numéro. L'ancien code n'est plus dans le
+dossier, mais reste dans l'historique : `git show main:<chemin>` le relit, `git checkout main -- CHANGELOG.md
+docs/releases` reprend ce que l'appli garde. Ensuite, comme pour une appli neuve, plus deux points :
+
+- le numéro de la première version sur le socle dépasse celui de la dernière version publiée
+  (`.\tools\preparer-version.ps1`), sinon elle n'est proposée à personne ;
+- les données de l'ancienne version se reprennent selon `docs/CONTRAT.md`, « Reprise des données ».
+
 ## Socle partagé
 
 Le code que toute appli a toujours vit hors des squelettes, dans `socle/` (décision 0007) : la crate `aria-coeur`

@@ -3,7 +3,8 @@
 > Crée ton appli avec « Use this template », clone-la, puis lance `.\init.ps1`
 > dans le dossier du clone : le script demande le nom, la stack, la promesse,
 > le symbole de sa cartouche, si l'appli sert en arrière-plan et son port local
-> s'il y en a un, remplit tout et se supprime.
+> s'il y en a un, remplit tout et se supprime. Pour une ancienne appli, qui garde
+> son dépôt et son historique : [stacks/LISEZ-MOI.md](stacks/LISEZ-MOI.md#poser-le-modèle-dans-un-dépôt-qui-existe-déjà).
 >
 > Une stack : `rust-tauri` (Rust, Tauri 2, Svelte 5 en TypeScript). Elle tient
 > tout le contrat des applis Aria (dossier de données, journal, secrets chiffrés,
