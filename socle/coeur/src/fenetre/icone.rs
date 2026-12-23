@@ -227,26 +227,35 @@ pub(crate) fn relire_demarrage(app: &AppHandle) {
 }
 
 /// Change ce que montre l'icône, puis redessine l'icône, l'infobulle et le menu. Sans effet si l'appli n'a pas
-/// d'icône.
+/// d'icône. S'appelle de n'importe quel fil, sans attendre celui de l'interface : pendant l'arrêt, c'est lui qui attend
+/// l'appli ([`Appli::avant_de_quitter`](super::Appli::avant_de_quitter)), et la fin d'une tâche passe par ici.
 pub fn changer(app: &AppHandle, modifier: impl FnOnce(&mut EtatIcone)) {
     let Some(presence) = app.try_state::<Presence>() else {
         return;
     };
-    let etat = {
+    {
         let Ok(mut etat) = presence.etat.lock() else {
             return;
         };
         modifier(&mut etat);
-        presence.montrer(&etat)
-    };
-    if let Some(icone) = app.tray_by_id(ICONE) {
-        // L'icône et l'infobulle sont de l'affichage : un échec ne doit rien arrêter.
-        if let Some(image) = image(app, &etat) {
-            let _ = icone.set_icon(Some(image));
-        }
-        let _ = icone.set_tooltip(Some(etat.infobulle(identite::nom())));
     }
+    let interface = app.clone();
+    let _ = app.run_on_main_thread(move || dessiner(&interface));
     let _ = app.emit_to(MENU, RELIRE, ());
+}
+
+/// Redessine l'icône et son infobulle, sur le fil de l'interface. L'état se lit ici : de deux changements venus de deux
+/// fils, le dernier dessin montre toujours le plus récent.
+fn dessiner(app: &AppHandle) {
+    let (Some(presence), Some(icone)) = (app.try_state::<Presence>(), app.tray_by_id(ICONE)) else {
+        return;
+    };
+    let etat = presence.lire();
+    // De l'affichage : un échec ne doit rien arrêter.
+    if let Some(image) = image(app, &etat) {
+        let _ = icone.set_icon(Some(image));
+    }
+    let _ = icone.set_tooltip(Some(etat.infobulle(identite::nom())));
 }
 
 /// Le logo de l'appli, délavé ou non, avec sa pastille.

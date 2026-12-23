@@ -543,8 +543,9 @@ impl Appli {
     /// son icône.
     ///
     /// Il a quatre secondes : au-delà, l'appli s'arrête quand même, et le journal le dit. Il tourne hors du fil de
-    /// l'interface, qui l'attend : il ne touche ni à la fenêtre ni à l'icône. Il supporte d'être rejoué, si la relance qui
-    /// suit une mise à jour échoue.
+    /// l'interface, qui l'attend : il ne touche pas à la fenêtre, et n'attend rien qui y touche. Attendre un fil qui finit
+    /// sa tâche ([`taches::Tache`]) ou change l'icône ([`icone::changer`]) ne bloque pas. Il supporte d'être rejoué, si la
+    /// relance qui suit une mise à jour échoue.
     ///
     /// Un plantage, un arrêt forcé ou une coupure de courant ne le jouent pas : ce qui doit être remis en place l'est
     /// aussi au lancement suivant (voir `reglages_windows` pour un réglage de Windows).
@@ -830,6 +831,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     let proposer = match lancement {
         Lancement::ADecompresser => {
             journal::consigner(&dossier, "lancement", DEPUIS_L_APERCU);
+            // La boîte attend un clic : le verrou gardé jusque-là empêcherait l'appli, fermée entre-temps, de se rouvrir.
+            drop(appli_ouverte);
             erreur_fatale::decompresser_d_abord();
             return Ok(());
         }
@@ -1001,6 +1004,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         .manage(mise_a_jour::Occupation::new(empechement).avec_suspension(suspension))
         // Un lancement qui n'ouvre pas l'appli n'a rien à remettre en place.
         .manage(fermeture::Fermeture::new(avant_de_quitter.filter(|_| ouvre_l_appli)))
+        .manage(fermeture::Arret::default())
         .manage(desinstallation::Retraits(retraits));
     #[cfg(feature = "droits")]
     {

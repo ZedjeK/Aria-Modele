@@ -177,11 +177,17 @@ try {
 
     Remplacer 'appli\build.rs' 'ELEVEE_EN_PERMANENCE: bool = false' 'ELEVEE_EN_PERMANENCE: bool = true'
     Remplacer 'appli\src\main.rs' 'fn main() {' "fn main() {`n    fenetre::proteger_lancement();"
-    # Ce que l'appli remet en place avant de quitter : ici, une ligne au journal.
+    # Ce que l'appli remet en place avant de quitter : ici, une ligne au journal, une fois fini le travail d'un autre fil.
+    # L'icône de notification montre la tâche de ce fil : l'arrêt ne doit pas s'y bloquer.
     $rappel = @'
 .menu_icone(MENU_ICONE)
         .elevee_en_permanence()
         .avant_de_quitter(|app| {
+            let travail = app.clone();
+            let fil = std::thread::spawn(move || {
+                fenetre::taches::commencer(&travail, "Essai").finir(Ok(String::new()));
+            });
+            let _ = fil.join();
             let etat = tauri::Manager::state::<fenetre::Etat>(app);
             aria_coeur::journal::consigner(&etat.dossier, "essai", "remis en place avant de quitter");
         }),

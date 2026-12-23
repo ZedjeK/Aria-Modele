@@ -1,11 +1,12 @@
-//! Le rappel de l'appli avant son arrêt (`Appli::avant_de_quitter`) : elle y remet en place ce qu'elle a changé ailleurs
-//! (un réglage de la carte graphique, des ventilateurs) et arrête ce qu'elle a lancé.
+//! Ce que l'arrêt de l'appli attend, [`LIMITE`] au plus : rien ne la retient ouverte plus longtemps.
 //!
-//! Il tourne sur un fil à part, et l'arrêt l'attend au plus [`LIMITE`] : un rappel bloqué ne retient pas l'appli ouverte.
+//! - Son rappel (`Appli::avant_de_quitter`) : elle y remet en place ce qu'elle a changé ailleurs (un réglage de la carte
+//!   graphique, des ventilateurs) et arrête ce qu'elle a lancé. Il tourne sur un fil à part.
+//! - Le remplacement de ses fichiers par une mise à jour ou une installation, s'il a commencé ([`Arret`]).
 
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
@@ -15,7 +16,7 @@ use crate::journal;
 /// Ce que l'appli fait avant de s'arrêter.
 pub(super) type Rappel<A> = Arc<dyn Fn(&A) + Send + Sync>;
 
-/// Le temps laissé au rappel. À la fermeture de la session, Windows donne cinq secondes à une appli, puis l'arrête.
+/// Le temps que l'arrêt attend. À la fermeture de la session, Windows donne cinq secondes à une appli, puis l'arrête.
 const LIMITE: Duration = Duration::from_secs(4);
 
 /// Le rappel déclaré par l'appli, s'il y en a un. `A` : l'appli (`AppHandle`), ou un témoin dans les tests.
@@ -65,17 +66,90 @@ impl<A: Clone + Send + 'static> Fermeture<A> {
     }
 }
 
-/// L'appli s'arrête. Ses fenêtres s'effacent d'abord : elles ne répondraient plus tant que le rappel tourne.
+/// L'arrêt de l'appli et le remplacement de ses fichiers ne se croisent pas : coupé en route, il laisserait une appli à
+/// moitié remplacée. L'arrêt laisse donc finir celui qui a commencé ; une fois l'arrêt demandé, rien ne se remplace ni ne
+/// se relance plus.
+#[derive(Default)]
+pub(super) struct Arret {
+    etat: Mutex<EtatArret>,
+    fini: Condvar,
+}
+
+#[derive(Default)]
+struct EtatArret {
+    demande: bool,
+    remplacements: u32,
+}
+
+/// Un remplacement en cours, de la première écriture à la relance : l'arrêt attend qu'il disparaisse.
+pub(super) struct Remplacement<'a>(&'a Arret);
+
+impl Arret {
+    fn etat(&self) -> MutexGuard<'_, EtatArret> {
+        self.etat.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Refusé si l'appli se ferme déjà.
+    pub(super) fn commencer_un_remplacement(&self) -> Result<Remplacement<'_>, String> {
+        let mut etat = self.etat();
+        if etat.demande {
+            return Err("l'appli se ferme".to_owned());
+        }
+        etat.remplacements += 1;
+        Ok(Remplacement(self))
+    }
+
+    /// Demande l'arrêt ; vrai si un remplacement est en cours.
+    pub(super) fn demander(&self) -> bool {
+        let mut etat = self.etat();
+        etat.demande = true;
+        etat.remplacements > 0
+    }
+
+    /// Attend la fin du remplacement en cours, au plus `limite`. Faux s'il n'a pas fini.
+    fn attendre_le_remplacement(&self, limite: Duration) -> bool {
+        let (etat, _) = self
+            .fini
+            .wait_timeout_while(self.etat(), limite, |etat| etat.remplacements > 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        etat.remplacements == 0
+    }
+}
+
+impl Drop for Remplacement<'_> {
+    fn drop(&mut self) {
+        let mut etat = self.0.etat();
+        etat.remplacements = etat.remplacements.saturating_sub(1);
+        self.0.fini.notify_all();
+    }
+}
+
+/// L'arrêt de l'appli est-il demandé ?
+pub(super) fn arret_demande(app: &AppHandle) -> bool {
+    app.try_state::<Arret>().is_some_and(|arret| arret.etat().demande)
+}
+
+/// L'appli s'arrête. Ses fenêtres s'effacent d'abord s'il y a quelque chose à attendre : elles ne répondraient plus.
 pub(super) fn a_l_arret(app: &AppHandle) {
-    if app
+    let fin = Instant::now() + LIMITE;
+    let arret = app.state::<Arret>();
+    let remplacement = arret.demander();
+    let rappel = app
         .try_state::<Fermeture<AppHandle>>()
-        .is_some_and(|fermeture| fermeture.rappel.is_some())
-    {
+        .is_some_and(|fermeture| fermeture.rappel.is_some());
+    if rappel || remplacement {
         for fenetre in app.webview_windows().into_values() {
             let _ = fenetre.hide();
         }
     }
     avant_la_relance(app);
+    if !arret.attendre_le_remplacement(fin.saturating_duration_since(Instant::now())) {
+        let retard = format!(
+            "le remplacement des fichiers de l'appli n'a pas fini en {} s : arrêt quand même",
+            LIMITE.as_secs()
+        );
+        journal::consigner(&app.state::<Etat>().dossier, "arrêt", &retard);
+    }
 }
 
 /// L'appli va lancer celle qui la remplace : le rappel passe avant, sans quoi l'ancienne remettrait en place ce que la
@@ -182,5 +256,41 @@ mod tests {
     #[test]
     fn sans_rappel_l_arret_n_attend_rien() {
         assert_eq!(Fermeture::<()>::new(None).jouer(&(), Duration::ZERO), Ok(()));
+    }
+
+    #[test]
+    fn l_arret_attend_la_fin_du_remplacement_commence() {
+        let arret = Arret::default();
+        let fini = AtomicUsize::new(0);
+        std::thread::scope(|fils| {
+            let remplacement = arret.commencer_un_remplacement().unwrap();
+            assert!(arret.demander(), "un remplacement est en cours");
+            let fini = &fini;
+            fils.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                fini.store(1, Ordering::SeqCst);
+                drop(remplacement);
+            });
+            assert!(arret.attendre_le_remplacement(LARGE));
+            assert_eq!(fini.load(Ordering::SeqCst), 1);
+        });
+    }
+
+    #[test]
+    fn un_remplacement_bloque_ne_retient_pas_l_appli_ouverte() {
+        let arret = Arret::default();
+        let _remplacement = arret.commencer_un_remplacement().unwrap();
+        assert!(arret.demander());
+        assert!(!arret.attendre_le_remplacement(Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn une_fois_l_arret_demande_rien_ne_se_remplace_plus() {
+        let arret = Arret::default();
+        drop(arret.commencer_un_remplacement().unwrap());
+        assert!(!arret.demander(), "le remplacement a fini");
+        assert!(arret.attendre_le_remplacement(Duration::ZERO));
+        let refus = arret.commencer_un_remplacement().map(|_| ()).unwrap_err();
+        assert_eq!(refus, "l'appli se ferme");
     }
 }

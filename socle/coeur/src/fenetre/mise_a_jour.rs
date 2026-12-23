@@ -3,7 +3,9 @@
 //! fenêtre de l'appli (`dialogues/MiseAJour.svelte`), qui télécharge, vérifie et installe seulement sur demande.
 //!
 //! Le téléchargement est une tâche du socle ([`taches`](super::taches)) : il montre sa progression et s'annule jusqu'au
-//! remplacement des fichiers. Une mise à jour demandée qui n'aboutit pas ne laisse rien et se note au journal.
+//! remplacement des fichiers. Une mise à jour demandée qui n'aboutit pas ne laisse rien et se note au journal. L'appli
+//! fermée avant ce remplacement n'est pas mise à jour ; fermée pendant, elle attend qu'il finisse et ne se rouvre pas
+//! ([`Arret`]).
 //!
 //! Une appli occupée (une partie, un calcul) peut refuser la mise à jour : voir
 //! [`Appli::empecher_mise_a_jour`](super::Appli::empecher_mise_a_jour). Elle peut aussi fermer sa file jusqu'à la
@@ -23,6 +25,7 @@ use serde::de::IgnoredAny;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ureq::Agent;
 
+use super::fermeture::{Arret, Remplacement};
 #[cfg(feature = "droits")]
 use super::suivi_mise_a_jour::Muet;
 use super::suivi_mise_a_jour::{ANNULEE, Flux, ParTache, Source, Suivi};
@@ -121,19 +124,23 @@ impl<F: Fn() -> Result<(), String>> Accord for F {
 struct DeLAppli<'a, A> {
     app: &'a A,
     occupation: &'a Occupation<A>,
+    arret: &'a Arret,
     retenue: RefCell<Option<Retenue>>,
+    remplacement: RefCell<Option<Remplacement<'a>>>,
 }
 
 impl<'a, A> DeLAppli<'a, A> {
-    fn new(app: &'a A, occupation: &'a Occupation<A>) -> Self {
+    fn new(app: &'a A, occupation: &'a Occupation<A>, arret: &'a Arret) -> Self {
         Self {
             app,
             occupation,
+            arret,
             retenue: RefCell::new(None),
+            remplacement: RefCell::new(None),
         }
     }
 
-    /// L'appli s'arrête : sa file reste fermée jusqu'au bout.
+    /// L'appli s'arrête : sa file reste fermée jusqu'au bout. L'arrêt, lui, n'attend plus le remplacement.
     fn garder_jusqu_a_l_arret(self) {
         std::mem::forget(self.retenue);
     }
@@ -146,6 +153,8 @@ impl<A> Accord for DeLAppli<'_, A> {
 
     fn retenir(&self) -> Result<(), String> {
         let retenue = self.occupation.retenir(self.app)?;
+        self.remplacement
+            .replace(Some(self.arret.commencer_un_remplacement()?));
         self.retenue.replace(retenue);
         Ok(())
     }
@@ -390,8 +399,8 @@ pub async fn installer_mise_a_jour(app: AppHandle) -> Result<(), String> {
     let dossier = app.state::<Etat>().dossier.clone();
     let exe = std::env::current_exe().map_err(|e| format!("l'exe de l'appli est introuvable : {e}"))?;
     tauri::async_runtime::spawn_blocking(move || {
-        let occupation = app.state::<Occupation>();
-        let accord = DeLAppli::new(&app, &occupation);
+        let (occupation, arret) = (app.state::<Occupation>(), app.state::<Arret>());
+        let accord = DeLAppli::new(&app, &occupation, &arret);
         let installe = remplacer(&app, &maj, &dossier, &exe, &accord)?;
         installation::relancer(&app, &installe)?;
         accord.garder_jusqu_a_l_arret();
@@ -861,12 +870,16 @@ mod tests {
     fn la_file_se_ferme_avant_le_remplacement_et_jusqu_a_l_arret() {
         let essai = Essai::new();
         let (occupation, fermee, vus) = file_a_fermer(&essai);
-        let app = AppliEssai::default();
-        let accord = DeLAppli::new(&app, &occupation);
+        let (app, arret) = (AppliEssai::default(), Arret::default());
+        let accord = DeLAppli::new(&app, &occupation, &arret);
         essai
             .jouer_si(&accord, &mut SuiviEssai::default(), essai.serveur())
             .unwrap();
         assert_eq!(essai.exe(), "exe 2");
+        assert!(
+            arret.demander(),
+            "fermée ici, l'appli attend la fin du remplacement"
+        );
         assert_eq!(
             *vus.lock().unwrap(),
             ["exe 1"],
@@ -878,6 +891,32 @@ mod tests {
             fermee.load(Ordering::SeqCst),
             "la file reste fermée jusqu'à l'arrêt"
         );
+        assert!(!arret.demander(), "l'arrêt n'attend plus rien");
+    }
+
+    #[test]
+    fn fermee_pendant_le_telechargement_l_appli_n_est_pas_remplacee() {
+        let essai = Essai::new();
+        let (occupation, fermee, vus) = file_a_fermer(&essai);
+        let (app, arret) = (AppliEssai::default(), Arc::new(Arret::default()));
+        // La fenêtre se ferme au dernier octet.
+        let (zip, fermeture) = (Cursor::new(essai.zip.clone()), Arc::clone(&arret));
+        let source: Source = Box::new(move || {
+            Ok(Box::new(Serveur(zip, move || {
+                fermeture.demander();
+                Ok(0)
+            })))
+        });
+        let accord = DeLAppli::new(&app, &occupation, &arret);
+        assert_eq!(
+            essai.jouer_si(&accord, &mut SuiviEssai::default(), source),
+            Err("l'appli se ferme".to_owned())
+        );
+        assert_eq!(vus.lock().unwrap().len(), 1);
+        assert!(!fermee.load(Ordering::SeqCst), "la file n'est pas restée fermée");
+        essai.verifier_intact();
+        let ligne = "version 9.9.9 non installée : l'appli se ferme";
+        assert!(essai.journal().contains(ligne), "{}", essai.journal());
     }
 
     #[test]
@@ -887,8 +926,8 @@ mod tests {
         std::fs::create_dir_all(essai.dossier.versions().parent().unwrap()).unwrap();
         std::fs::write(essai.dossier.versions(), "").unwrap();
         let (occupation, fermee, vus) = file_a_fermer(&essai);
-        let app = AppliEssai::default();
-        let accord = DeLAppli::new(&app, &occupation);
+        let (app, arret) = (AppliEssai::default(), Arret::default());
+        let accord = DeLAppli::new(&app, &occupation, &arret);
         essai
             .jouer_si(&accord, &mut SuiviEssai::default(), essai.serveur())
             .unwrap_err();
@@ -906,7 +945,7 @@ mod tests {
         let app = AppliEssai::default();
         assert_eq!(
             essai.jouer_si(
-                &DeLAppli::new(&app, &occupation),
+                &DeLAppli::new(&app, &occupation, &Arret::default()),
                 &mut SuiviEssai::default(),
                 essai.serveur()
             ),
@@ -922,7 +961,8 @@ mod tests {
         let (occupation, _, vus) = file_a_fermer(&essai);
         let app = AppliEssai::default();
         app.en_partie.store(true, Ordering::SeqCst);
-        let accord = DeLAppli::new(&app, &occupation);
+        let arret = Arret::default();
+        let accord = DeLAppli::new(&app, &occupation, &arret);
         assert!(accord.retenir().is_err());
         assert!(vus.lock().unwrap().is_empty());
     }

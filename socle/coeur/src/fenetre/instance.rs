@@ -7,6 +7,7 @@
 //! se montrent, et un raccourci déjà pris par l'une est annoncé pris à l'autre.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -38,8 +39,9 @@ fn identifiant_selon(de_l_appli: &str, racine: &Path, profil_du_compte: Option<&
 /// Le verrou de l'appli ouverte, vu d'un second lancement.
 #[cfg(windows)]
 pub(super) type Verrou = std::os::windows::io::OwnedHandle;
+/// Rien ailleurs que sous Windows.
 #[cfg(not(windows))]
-pub(super) type Verrou = ();
+pub(super) enum Verrou {}
 
 /// L'appli est-elle déjà ouverte ? Demandé avant que ce lancement n'écrive ou ne démarre quoi que ce soit : le greffon
 /// ne l'arrête que plus tard, pendant la construction de Tauri. À garder jusque-là : tant que le verrou rendu vit, le
@@ -66,6 +68,23 @@ pub(super) fn deja_ouverte(identifiant: &str) -> Option<Verrou> {
 #[cfg(not(windows))]
 pub(super) fn deja_ouverte(_identifiant: &str) -> Option<Verrou> {
     None
+}
+
+/// Le temps laissé à un second lancement pour transmettre ses arguments et s'arrêter.
+pub(super) const FIN_D_UN_SECOND_LANCEMENT: Duration = Duration::from_secs(3);
+
+/// L'appli qui se relance vient de rendre son verrou : attend qu'aucun second lancement ne le tienne encore, au plus
+/// `limite`. Parti d'un double-clic juste avant, il le garde jusqu'à sa fin ([`deja_ouverte`]) : l'exe relancé le
+/// trouverait, se croirait de trop, et plus rien ne serait ouvert. Vrai si le verrou est libre.
+pub(super) fn attendre_le_verrou(identifiant: &str, limite: Duration) -> bool {
+    let fin = Instant::now() + limite;
+    while deja_ouverte(identifiant).is_some() {
+        if Instant::now() >= fin {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    true
 }
 
 /// Le profil du compte, demandé à Windows : la variable `USERPROFILE` se change, pas lui.
@@ -192,6 +211,26 @@ mod tests {
         drop(premiere);
         assert!(deja_ouverte(&appli).is_some());
         drop(vue);
+        assert!(deja_ouverte(&appli).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn la_relance_attend_qu_un_second_lancement_ait_fini() {
+        let appli = format!("{APPLI}-{}-relance", std::process::id());
+        assert!(attendre_le_verrou(&appli, Duration::ZERO), "rien à attendre");
+        let premiere = ouvrir(&appli, None).unwrap();
+        let seconde = deja_ouverte(&appli);
+        // L'appli rend son verrou ; le second lancement le tient encore.
+        drop(premiere);
+        assert!(!attendre_le_verrou(&appli, Duration::from_millis(50)));
+        std::thread::scope(|fils| {
+            fils.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(seconde);
+            });
+            assert!(attendre_le_verrou(&appli, Duration::from_secs(20)));
+        });
         assert!(deja_ouverte(&appli).is_none());
     }
 
