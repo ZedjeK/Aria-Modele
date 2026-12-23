@@ -351,7 +351,7 @@ fn poser(chemins: &Chemins, noms: &[String]) -> Result<(), Echec> {
 /// la nouvelle version, une bibliothèque abandonnée. Il passe en « .ancien » (comme un fichier remplacé, car il peut
 /// être encore ouvert) et part au prochain [`nettoyer`] ; l'ancienne version gardée le possède toujours. Un fichier
 /// qui n'était pas dans l'ancienne liste, ajouté par l'utilisateur, n'est jamais touché.
-fn retirer_les_fichiers_en_trop(programme: &Path, avant: &[String], apres: &[String]) {
+pub(crate) fn retirer_les_fichiers_en_trop(programme: &Path, avant: &[String], apres: &[String]) {
     for nom in avant {
         if apres.iter().any(|n| n.eq_ignore_ascii_case(nom)) {
             continue;
