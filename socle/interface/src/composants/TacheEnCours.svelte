@@ -29,6 +29,7 @@
     try {
       await annulerTache(tache.id);
     } catch (e) {
+      demandee = false;
       signaler?.(messageErreur(e), true);
     }
   }

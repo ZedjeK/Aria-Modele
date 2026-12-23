@@ -44,6 +44,8 @@ pub const DOSSIER_SECRETS: &str = "secrets";
 pub const DOSSIER_PROGRAMME: &str = "programme";
 /// Les derniers fichiers ouverts, pour une appli qui les garde (module `fichiers`).
 pub const FICHIER_RECENTS: &str = "recents.json";
+/// Les réglages de Windows que l'appli a changés, tels qu'ils étaient (module `reglages-windows`).
+pub const FICHIER_ORIGINES: &str = "windows-origine.json";
 
 /// Le dossier de données d'une appli, et les chemins de ce qu'il contient.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,6 +363,11 @@ mod tests {
         );
         assert_eq!(lisible(r"C:\Users\notes.md"), r"C:\Users\notes.md");
         assert_eq!(lisible(r"\\serveur\partage"), r"\\serveur\partage");
+        // Une erreur montrée à l'utilisateur aussi.
+        let ecriture = Erreur::fichier("écriture de", r"\\?\C:\notes.md", io::Error::other("refusée"));
+        assert_eq!(ecriture.to_string(), r"écriture de C:\notes.md : refusée");
+        let absent = Erreur::AbsentASauvegarder(PathBuf::from(r"\\?\C:\notes.md"));
+        assert!(absent.to_string().ends_with(r" : C:\notes.md"), "{absent}");
     }
 
     #[test]

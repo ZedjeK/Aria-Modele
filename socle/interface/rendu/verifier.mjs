@@ -14,19 +14,22 @@
 // - au clavier, les flèches, Début et Fin passent d'un sous-onglet à l'autre, et Tab n'en visite qu'un ;
 // - le message de la ligne d'état se voit là où l'on agit, sur une page qui défile ;
 // - un message long passe à la ligne sans dépasser de son cadre ;
-// - au clavier, le contour de focus se détache du bouton orange et de la barre de titre ;
+// - au clavier, le contour de focus se détache du bouton orange, de la barre de titre, de la croix rouge et d'un choix
+//   du menu déroulant ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
 // - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
 // - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
 // - près du bas de la fenêtre, la liste d'un menu déroulant s'ouvre au-dessus de son bouton, entière ;
 // - un travail répété s'arrête fenêtre cachée et repart à son retour ;
+// - la politique de sécurité du squelette (CSP), que ce banc applique comme la vraie fenêtre, ne refuse rien de ce que
+//   le socle affiche ; ce qu'elle refuse à une appli va au journal ;
 // - toute la bande du haut (menu compris) attrape la fenêtre, sauf les trois boutons de droite, selon les règles de
 //   data-tauri-drag-region de Tauri (drag.js).
 // Les photos vont dans rendu/captures. Navigateur : Edge sous Windows (toujours installé, y compris sous
 // EdgeCore\<version>), sinon Chrome ; la variable ARIA_NAVIGATEUR donne le chemin d'un autre exécutable. Code de
 // sortie : 0 si tout passe, 1 sinon.
-import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
@@ -36,6 +39,10 @@ import { essayerGestes } from './gestes.mjs';
 const ici = import.meta.dirname;
 const sortie = join(ici, 'dist');
 const captures = join(ici, 'captures');
+/** La politique de sécurité d'une appli neuve, celle que suit la vraie fenêtre. */
+const POLITIQUE = JSON.parse(
+  readFileSync(join(ici, '..', '..', '..', 'stacks', 'rust-tauri', 'appli', 'tauri.conf.json'), 'utf8'),
+).app.security.csp;
 
 const TAILLES = [
   [900, 600],
@@ -309,7 +316,10 @@ async function mesurerContours(page) {
       bouton.focus();
       const dessin = getComputedStyle(bouton);
       const contour = dessin.outlineStyle === 'none' ? undefined : dessin.outlineColor;
-      juger(bouton.title, contour, getComputedStyle(document.body).backgroundColor);
+      // Un fond opaque passe sous le contour, posé en dedans ; un fond transparent laisse voir celui de la fenêtre.
+      const propre = dessin.backgroundColor.startsWith('rgb(') ? dessin.backgroundColor : undefined;
+      juger(bouton.title, contour, propre ?? getComputedStyle(document.body).backgroundColor);
+      if (propre) juger(`${bouton.title}, son dessin`, dessin.color, propre);
     }
     document.activeElement?.blur();
     return problemes;
@@ -355,6 +365,8 @@ async function mesurerListe(page, largeur, hauteur) {
     const liste = document.querySelector('[role="menu"]')?.getBoundingClientRect();
     const devant = document.querySelector('[aria-haspopup="menu"]').getBoundingClientRect();
     if (!liste) return ['la liste ne s’ouvre pas'];
+    const choix = getComputedStyle(document.activeElement);
+    if (choix.outlineStyle === 'none' || choix.outlineWidth === '0px') return ['le choix atteint n’a pas de contour de focus'];
     if (liste.top < 0 || liste.bottom > innerHeight) {
       return [`liste coupée : de ${Math.round(liste.top)} à ${Math.round(liste.bottom)} px, dans une fenêtre de ${innerHeight}`];
     }
@@ -371,7 +383,10 @@ function servir() {
   const serveur = createServer((requete, reponse) => {
     const chemin = normalize(join(sortie, decodeURIComponent(new URL(requete.url, 'http://x').pathname)));
     const fichier = chemin.startsWith(sortie) && existsSync(chemin) && statSync(chemin).isFile() ? chemin : join(sortie, 'index.html');
-    reponse.writeHead(200, { 'Content-Type': types[extname(fichier)] ?? 'application/octet-stream' });
+    reponse.writeHead(200, {
+      'Content-Type': types[extname(fichier)] ?? 'application/octet-stream',
+      'Content-Security-Policy': POLITIQUE,
+    });
     createReadStream(fichier).pipe(reponse);
   });
   return new Promise((ok) => serveur.listen(0, '127.0.0.1', () => ok(serveur)));
@@ -415,10 +430,38 @@ mkdirSync(captures, { recursive: true });
 const serveur = await servir();
 const adresse = `http://127.0.0.1:${serveur.address().port}/`;
 const navigateur = await lancerNavigateur();
+/** Ce que la politique de sécurité a refusé aux pages du socle, tel que le navigateur le dit dans sa console. */
+const refuses = new Set();
+/** Une page neuve, dont les refus sont retenus. */
+async function ouvrirPage(options) {
+  const page = await navigateur.newPage(options);
+  page.on('console', (m) => {
+    if (m.type() === 'error' && m.text().includes('Content Security Policy')) refuses.add(m.text().slice(0, 240));
+  });
+  return page;
+}
+
+/** Un style écrit en dur est refusé par la politique : le journal le dit, une fois, sans l'adresse entière. */
+async function mesurerRefus() {
+  const page = await navigateur.newPage();
+  await page.goto(adresse);
+  await page.waitForSelector('.barre');
+  await page.waitForTimeout(300);
+  const lignes = await page.evaluate(async () => {
+    for (let i = 0; i < 3; i += 1) {
+      document.querySelector('.page').setAttribute('style', 'color: red');
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    return window.banc.appels('socle_erreur_interface').map((a) => String(a.message));
+  });
+  await page.close();
+  if (lignes.length !== 1) return [`${lignes.length} ligne(s) au journal pour trois refus pareils`];
+  return /politique de sécurité.*style-src/.test(lignes[0]) && !lignes[0].includes('://') ? [] : [`ligne inattendue : ${lignes[0]}`];
+}
 /** Le travail que l'appli d'essai répète toutes les 0,2 s : à son rythme, et seulement quand la fenêtre se voit. */
 async function mesurerRepetition() {
   const problemes = [];
-  const page = await navigateur.newPage();
+  const page = await ouvrirPage();
   page.on('pageerror', (e) => problemes.push(e.message));
   await page.goto(adresse);
   await page.waitForSelector('.barre');
@@ -458,7 +501,7 @@ try {
   // Enfin avec une tâche longue en cours, qui ajoute sa pastille à trois autres.
   for (const [variante, suffixe] of [['', ''], ['menu-', '?menu'], ['tache-', '?menu&tache']])
   for (const [largeur, hauteur] of TAILLES) {
-    const page = await navigateur.newPage({ viewport: { width: largeur, height: hauteur } });
+    const page = await ouvrirPage({ viewport: { width: largeur, height: hauteur } });
     const erreurs = [];
     page.on('pageerror', (e) => erreurs.push(e.message));
     await page.goto(adresse + suffixe);
@@ -577,7 +620,9 @@ try {
     }
     await page.close();
   }
-  echecs += await essayerGestes(navigateur, adresse, captures);
+  echecs += await essayerGestes(ouvrirPage, adresse, captures);
+  noter('contenu refusé par la politique de sécurité, dit au journal', await mesurerRefus());
+  noter('rien du socle n’est refusé par la politique de sécurité', [...refuses]);
 } finally {
   await navigateur.close();
   serveur.close();

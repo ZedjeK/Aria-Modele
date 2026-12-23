@@ -4,6 +4,8 @@
   secondaire (contour cyan) : les autres actions.
   discret (contour discret) : annuler ou fermer.
   Le texte s'écrit en casse normale ; la feuille de style le met en majuscules.
+  Grisé pendant qu'il a le focus (l'action qu'il vient de lancer), il le garde sans agir : au clavier, on reste là où
+  on était.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -11,6 +13,7 @@
   interface Props {
     genre?: 'principal' | 'secondaire' | 'discret';
     type?: 'button' | 'submit';
+    /** Grisé : il ne fait plus rien. */
     desactive?: boolean;
     /** Plus bas et plus étroit : dans un bandeau ou une rangée serrée. */
     petit?: boolean;
@@ -19,9 +22,23 @@
   }
 
   let { genre = 'secondaire', type = 'button', desactive = false, petit = false, onclick, children }: Props = $props();
+  let focalise = $state(false);
+
+  /** Un clic sur le bouton grisé qui garde le focus : sans effet, envoi d'un formulaire compris. */
+  const retenir = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<button class="bouton {genre}" class:petit {type} disabled={desactive} {onclick}><span>{@render children()}</span></button>
+<!-- Quitter la fenêtre retire le focus au bouton, pas sa place : au retour, il l'a encore. -->
+<button
+  class="bouton {genre}"
+  class:petit
+  {type}
+  disabled={desactive && !focalise}
+  aria-disabled={desactive && focalise ? true : undefined}
+  onfocus={() => (focalise = true)}
+  onblur={(e) => (focalise = document.activeElement === e.currentTarget)}
+  onclick={desactive ? retenir : onclick}><span>{@render children()}</span></button
+>
 
 <style>
   .bouton {
@@ -90,11 +107,12 @@
     box-shadow: inset 0 0 0 2px var(--focus, var(--ambre));
   }
 
-  .bouton:hover:not(:disabled) {
+  .bouton:hover:not(:disabled, [aria-disabled='true']) {
     filter: brightness(1.15);
   }
 
-  .bouton:disabled {
+  .bouton:disabled,
+  .bouton[aria-disabled='true'] {
     opacity: 0.5;
     cursor: default;
   }

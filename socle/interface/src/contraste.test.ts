@@ -38,6 +38,8 @@ const paires: [texte: string, fond: string][] = [
   // Le texte du bouton principal et son contour de focus, sur l'orange ; le texte d'une carte choisie, sur le cyan.
   ['fond', 'orange'],
   ['fond', 'cyan'],
+  // La croix de la fenêtre et son contour de focus, sur le rouge.
+  ['fond', 'rouge'],
 ];
 
 describe('contraste de la palette', () => {

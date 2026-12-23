@@ -1,7 +1,8 @@
 //! Installation par l'exe lui-même : lancé depuis le zip décompressé, il propose de se ranger dans `programme\` du
-//! dossier de données avec tout ce que liste `fichiers.txt`, en gardant la version qui s'y trouvait. Ce n'est pas
-//! un installeur : rien n'est écrit hors du dossier de données, sauf le raccourci demandé, et l'exe reste
-//! utilisable là où il est (« Lancer sans installer »).
+//! dossier de données avec tout ce que liste `fichiers.txt`, en gardant la version qui s'y trouvait. Une appli élevée
+//! en permanence se range dans son dossier de `Program Files` (décision 0017). Ce n'est pas un installeur : hors de ces
+//! dossiers, il n'écrit que le raccourci demandé. Refuser ferme l'appli : elle ne tourne pas depuis le dossier du zip
+//! (décision 0008).
 //!
 //! Les copies ne reprennent que le contenu des fichiers : la marque « téléchargé d'Internet » (flux
 //! `Zone.Identifier`) reste sur le zip et ne suit pas l'appli installée.

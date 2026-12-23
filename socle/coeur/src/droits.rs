@@ -460,7 +460,8 @@ mod tests {
             nom: "essai.dll",
             sha256: Box::leak(empreinte.into_boxed_str()),
         }];
-        assert!(!charger(temp.path(), "essai.dll", &bonne).unwrap().is_null());
+        let module = charger(temp.path(), "essai.dll", &bonne).unwrap();
+        assert!(!module.is_null());
         let fausse = [DllLivree {
             nom: "essai.dll",
             sha256: ABC,
@@ -475,6 +476,13 @@ mod tests {
                 .unwrap_err()
                 .contains("déclarée")
         );
+        // Encore chargée, elle empêcherait d'effacer le dossier de l'essai.
+        // SAFETY : la poignée vient de `charger`, et rien de cette bibliothèque ne sert après.
+        #[allow(unsafe_code)]
+        let rendue =
+            unsafe { windows::Win32::Foundation::FreeLibrary(windows::Win32::Foundation::HMODULE(module)) };
+        rendue.unwrap();
+        temp.close().unwrap();
     }
 
     #[test]

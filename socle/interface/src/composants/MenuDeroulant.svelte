@@ -34,6 +34,8 @@
   let largeur = $state(0);
   /** Connue une fois la liste mesurée. */
   let place = $state<PlaceListe | null>(null);
+  /** Grisé pendant qu'il a le focus, le bouton le garde sans agir, comme `Bouton`. */
+  let focalise = $state(false);
 
   async function ouvrir(sens: 'premier' | 'dernier') {
     const cadre = declencheur?.getBoundingClientRect();
@@ -82,6 +84,7 @@
   }
 
   function toucheDeclencheur(e: KeyboardEvent) {
+    if (desactive) return;
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       void ouvrir('premier');
@@ -126,9 +129,15 @@
     aria-haspopup="menu"
     aria-expanded={ouvert}
     aria-controls={`${id}-liste`}
-    disabled={desactive}
+    disabled={desactive && !focalise}
+    aria-disabled={desactive && focalise ? true : undefined}
     bind:this={declencheur}
-    onclick={() => (ouvert ? fermer(false) : void ouvrir('premier'))}
+    onfocus={() => (focalise = true)}
+    onblur={(e) => (focalise = document.activeElement === e.currentTarget)}
+    onclick={() => {
+      if (ouvert) fermer(false);
+      else if (!desactive) void ouvrir('premier');
+    }}
     onkeydown={toucheDeclencheur}
   >
     <span>{libelle}</span>
@@ -229,11 +238,12 @@
     box-shadow: inset 0 0 0 2px var(--ambre);
   }
 
-  .declencheur:hover:not(:disabled) {
+  .declencheur:hover:not(:disabled, [aria-disabled='true']) {
     filter: brightness(1.15);
   }
 
-  .declencheur:disabled {
+  .declencheur:disabled,
+  .declencheur[aria-disabled='true'] {
     opacity: 0.5;
     cursor: default;
   }
@@ -269,9 +279,13 @@
 
   .choix:hover:not([aria-disabled='true']),
   .choix:focus-visible {
-    outline: none;
     background: color-mix(in srgb, var(--cyan) 14%, transparent);
     color: var(--cyan);
+  }
+
+  /* L'anneau du thème, en dedans : la liste, qui défile, le couperait. */
+  .choix:focus-visible {
+    outline-offset: -2px;
   }
 
   .choix[aria-disabled='true'] {

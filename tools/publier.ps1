@@ -12,12 +12,15 @@ Entrée seule annule.
     .\tools\publier.ps1 -Version 1.4.0 -Suivre      reprend le suivi d'un tag déjà poussé, sans rien écrire
     .\tools\publier.ps1 -Version 1.4.0 -Publier     contrôle du brouillon et de ses fichiers, publication, relecture
     .\tools\publier.ps1 -Version 1.4.0 -WhatIf      les contrôles seuls, rien n'est écrit
+    .\tools\publier.ps1 -Version 1.4.0 -Commit <sha>   le tag, seulement si la branche est encore à ce commit
     .\tools\publier.ps1 -Version 1.4.0 -Oui         sans la question de confirmation (console non interactive)
 
 Avant le tag, tout est bloquant : dépôt GitHub lisible par gh, branche par défaut propre et identique à celle de
 GitHub, version du dépôt égale à -Version, notes de version complètes, tag absent en local et sur GitHub, check
 « tests » réussi sur le commit. Les cases « Avant le tag » de docs/RECETTE.md sont rappelées : le script ne peut pas
 les vérifier, c'est à toi. Le tag est posé sur ce commit, écrit en entier ; il n'est jamais déplacé ni supprimé.
+Ce que ce commit a de plus que le dernier essai (à blanc, ou version d'essai) est listé : le tag le ferait sortir sans
+que personne l'ait essayé. Avec -Commit, une branche qui a bougé depuis le commit donné arrête tout.
 
 Une lecture de GitHub qui échoue sans refus de sa part (coupure, délai, erreur 5xx) est refaite trois fois, de plus en
 plus espacée. Un geste qui écrit (tag, push, publication) n'est jamais refait seul. Suivi coupé après le push : relance
@@ -60,6 +63,10 @@ param(
     [ValidatePattern('\A\d+\.\d+\.\d+(-essai\.[1-9]\d*)?\z')]
     [string]$Version,
 
+    # Avant le tag : le commit essayé et contrôlé (« -WhatIf » le donne). Une PR fusionnée depuis arrête tout.
+    [ValidatePattern('\A[0-9a-fA-F]{7,40}\z')]
+    [string]$Commit,
+
     # Publie le brouillon de cette version, ou rend courante sa préversion déjà publiée, au lieu de poser le tag.
     [switch]$Publier,
 
@@ -92,6 +99,7 @@ $ErrorActionPreference = 'Stop'
 if ($Oui -and -not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
 
 if ($AttendreChecks -and -not $Publier) { throw '-AttendreChecks ne vaut qu''avec -Publier : avant le tag, le check « tests » est déjà exigé.' }
+if ($Commit -and ($Publier -or $Suivre)) { throw '-Commit ne vaut qu''avant le tag : ensuite, c''est le tag qui dit le commit.' }
 if ($Suivre -and $Publier) { throw '-Suivre et -Publier ne vont pas ensemble : suis d''abord le tag, relis le brouillon, puis publie.' }
 
 $racine = Split-Path -Parent $PSScriptRoot
@@ -211,6 +219,37 @@ function Lire-CommitDuTag([string]$depot) {
     return $objet.sha
 }
 
+# Ce que le tag ferait sortir sans que personne l'ait essayé : les commits venus après le dernier essai à blanc, ou après
+# la dernière version d'essai de ce numéro. Le modèle ne livre pas d'exe, et une version d'essai est elle-même l'essai :
+# rien à comparer. Ne refuse jamais : une PR de documentation ne demande pas un nouvel essai, c'est à toi d'en juger.
+function Comparer-AvecLEssai([string]$depot, [string]$branche, [string]$sha) {
+    if ($essai -or (Test-Path -LiteralPath (Join-Path $racine 'socle\coeur\Cargo.toml'))) { return }
+    if (-not (Test-Path -LiteralPath (Join-Path $racine '.github\workflows\release.yml') -PathType Leaf)) { return }
+    $adresse = "repos/$depot/actions/workflows/release.yml/runs?branch=$branche&event=workflow_dispatch&status=success&per_page=1"
+    $essayes = New-Object Collections.Generic.List[string]
+    # Des parenthèses, pas @() : Lancer rend sa liste d'un bloc.
+    foreach ($trouve in (Lancer gh @('api', $adresse, '--jq', '.workflow_runs[].head_sha') -Lecture -SiAbsent)) { $essayes.Add($trouve) }
+    foreach ($nomDeTag in (Lancer git @('tag', '--list', "$tag-essai.*"))) {
+        $essayes.Add((Lancer git @('rev-list', '-n', '1', $nomDeTag))[0])
+    }
+    $dernier = $null
+    $enPlus = 0
+    foreach ($essaye in $essayes) {
+        # Un commit que ce clone ne connaît pas ne se compare pas.
+        $compte = Lancer git @('rev-list', '--count', "$essaye..$sha") -PeutEchouer
+        if ($null -eq $compte) { continue }
+        if ($null -eq $dernier -or [int]$compte[0] -lt $enPlus) { $dernier = $essaye; $enPlus = [int]$compte[0] }
+    }
+    if ($null -eq $dernier) {
+        Write-Warning ("Aucun essai trouvé pour $tag : ni essai à blanc réussi sur $branche (gh workflow run Release --ref $branche), " +
+            'ni version d''essai. Personne n''a lancé l''exe que ce tag ferait sortir.')
+        return
+    }
+    if ($enPlus -eq 0) { Verifier $true 'ce commit est celui du dernier essai'; return }
+    Write-Warning "$enPlus commit(s) depuis le dernier essai : le tag les ferait sortir sans que personne les ait essayés. Pour les lire :"
+    Write-Host "    git log --oneline $dernier..$sha"
+}
+
 function Poser-Tag {
     [CmdletBinding(SupportsShouldProcess)]
     param([string]$depot, [int]$attente)
@@ -223,6 +262,7 @@ function Poser-Tag {
     $sha = (Lancer git @('rev-parse', 'HEAD'))[0]
     $distant = (Lancer git @('rev-parse', "origin/$branche"))[0]
     Verifier ($sha -eq $distant) "$branche local identique à GitHub ($sha)"
+    if ($Commit) { Verifier ($sha -like "$Commit*") "$branche est encore au commit $Commit, celui qui a été contrôlé" }
     $versionLue = Lire-Version
     Verifier ($versionLue -eq $Version) "version du dépôt : $versionLue"
     Verifier-NoteDeVersion
@@ -235,9 +275,13 @@ function Poser-Tag {
             ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.name -eq 'tests' } | ForEach-Object { "$($_.conclusion)" })
     Verifier ($tests.Count -gt 0 -and @($tests | Where-Object { $_ -ne 'success' }).Count -eq 0) "check « tests » réussi sur $sha"
 
+    Comparer-AvecLEssai $depot $branche $sha
     Afficher-AvantLeTag
 
-    if (-not $PSCmdlet.ShouldProcess("$depot, commit $sha", "Poser et pousser le tag $tag")) { return }
+    if (-not $PSCmdlet.ShouldProcess("$depot, commit $sha", "Poser et pousser le tag $tag")) {
+        Write-Host "Pour poser le tag sur ce commit et sur aucun autre : .\tools\publier.ps1 -Version $Version -Commit $sha"
+        return
+    }
     if (-not (Confirmer-Version "Poser et pousser le tag $tag sur $sha de $depot")) { return }
 
     $null = Lancer git @('tag', '-a', $tag, '-m', "Version $Version", $sha)
@@ -285,8 +329,6 @@ function Suivre-Tag([string]$depot, [string]$sha, [int]$attente) {
     Write-Host "Relis-le, puis : .\tools\publier.ps1 -Version $Version -Publier$(if (-not $essai) { ' (avec -Prerelease pour l''essayer d''abord)' })"
 }
 
-# Le zip d'une appli : un seul dossier, des fichiers à sa racine, et fichiers.txt qui les liste tous (l'installation et
-# les mises à jour copient exactement cette liste). Renvoie le chemin de l'exe extrait sous -dans.
 # Les chemins que l'appli livre exprès hors de fichiers.txt, déclarés dans tools\zip-en-plus.txt : un par ligne, depuis
 # le dossier du zip. Rien si le fichier n'existe pas. Ces chemins ne servent qu'à comparer, jamais à écrire un fichier.
 function Lire-ZipEnPlus([string]$fichier) {
@@ -304,6 +346,8 @@ function Lire-ZipEnPlus([string]$fichier) {
     return $chemins.ToArray()
 }
 
+# Le zip d'une appli : un seul dossier, des fichiers à sa racine, et fichiers.txt qui les liste tous (l'installation et
+# les mises à jour copient exactement cette liste). Renvoie le chemin de l'exe extrait sous -dans.
 function Verifier-Zip([string]$zip, [string]$dans, [string[]]$enPlus = @()) {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $nomZip = Split-Path -Leaf $zip

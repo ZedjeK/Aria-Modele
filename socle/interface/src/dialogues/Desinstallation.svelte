@@ -80,9 +80,10 @@
   }
 </script>
 
+<!-- Ces listes viennent de l'appli : deux lignes qui se lisent pareil se montrent toutes les deux. -->
 {#snippet dossiersGardes(dossiers: Garde[])}
   <ul class="gardes">
-    {#each dossiers as g (g.nom)}
+    {#each dossiers as g, i (i)}
       <li><span class="code">{g.nom}</span> : {g.pourquoi}</li>
     {/each}
   </ul>
@@ -101,7 +102,7 @@
         {#if associations}<li>Les types de fichiers associés à l'appli.</li>{/if}
         {#if notifications}<li>Son inscription aux notifications de Windows.</li>{/if}
         <li>Le raccourci du Bureau, s'il pointe vers cette appli.</li>
-        {#each ajoutes as etape (etape)}
+        {#each ajoutes as etape, i (i)}
           <li>{etape}.</li>
         {/each}
         <li>Le programme installé : une fois l'appli fermée si elle tourne depuis son dossier.</li>
@@ -145,7 +146,7 @@
 
     <Panneau titre="Bilan" accentue={bilan.aLaFermeture}>
       <ul>
-        {#each bilan.etapes as e (e.etape)}
+        {#each bilan.etapes as e, i (i)}
           <li class:ratee={!e.reussie}>
             <strong>{e.etape}</strong> : {e.bilan}
           </li>

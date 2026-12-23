@@ -15,17 +15,19 @@ Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dan
      squelettes la garde sur une ligne, à l'abri de rustfmt ;
   5. un dossier qui contient une jonction est refusé ;
   6. verifier-release.ps1 refuse une version incomplète et accepte une version complète, dont la liste des crates
-     Rust à jour de Cargo.lock, et une version d'essai (vX.Y.Z-essai.N) ; il ne renvoie jamais vers un outil de
-     licences absent ; le version.ps1 de la stack rust-tauri lit une version d'essai ;
+     Rust à jour de Cargo.lock et les versions citées pour l'interface et Rust, et une version d'essai
+     (vX.Y.Z-essai.N) ; il ne renvoie jamais vers un outil de licences absent ; le version.ps1 de la stack rust-tauri
+     lit une version d'essai ;
   7. les actions recopiées dans les _socle\outils*.txt gardent le SHA épinglé dans les workflows ; setup-node lit la
      version exacte de Node.js dans le .node-version de la stack ; une release ne restaure aucun cache, avec les mêmes
      outils que les tests ;
   8. chaque script PowerShell du dépôt se lit sans erreur de syntaxe ;
   9. le socle commun (tools\socle.txt) : une appli fraîchement créée est à jour, une appli modifiée ou sans un de ses
      workflows est signalée, et la référence est le tag qu'épingle l'appli ; ce que l'état de la flotte dit de chacune ;
-  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; une lecture coupée est refaite, jamais
-      une écriture, et seule une réponse 404 vaut une absence ; un brouillon part en préversion ou en version courante,
-      une préversion devient courante, et rien d'autre ne change ; verifier-socle.ps1 relit de même ;
+  10. publier.ps1 : la touche Entrée ne confirme ni le tag ni la publication ; ce que le tag ferait sortir sans essai
+      est dit, et -Commit refuse une branche qui a bougé ; une lecture coupée est refaite, jamais une écriture, et
+      seule une réponse 404 vaut une absence ; un brouillon part en préversion ou en version courante, une préversion
+      devient courante, et rien d'autre ne change ; verifier-socle.ps1 relit de même ;
   11. preparer-version.ps1 : dans le modèle et dans une appli, chaque numéro, verrou et fichier de version suit, rien
       n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
       une appli neuve prépare la version qu'elle porte déjà ;
@@ -302,6 +304,22 @@ try {
     $descriptionLue = ([IO.File]::ReadAllText($avantEssai[0].FullName, $utf8) | ConvertFrom-Json).description
     Verifier ($descriptionLue -ceq 'Une appli pour essayer le modèle.') "vitrine.ps1 lit les accents de GitHub dans une console en page de codes 850 ($descriptionLue)"
 
+    # Sans console, la question arrête le script sans rien écrire et cite -Oui ; -Oui applique le plan.
+    $appels = Join-Path $fauxGh 'appels.txt'
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'gh.cmd'), "@echo %*>>`"%~dp0appels.txt`"`r`n" + [IO.File]::ReadAllText((Join-Path $fauxGh 'gh.cmd')), $utf8)
+    $env:PATH = "$fauxGh;$cheminOrigine"
+    try {
+        $sortie = & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $vitrine -Depot 'ZedjeK/Aria-Essai' 2>&1 | Out-String }
+        $codeSans = $LASTEXITCODE
+        $ecritSans = @([IO.File]::ReadAllLines($appels) | Where-Object { $_ -match '-X ' }).Count
+        & $hote -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $vitrine -Oui -Depot 'ZedjeK/Aria-Essai' | Out-Null
+        $codeAvec = $LASTEXITCODE
+        $ecritAvec = @([IO.File]::ReadAllLines($appels) | Where-Object { $_ -match '-X ' })
+    }
+    finally { $env:PATH = $cheminOrigine }
+    Verifier ($codeSans -ne 0 -and $ecritSans -eq 0 -and $sortie -match '-Oui') "vitrine.ps1 sans console : rien n'est écrit, et l'arrêt cite -Oui"
+    Verifier ($codeAvec -eq 0 -and $ecritAvec.Count -eq 1 -and $ecritAvec[0] -match '-X PUT repos/ZedjeK/Aria-Essai/topics') "vitrine.ps1 -Oui applique le plan sans question ($($ecritAvec -join ' ; '))"
+
     Write-Host "2. Un port déjà pris est refusé"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8075
@@ -402,6 +420,15 @@ try {
     # La jonction est retirée avant le ménage, pour que la suppression de la copie ne la traverse pas.
     [IO.Directory]::Delete((Join-Path $c '.work\lien'))
 
+    # Un verrou npm (sa première clé est vide) et des lignes « Version : », avant et après correction : un paquet cité
+    # sans être installé, une version d'un sous-dossier et une ligne qui ne vient pas de l'interface ne bougent pas.
+    $paquetsEssai = '{"packages":{"":{"name":"essai"},"node_modules/svelte":{"version":"5.61.0"},' +
+        '"node_modules/@fontsource/ibm-plex-mono":{"version":"5.3.2"},"node_modules/autre/node_modules/svelte":{"version":"4.0.0"}}}'
+    $citeesEssai = @('', '  Version      : paquet npm @fontsource/ibm-plex-mono 5.3.0 (interface\package.json)',
+        '  Version      : Svelte 5.59.2 et autre 1.0.0 (interface\package-lock.json)', '  Version      : 1.99.0 (rust-toolchain.toml)',
+        '  Version      : Svelte 3.0.0, sans rapport', '') -join "`r`n"
+    $corrigeesEssai = $citeesEssai.Replace('5.3.0', '5.3.2').Replace('5.59.2', '5.61.0').Replace('1.99.0', '1.100.0')
+
     Write-Host "6. verifier-release.ps1 refuse une version incomplète"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8123
@@ -428,11 +455,11 @@ try {
     # du squelette retirée.
     $readmeEssai = Join-Path $c 'README.md'
     $readmeOrigine = Texte $c 'README.md'
-    $readmeAbime = $readmeOrigine.Replace('## Premiers pas', "À partir de la version qui suivra la 1.2.2 : $('x' * 130)`n`n## Pas à pas")
+    $readmeAbime = $readmeOrigine.Replace('## Premiers pas', "À partir de la version`nqui suivra la 1.2.2 : $('x' * 130)`n`n## Pas à pas")
     [IO.File]::WriteAllText($readmeEssai, $readmeAbime)
     $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 2>&1 | Out-String
     Verifier ($LASTEXITCODE -eq 0) "une vitrine à revoir ne bloque pas la version"
-    Verifier ($sortie -match 'version qui suivra') "la mention « à partir de la version qui suivra » est signalée"
+    Verifier ($sortie -match 'version qui suivra') "la mention « à partir de la version qui suivra », coupée par une fin de ligne, est signalée"
     Verifier ($sortie -match 'plus de 120 caractères') "une ligne de plus de 120 caractères est signalée"
     Verifier ($sortie -match "sections du squelette : Premiers pas") "une section du squelette retirée est signalée"
     [IO.File]::WriteAllText($readmeEssai, $readmeOrigine)
@@ -485,6 +512,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes.Replace("Décompresse d'abord", 'Décompresse'))
     & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
     Verifier ($LASTEXITCODE -ne 0) "des notes sans « décompresse d'abord » : refusé"
+    [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), ($notes -replace "(?i)d[ée]compresse d'abord", "décompresse`n   d'abord"))
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0) "« décompresse d'abord » coupé par une fin de ligne : accepté"
 
     # Avec un Cargo.lock, la liste des crates Rust de LICENCES-TIERS.txt doit porter son empreinte (fins de ligne LF).
     [IO.File]::WriteAllText((Join-Path $c 'docs\releases\v1.2.3.md'), $notes)
@@ -516,6 +546,22 @@ try {
     [IO.File]::WriteAllText((Join-Path $c 'tools\licences-rust.ps1'), '')
     $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
     Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'relance \.\\tools\\licences-rust\.ps1') "liste périmée, avec tools\licences-rust.ps1 : refusé, et le refus le nomme"
+
+    # Une montée de dépendance ne touche pas LICENCES-TIERS.txt : les versions qu'il cite se comparent aux vraies.
+    [IO.File]::WriteAllText($verrou, "# essai`nversion = 4`n")
+    New-Item -ItemType Directory -Path (Join-Path $c 'interface') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $c 'interface\package-lock.json'), $paquetsEssai)
+    [IO.File]::WriteAllText((Join-Path $c 'rust-toolchain.toml'), "[toolchain]`nchannel = `"1.100.0`"`n")
+    [IO.File]::WriteAllText($licencesRust, (Texte $c 'LICENCES-TIERS.txt') + $citeesEssai)
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-String
+    Write-Host $sortie
+    Verifier ($LASTEXITCODE -ne 0 -and $sortie -match 'ibm-plex-mono 5\.3\.0, .*5\.3\.2' -and $sortie -match 'Svelte 5\.59\.2, .*5\.61\.0' -and $sortie -match 'Rust 1\.99\.0, .*1\.100\.0') "des versions citées périmées (police, Svelte, Rust) : refusé, et chacune est nommée"
+    $citees = Join-Path $c 'tools\licences-versions.ps1'
+    Verifier (@(& $citees).Count -eq 3 -and (Texte $c 'LICENCES-TIERS.txt').Contains('Svelte 5.59.2')) "licences-versions.ps1 dit les trois, et n'écrit rien"
+    $null = & $citees -Corriger
+    Verifier ((Texte $c 'LICENCES-TIERS.txt').EndsWith($corrigeesEssai)) "-Corriger ne change que ces trois versions"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $verif -Tag v1.2.3 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0 -and @(& $citees).Count -eq 0) "une fois corrigées : accepté"
 
     Write-Host "7. Les actions des blocs de stack gardent le SHA des workflows"
     # Dependabot ne lit que .github\workflows : un SHA recopié dans un bloc d'outils resterait en arrière.
@@ -757,6 +803,49 @@ try {
     & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -ExecutionPolicy Bypass -File $publier -Version 1.4.0 -Suivre -Publier 2>&1 | Out-Null }
     Verifier ($LASTEXITCODE -ne 0) '-Suivre et -Publier ensemble sont refusés'
 
+    & { $ErrorActionPreference = 'Continue'; & $hote -NoProfile -ExecutionPolicy Bypass -File $publier -Version 1.4.0 -Commit abcdef1 -Publier 2>&1 | Out-Null }
+    Verifier ($LASTEXITCODE -ne 0) '-Commit et -Publier ensemble sont refusés'
+
+    # Avant le tag, avec de faux git et gh : ce qui est venu depuis le dernier essai se dit, et -Commit arrête tout quand
+    # la branche a bougé. $c est l'appli d'essai de l'étape 6. Le jeu s'arrête à la lecture de la version.
+    $tete = 'a' * 40
+    function Jouer-AvantLeTag([string]$nom, [hashtable]$reglages) {
+        foreach ($n in 'Verifier', 'Comparer-AvecLEssai', 'Poser-Tag') {
+            $f = $arbre.Find({ param($noeud) $noeud -is [Management.Automation.Language.FunctionDefinitionAst] -and $noeud.Name -eq $n }, $true)
+            if ($null -ne $f) { . ([scriptblock]::Create($f.Extent.Text)) }
+        }
+        function Lire-Version { throw 'suite' }
+        function Lancer {
+            $demande = $args[1] -join ' '
+            if ($demande -match 'workflow_dispatch') { return , @($reglages['Blancs'] | Where-Object { $_ }) }
+            if ($demande -match '^tag --list') { return , @($reglages['Essais'] | Where-Object { $_ }) }
+            if ($demande -match '^rev-list -n 1 (.+)') { return , @("commit-de-$($Matches[1])") }
+            if ($demande -match '^rev-list --count (.+)\.\.') { if ($reglages['Depuis'].ContainsKey($Matches[1])) { return , @("$($reglages['Depuis'][$Matches[1]])") } else { return $null } }
+            if ($demande -match 'default_branch|--abbrev-ref') { return , @('main') }
+            if ($demande -match '^rev-parse') { return , @($tete) }
+            return , @()
+        }
+        Set-Variable -Name racine -Value $c
+        Set-Variable -Name tag -Value 'v1.4.0'
+        Set-Variable -Name essai -Value ([bool]$reglages['Essai'])
+        Set-Variable -Name Commit -Value "$($reglages['Commit'])"
+        try {
+            if ($nom -eq 'essai') { return (Comparer-AvecLEssai 'essai/essai' 'main' $tete 3>&1 6>&1 | Out-String) -replace '\s+', ' ' }
+            Poser-Tag 'essai/essai' 5 6>$null
+        }
+        catch { return $_.Exception.Message }
+    }
+    Verifier ((Jouer-AvantLeTag 'essai' @{ Blancs = @('b1'); Depuis = @{ b1 = 0 } }) -match 'ok ce commit est celui du dernier essai') 'le commit de l''essai à blanc se reconnaît'
+    Verifier ((Jouer-AvantLeTag 'essai' @{ Blancs = @('b1'); Depuis = @{ b1 = 2 } }) -match '2 commit\(s\) depuis le dernier essai.*git log --oneline b1\.\.a+') 'deux commits venus depuis l''essai à blanc se disent'
+    Verifier ((Jouer-AvantLeTag 'essai' @{ Blancs = @('b1'); Essais = @('v1.4.0-essai.1', 'v1.4.0-essai.2'); Depuis = @{ b1 = 9; 'commit-de-v1.4.0-essai.1' = 5; 'commit-de-v1.4.0-essai.2' = 1 } }) -match '1 commit\(s\).*commit-de-v1\.4\.0-essai\.2\.\.') 'l''essai le plus proche du tag compte, à blanc ou version d''essai'
+    foreach ($sans in @{ Depuis = @{} }, @{ Blancs = @('inconnu'); Depuis = @{} }) {
+        Verifier ((Jouer-AvantLeTag 'essai' $sans) -match 'Aucun essai trouvé pour v1\.4\.0') 'aucun essai connu : c''est dit'
+    }
+    Verifier ("$(Jouer-AvantLeTag 'essai' @{ Essai = $true; Depuis = @{} })".Trim() -eq '') 'une version d''essai ne se compare à rien'
+    Verifier ((Jouer-AvantLeTag 'tag' @{ Commit = 'aaaaaaa' }) -ceq 'suite') '-Commit : la branche au commit contrôlé passe'
+    Verifier ((Jouer-AvantLeTag 'tag' @{ Commit = 'bbbbbbb' }) -match 'contrôle manqué : main est encore au commit bbbbbbb') '-Commit : une branche qui a bougé arrête tout'
+    Verifier ((Jouer-AvantLeTag 'tag' @{}) -ceq 'suite') 'sans -Commit, rien ne change'
+
     # La publication jouée avec un faux gh, dans un dépôt jetable qui a la forme du modèle (aucun zip d'appli à ouvrir).
     $depotPublie = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-publier-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $copies.Add($depotPublie)
@@ -861,7 +950,7 @@ try {
     $a = Join-Path ([IO.Path]::GetTempPath()) ('aria-modele-essai-appli-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $copies.Add($a)
     foreach ($d in 'tools', '.github') { New-Item -ItemType Directory -Path (Join-Path $a $d) -Force | Out-Null }
-    Copy-Item -LiteralPath (Join-Path $racine 'tools\preparer-version.ps1'), (Join-Path $racine 'tools\verifier-release.ps1'), (Join-Path $racine 'stacks\rust-tauri\tools\version.ps1') -Destination (Join-Path $a 'tools')
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\preparer-version.ps1'), (Join-Path $racine 'tools\verifier-release.ps1'), (Join-Path $racine 'tools\licences-versions.ps1'), (Join-Path $racine 'stacks\rust-tauri\tools\version.ps1') -Destination (Join-Path $a 'tools')
     Copy-Item -LiteralPath (Join-Path $racine '.github\release-notes.md') -Destination (Join-Path $a '.github')
     [IO.File]::WriteAllText((Join-Path $a 'Cargo.toml'), "[workspace.package]`nedition = `"2024`"`nversion = `"0.1.0`"`n")
     [IO.File]::WriteAllText((Join-Path $a 'Cargo.lock'), "version = 4`n`n[[package]]`nname = `"aria-appli`"`nversion = `"0.1.0`"`n`n[[package]]`nname = `"autre`"`nversion = `"0.1.0`"`nsource = `"registry`"`n")
@@ -903,6 +992,17 @@ try {
     [IO.File]::WriteAllText((Join-Path $a 'tools\licences-rust.ps1'), '')
     $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 -Montrer | Out-String
     Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'LICENCES-TIERS\.txt \(tools\\licences-rust\.ps1\)' -and $sortie -notmatch 'commande de licences') "appli avec tools\licences-rust.ps1 : la liste des licences est prévue, sans avertissement"
+    # Les versions que LICENCES-TIERS.txt cite pour l'interface et Rust suivent aussi, annoncées avant d'être écrites.
+    New-Item -ItemType Directory -Path (Join-Path $a 'interface') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $a 'interface\package-lock.json'), $paquetsEssai)
+    [IO.File]::WriteAllText((Join-Path $a 'rust-toolchain.toml'), "[toolchain]`nchannel = `"1.100.0`"`n")
+    [IO.File]::WriteAllText((Join-Path $a 'LICENCES-TIERS.txt'), "Licences`r`n$citeesEssai")
+    git -C $a add -A
+    git -C $a -c user.name=essai -c user.email=essai@example.invalid -c commit.gpgsign=false commit --quiet -m licences
+    $sortie = & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 -Montrer | Out-String
+    Verifier ($sortie -match 'LICENCES-TIERS\.txt \(Svelte 5\.59\.2 devient 5\.61\.0\)' -and -not (git -C $a status --porcelain)) "appli : -Montrer annonce les versions citées qui changeraient"
+    & $hote -NoProfile -ExecutionPolicy Bypass -File $preparerAppli -Version 0.3.0-essai.1 | Out-Host
+    Verifier ($LASTEXITCODE -eq 0 -and (Texte $a 'LICENCES-TIERS.txt') -ceq "Licences`r`n$corrigeesEssai") "appli : la préparation met les versions citées à jour"
 
     Write-Host "`n12. publier.ps1 contrôle le contenu du zip"
     $fonction = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Verifier-Zip' }, $true)

@@ -17,6 +17,7 @@ const COMPARAISON_REFUSEE = "« 2026-11-29_07-30-12_1.json » n'est pas une sauv
 const DEMARRAGE_REFUSE = "le démarrage avec Windows n'a pas pu être changé : Accès refusé. (os error 5)";
 const REGLAGES_REFUSES = `réglages non enregistrés : écriture de ${DOSSIER}\\reglages.json : Espace insuffisant sur le disque. (os error 112)`;
 const REPONSE_PERDUE = "la réponse n'est pas partie : réessaie";
+const ANNULATION_REFUSEE = 'tâche introuvable : elle est peut-être finie';
 const MISE_A_JOUR_ANNULEE = "mise à jour annulée ; rien n'a changé";
 
 const ANCIENNE = 'socle_apercu_ancienne_version';
@@ -122,6 +123,51 @@ const ESSAIS = [
       await photographier();
       noter(await erreurLue(page, DEMARRAGE_REFUSE));
       noter(si(await demarrer.isChecked(), 'la case reste cochée alors que Windows a refusé'));
+    },
+  },
+  {
+    nom: '« Démarrer avec Windows » changé dans l’assistant rouvert',
+    photo: 'assistant-demarrage-suivi',
+    async jouer({ page, noter, photographier }) {
+      await ouvrirReglagesDeLAssistant(page);
+      await repondre(page, 'socle_regler_demarrage_auto', true);
+      await cliquer(page, dialogue(page).getByLabel('Démarrer avec Windows'));
+      await cliquer(page, bouton(dialogue(page), 'Passer'));
+      await photographier();
+      noter(si(!(await page.getByLabel('Démarrer avec Windows').isChecked()), 'la case des Paramètres garde la valeur d’avant'));
+    },
+  },
+  {
+    nom: 'un bouton qui se grise garde le focus',
+    photo: 'focus-garde',
+    async jouer({ page, noter, photographier }) {
+      const demandes = () => page.evaluate(() => window.banc.appels('socle_chercher_mise_a_jour').length);
+      const devant = () => page.evaluate(() => document.activeElement?.textContent.trim());
+      const nom = 'Vérifier maintenant';
+      await cliquer(page, bouton(page, 'Paramètres'));
+      await fairePatienter(page, 'socle_chercher_mise_a_jour');
+      const verifier = bouton(page, nom);
+      const avant = await demandes();
+      await verifier.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(si(await verifier.isEnabled(), `« ${nom} » se clique deux fois`));
+      noter(si((await devant()) !== nom, `focus perdu pendant la recherche : ${(await devant())?.slice(0, 30)}`));
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(REPOS);
+      noter(si((await demandes()) !== avant + 1, `${(await demandes()) - avant} recherches pour deux appuis`));
+      await page.evaluate(() => window.arreter('recherche impossible'));
+      await page.waitForTimeout(REPOS);
+      noter(si(!(await verifier.isEnabled()), `« ${nom} » reste grisé après la recherche`));
+      noter(si((await devant()) !== nom, 'focus perdu à la fin de la recherche'));
+      // Grisé avant d'avoir le focus, il ne le reçoit pas ; et il le rend dès qu'on le quitte.
+      await fairePatienter(page, 'socle_chercher_mise_a_jour');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(REPOS);
+      await page.keyboard.press('Shift+Tab');
+      noter(si((await devant()) === nom, 'un bouton grisé reçoit le focus'));
     },
   },
   {
@@ -315,6 +361,20 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'annulation d’une tâche refusée',
+    photo: 'annulation-refusee',
+    async jouer({ page, noter, photographier }) {
+      await emettre(page, 'tache', { id: 1, libelle: 'Analyse', detail: 'fichier 3', progression: 0.24, etape: 'en-cours' });
+      await refuser(page, 'socle_annuler_tache', ANNULATION_REFUSEE);
+      const annuler = bouton(page.locator('.tache'), 'Annuler');
+      await cliquer(page, annuler);
+      await photographier();
+      noter(si((await page.getByText(ANNULATION_REFUSEE).count()) === 0, "l'erreur ne se lit pas"));
+      noter(si(!(await annuler.isEnabled()), '« Annuler » reste grisé après un refus'));
+      noter(si((await page.getByText('Annulation demandée…').count()) > 0, "l'annulation refusée est annoncée comme demandée"));
+    },
+  },
+  {
     nom: 'deux champs qui se lisent pareil dans une comparaison',
     photo: 'champs-jumeaux',
     async jouer({ page, noter, photographier }) {
@@ -337,10 +397,10 @@ async function ouvrirReglagesDeLAssistant(page) {
 }
 
 /** Joue chaque essai dans une page neuve, écrit une ligne par résultat, et rend le nombre de problèmes. */
-export async function essayerGestes(navigateur, adresse, captures) {
+export async function essayerGestes(ouvrirPage, adresse, captures) {
   let echecs = 0;
   for (const { nom, photo, suffixe = '', jouer } of ESSAIS) {
-    const page = await navigateur.newPage({ viewport: FENETRE });
+    const page = await ouvrirPage({ viewport: FENETRE });
     page.setDefaultTimeout(PATIENCE);
     const problemes = [];
     page.on('pageerror', (e) => problemes.push(e.message));
