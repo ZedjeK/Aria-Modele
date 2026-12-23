@@ -10,6 +10,8 @@ pub mod canal;
 #[cfg(feature = "carte-graphique")]
 pub mod carte_graphique;
 pub mod commun;
+#[cfg(feature = "corbeille")]
+pub mod corbeille;
 pub mod demarrage;
 pub mod desinstallation;
 pub mod diagnostic;

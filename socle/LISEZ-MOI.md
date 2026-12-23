@@ -33,6 +33,7 @@ Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 | `notifications` | notifications de Windows, réglage `notifications` dans les Paramètres, aucune quand la fenêtre est devant, un clic ramène la fenêtre | disponible |
 | `raccourcis` | raccourcis clavier globaux déclarés par l'appli, modifiables et désactivables dans les Paramètres, conflits signalés | disponible |
 | `droits` | une opération déclarée, lancée seule avec les droits administrateur après l'accord de Windows | disponible |
+| `corbeille` | des fichiers et des dossiers envoyés à la corbeille de Windows, un bilan par élément ; ce qu'elle effacerait pour de bon est refusé | disponible |
 | `reglages-windows` | réglages de Windows changés par l'appli puis rendus : valeur d'origine gardée avant le changement, relue avant d'être oubliée | disponible |
 | `echanges` | service sur la boucle locale pour les autres applis Aria, appel du service d'une autre appli, accord de l'utilisateur pour une action | disponible |
 
@@ -271,6 +272,41 @@ seulement :
 
 La fiche projet la nomme (composants tiers, écritures hors du dossier de données) et dit ce que le pilote pose dans
 Windows.
+
+### Corbeille
+
+```toml
+aria-coeur = { …, features = ["fenetre", "corbeille"] }
+```
+
+Pour envoyer des fichiers et des dossiers à la corbeille de Windows, d'où l'utilisateur les remet en place :
+
+```rust
+#[tauri::command(async)]
+pub fn jeter(etat: State<'_, Etat>, vus: State<'_, Vus>, chemins: Vec<PathBuf>) -> Result<Vec<Envoi>, String> {
+    // L'interface n'est pas de confiance : ne part que ce que l'appli lui a montré.
+    if !chemins.iter().all(|chemin| vus.contient(chemin)) {
+        return Err("cet élément n'est pas dans la liste".to_owned());
+    }
+    Ok(aria_coeur::corbeille::envoyer(&etat.dossier, &chemins))
+}
+```
+
+- **Un bilan par élément**, dans le même ordre : `{ chemin, issue, raison }`, où `issue` vaut `en-corbeille`, `refuse`
+  (avec sa `raison`, en français) ou `perdu`. Un refus n'arrête pas les suivants.
+- **Rien n'est effacé pour de bon.** Windows le fait sans rien dire quand la corbeille est coupée, sur un dossier
+  réseau, ou pour un élément plus gros qu'elle ; pleine, elle efface ses plus anciens éléments. Tout cela est refusé
+  avant d'y toucher, comme ce qui ne se vérifie pas (clé USB, carte mémoire) et un fichier resté en ligne (OneDrive) ;
+  une garde arrête encore Windows pendant l'envoi. Un fichier qui s'avère trop gros malgré tout fait poser à Windows sa
+  propre question : « Non » le garde.
+- **Depuis l'appli, jamais depuis son processus élevé** : ouvert avec le compte d'un administrateur, il remplirait la
+  corbeille de ce compte, où l'utilisateur ne retrouverait rien.
+- **`perdu`** ne doit pas arriver : l'élément n'est plus là, et Windows ne dit pas l'avoir gardé (« Oui » à sa question,
+  par exemple). L'appli le montre.
+- **Un dossier part en entier ou pas du tout** ; un lien part sans sa cible, une page web sans son dossier d'images.
+- **À l'appli** : montrer ce qui va partir et attendre l'accord de l'utilisateur, dire ce qui est resté et pourquoi,
+  dire que la place n'est rendue qu'une fois la corbeille vidée. Le journal, tenu par le module, ne note que des
+  nombres.
 
 ### Réglages de Windows à rendre
 
