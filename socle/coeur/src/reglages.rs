@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use serde_json::map::Entry;
 
 use crate::{Dossier, Erreur, differences, donnees, journal, sauvegardes};
 
@@ -301,6 +302,22 @@ pub(crate) fn tracer_reprise(dossier: &Dossier) -> Result<(), Erreur> {
     donnees::ecrire_entier(&chemin, texte.as_bytes())
 }
 
+/// Ajoute à `fichier` les clés de `defaut` qu'il n'a pas : l'appli y lit déjà ces valeurs, les écrire n'est pas un
+/// changement.
+fn completer(fichier: &mut Value, defaut: Value) {
+    let (Value::Object(fichier), Value::Object(defaut)) = (fichier, defaut) else {
+        return;
+    };
+    for (cle, valeur) in defaut {
+        match fichier.entry(cle) {
+            Entry::Occupied(mut present) => completer(present.get_mut(), valeur),
+            Entry::Vacant(absent) => {
+                absent.insert(valeur);
+            }
+        }
+    }
+}
+
 /// Posé au lancement : les valeurs des réglages de l'appli ne vont pas au journal.
 static PRIVES: AtomicBool = AtomicBool::new(false);
 
@@ -499,7 +516,11 @@ impl Reglages {
             .map_err(|e| Erreur::fichier("préparation de", &chemin, e.into()))?;
         donnees::ecrire_entier(&chemin, texte.as_bytes())?;
         // Le journal dit quels réglages ont changé, avec l'avant et l'après.
-        if let (Some(avant), Ok(apres)) = (avant, serde_json::from_str::<Value>(&texte)) {
+        if let (Some(mut avant), Ok(apres)) = (avant, serde_json::from_str::<Value>(&texte)) {
+            completer(
+                &mut avant,
+                serde_json::to_value(Self::default()).unwrap_or_default(),
+            );
             let differences = if PRIVES.load(Ordering::Relaxed) {
                 differences::entre_sans_les_valeurs_de(&avant, &apres, "appli")
             } else {
@@ -1240,6 +1261,18 @@ mod tests {
             .filter(|o| o.genre == "réglages")
             .map(|o| o.bilan)
             .collect();
+        assert_eq!(lignes, ["notifications : true → false"]);
+    }
+
+    /// Une reprise ne laisse que sa trace dans un fichier neuf : ce qui y manque se lisait déjà à sa valeur d'usine.
+    #[test]
+    fn apres_une_reprise_le_journal_ne_dit_que_le_reglage_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        tracer_reprise(&dossier).unwrap();
+        Reglages::modifier(&dossier, |r| r.notifications = false).unwrap();
+        let lignes: Vec<String> = journal::lire(&dossier).into_iter().map(|o| o.bilan).collect();
         assert_eq!(lignes, ["notifications : true → false"]);
     }
 

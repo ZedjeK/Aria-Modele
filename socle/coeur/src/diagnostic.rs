@@ -259,15 +259,11 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let dossier = Dossier::a(temp.path());
         dossier.preparer().unwrap();
-        // Un fichier écrit à la main ou par un format ancien, sans la clé « appli » : le journal cite alors la section
-        // entière, en une seule différence.
-        std::fs::write(dossier.reglages(), "{\"format\":1}").unwrap();
-        let mut reglages = Reglages::default();
-        reglages
-            .appli
-            .insert("filtre".to_owned(), serde_json::json!("PRIVE-4b2e"));
-        reglages.enregistrer(&dossier).unwrap();
-        assert!(texte(&dossier, &Contexte::default()).contains("appli : (absent)"));
+        // Jusqu'au socle 2.19, le journal citait la section entière, en une seule différence, quand le fichier n'avait pas
+        // la clé « appli ». Ces lignes restent dans les journaux.
+        let ligne = r#"appli : (absent) → {"filtre":"PRIVE-4b2e"}"#;
+        journal::consigner(&dossier, "réglages", ligne);
+        assert!(texte(&dossier, &Contexte::default()).contains("PRIVE-4b2e"));
 
         let masque = texte_sans_reglages_propres(&dossier, &Contexte::default());
         assert!(!masque.contains("PRIVE-4b2e"), "{masque}");
