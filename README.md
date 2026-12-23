@@ -129,8 +129,8 @@ Pour signaler un problème : dans l'appli, page « Journal », bouton « Exporte
 diagnostic ». Le texte copié (version, Windows, réglages, dernières lignes du
 journal) ne contient aucun secret, et le chemin de ton profil Windows y devient
 `%USERPROFILE%`. Relis-le avant de le coller dans le formulaire de bug du dépôt :
-des noms de fichiers que tu as choisis peuvent y figurer. L'appli n'envoie rien
-elle-même.
+le journal ne nomme pas tes fichiers, mais un réglage ou un message d'erreur peut
+en citer un. L'appli n'envoie rien elle-même.
 
 ## Premiers pas
 

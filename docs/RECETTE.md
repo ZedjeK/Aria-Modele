@@ -97,8 +97,8 @@ La mise à jour depuis la version précédente ne s'essaie pas sur une prereleas
 ## Journal, restauration et désinstallation
 
 - [ ] Un réglage changé laisse au journal une ligne qui dit quel champ a changé, et de quoi à quoi.
-- [ ] « Exporter le diagnostic » (page Journal), collé dans un éditeur : ni secret, ni chemin de ton profil, qui y
-  devient `%USERPROFILE%`.
+- [ ] « Exporter le diagnostic » (page Journal), collé dans un éditeur : ni secret, ni nom d'un document que l'appli
+  vient de réécrire ou de restaurer, ni chemin de ton profil, qui y devient `%USERPROFILE%`.
 - [ ] Une sauvegarde se restaure depuis l'interface, après une sauvegarde de l'état actuel ; avant de restaurer, le
   dialogue montre les réglages qui changeraient.
 - [ ] « Désinstaller » retire le démarrage avec Windows, le raccourci et `programme\` (pour une appli élevée en

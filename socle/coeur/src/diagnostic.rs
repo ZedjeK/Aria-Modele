@@ -38,11 +38,14 @@ pub fn texte_sans_reglages_propres(dossier: &Dossier, contexte: &Contexte) -> St
 }
 
 /// Le bilan d'une opération tel que le diagnostic le recopie : une ligne « réglages » qui cite un réglage de l'appli
-/// ne garde pas ses valeurs.
+/// ne garde pas ses valeurs. Jusqu'à la 2.20.0, le socle notait le chemin d'un fichier réécrit ou restauré : il ne sort pas
+/// non plus, dans aucune appli (décision 0022).
 fn bilan_a_recopier<'a>(genre: &str, bilan: &'a str, masquer: bool) -> &'a str {
     // « appli.cle : … » pour une valeur, « appli : … » quand toute la section apparaît.
     if masquer && genre == "réglages" && (bilan.contains("appli.") || bilan.contains("appli : ")) {
         "réglages de l'appli modifiés (masqué)"
+    } else if matches!(genre, "fichiers" | "restauration") && bilan.contains(['\\', '/']) {
+        "un fichier (chemin masqué)"
     } else {
         bilan
     }
@@ -267,6 +270,36 @@ mod tests {
 
         let masque = texte_sans_reglages_propres(&dossier, &Contexte::default());
         assert!(!masque.contains("PRIVE-4b2e"), "{masque}");
+    }
+
+    #[test]
+    fn le_chemin_d_un_document_note_par_un_ancien_socle_ne_sort_pas() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        dossier.preparer().unwrap();
+        // Jusqu'au socle 2.20, le journal donnait le chemin du document. Ces lignes restent dans les journaux.
+        for (genre, bilan) in [
+            ("fichiers", r"D:\Santé\PRIVE-5e7a.md créé"),
+            (
+                "fichiers",
+                r"D:\Santé\PRIVE-5e7a.md réécrit, copie d'avant : 2026-11-21_19-05-00_PRIVE-5e7a.md",
+            ),
+            (
+                "fichiers",
+                r"\\serveur\PRIVE-5e7a.md : 3 ancienne(s) copie(s) retirée(s), 2 gardée(s)",
+            ),
+            (
+                "restauration",
+                r"D:\PRIVE-5e7a.md remis depuis la sauvegarde 2026-11-21_19-05-00_PRIVE-5e7a.md",
+            ),
+            ("fichiers", ".md associé à l'appli"),
+        ] {
+            journal::consigner(&dossier, genre, bilan);
+        }
+        let texte = texte(&dossier, &Contexte::default());
+        assert!(!texte.contains("PRIVE-5e7a"), "{texte}");
+        assert_eq!(texte.matches("un fichier (chemin masqué)").count(), 4, "{texte}");
+        assert!(texte.contains(".md associé à l'appli"), "{texte}");
     }
 
     #[test]

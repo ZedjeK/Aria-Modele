@@ -107,6 +107,39 @@ fn horodatage_de(nom: &str) -> &str {
     nom.get(..19).unwrap_or(nom)
 }
 
+/// Une copie, telle que le journal la nomme : sa date, qui la fait retrouver dans la liste des sauvegardes. La suite de
+/// son nom est celui du fichier, que l'utilisateur a choisi : le journal ne le donne pas (décision 0022).
+pub(crate) fn nom_au_journal(copie: &Path) -> String {
+    let nom = copie.file_name().unwrap_or_default().to_string_lossy();
+    nom.get(..19)
+        .filter(|debut| est_un_horodatage(debut))
+        .map_or_else(|| "sans date".to_owned(), |date| format!("{date}_…"))
+}
+
+/// Des chiffres et des traits, aux places de [`FORME_HORODATAGE`]. Une copie que le socle n'a pas nommée commence
+/// autrement : par le nom du fichier.
+fn est_un_horodatage(texte: &str) -> bool {
+    const PLACES: &[u8] = b"0000-00-00_00-00-00";
+    texte.len() == PLACES.len()
+        && texte.bytes().zip(PLACES).all(|(lu, &place)| {
+            if place == b'0' {
+                lu.is_ascii_digit()
+            } else {
+                lu == place
+            }
+        })
+}
+
+/// Un fichier restauré, tel que le journal le nomme. Seul `reglages.json` garde son nom : l'utilisateur ne l'a pas
+/// choisi, et un retour à d'anciens réglages explique souvent ce qu'un signalement décrit (décision 0022).
+fn fichier_au_journal(dossier: &Dossier, fichier: &Path) -> &'static str {
+    // Les vrais chemins : le registre garde celui du fichier sous une autre forme.
+    match (fs::canonicalize(fichier), fs::canonicalize(dossier.reglages())) {
+        (Ok(fichier), Ok(reglages)) if fichier == reglages => donnees::FICHIER_REGLAGES,
+        _ => "un fichier",
+    }
+}
+
 /// Le registre des copies ; vide s'il manque ou ne se lit pas.
 fn lire_index(dossier: &Path) -> Index {
     donnees::lire_registre(&dossier.join(INDEX), None).unwrap_or_default()
@@ -254,8 +287,9 @@ pub fn restaurer(dossier: &Dossier, nom: &str) -> Result<PathBuf, String> {
         dossier,
         "restauration",
         &format!(
-            "{} remis depuis la sauvegarde {nom}",
-            donnees::chemin_lisible(&origine)
+            "{} remis depuis la sauvegarde {}",
+            fichier_au_journal(dossier, &origine),
+            nom_au_journal(&copie)
         ),
     );
     Ok(origine)
@@ -631,6 +665,53 @@ mod tests {
         for nom in ["../reglages.json", INDEX, "absente.txt", "orpheline.txt"] {
             assert!(restaurer(&dossier, nom).is_err(), "{nom}");
         }
+    }
+
+    #[test]
+    fn le_journal_ne_garde_d_une_copie_que_sa_date() {
+        let nom = |copie: &str| nom_au_journal(&Path::new("sauvegardes").join(copie));
+        assert_eq!(nom("2026-11-21_19-05-00_notes.md"), "2026-11-21_19-05-00_…");
+        assert_eq!(nom("2026-11-21_19-05-00"), "2026-11-21_19-05-00_…");
+        // Le nom d'un document, même quand il ressemble à une date ; le dernier est coupé au milieu d'une lettre.
+        for autre in [
+            "notes.md",
+            "2026-11-21 chez le médecin.md",
+            "2026-11-21_19-05-0x_notes.md",
+            "Mes notes de rentrée.md",
+        ] {
+            assert_eq!(nom(autre), "sans date", "{autre}");
+        }
+    }
+
+    /// Le diagnostic recopie le journal, et se colle dans un signalement public (décision 0022).
+    #[test]
+    fn le_journal_ne_nomme_pas_le_document_restaure() {
+        let (_temp, dossier, notes) = dossier_et_notes("n");
+        let reglages = dossier.reglages();
+        fs::write(&reglages, "{}").unwrap();
+        // Une copie que le socle n'a pas nommée : elle ne commence pas par une date.
+        let sans_date = dossier
+            .sauvegardes()
+            .join("Lettre au médecin, 21 novembre 2026.md");
+        fs::write(&sans_date, "n").unwrap();
+        noter_origine(&dossier.sauvegardes(), &sans_date, &notes);
+        let copies = [
+            copie_au(&dossier, &notes, 1),
+            sans_date,
+            copie_au(&dossier, &reglages, 2),
+        ];
+        for copie in &copies {
+            restaurer(&dossier, &copie.file_name().unwrap().to_string_lossy()).unwrap();
+        }
+        let bilans: Vec<String> = journal::lire(&dossier).into_iter().map(|o| o.bilan).collect();
+        assert_eq!(
+            bilans,
+            [
+                "un fichier remis depuis la sauvegarde 2026-11-01_19-05-00_…",
+                "un fichier remis depuis la sauvegarde sans date",
+                "reglages.json remis depuis la sauvegarde 2026-11-02_19-05-00_…",
+            ]
+        );
     }
 
     #[test]

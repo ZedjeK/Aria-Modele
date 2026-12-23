@@ -32,6 +32,8 @@ const GENRE: &str = "fichiers";
 /// lui est propre : ses droits, ses flux attachés, sa date de création, ses attributs. Renvoie le chemin de la copie,
 /// `None` pour un fichier nouveau.
 ///
+/// Le journal note l'opération et la date de la copie, jamais le nom ni le dossier du fichier (décision 0022).
+///
 /// Windows fait cet échange en deux temps. Si le courant se coupe entre les deux, un très court instant, le document manque
 /// sous son nom : la copie se restaure depuis le Journal. Un fichier du dossier de données se remplace d'un seul geste.
 ///
@@ -47,13 +49,11 @@ pub fn reecrire(dossier: &Dossier, chemin: &Path, contenu: &[u8]) -> Result<Opti
     };
     donnees::reecrire_a_sa_place(dossier, chemin, contenu)?;
     let bilan = match &copie {
-        Some(c) => format!(
-            "{} réécrit, copie d'avant : {}",
-            chemin.display(),
-            c.file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        Some(copie) => format!(
+            "un fichier réécrit, copie d'avant : {}",
+            sauvegardes::nom_au_journal(copie)
         ),
-        None => format!("{} créé", chemin.display()),
+        None => "un fichier créé".to_owned(),
     };
     journal::consigner(dossier, GENRE, &bilan);
     Ok(copie)
@@ -75,8 +75,7 @@ pub fn reecrire_en_gardant(
         let retirees = sauvegardes::elaguer(dossier, chemin, garder);
         if retirees > 0 {
             let bilan = format!(
-                "{} : {retirees} ancienne(s) copie(s) retirée(s), {garder} gardée(s)",
-                chemin.display()
+                "un fichier réécrit : {retirees} ancienne(s) copie(s) retirée(s), {garder} gardée(s)"
             );
             journal::consigner(dossier, GENRE, &bilan);
         }
@@ -549,6 +548,32 @@ mod tests {
         }
         assert_eq!(std::fs::read(&fichier).unwrap(), b"5");
         assert_eq!(sauvegardes::lister(&dossier).len(), 2);
+    }
+
+    /// Le diagnostic recopie le journal, et se colle dans un signalement public (décision 0022).
+    #[test]
+    fn le_journal_ne_nomme_pas_le_document() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        dossier.preparer().unwrap();
+        let fichier = temp.path().join("Lettre au médecin.md");
+        let ecrire = |texte: &str| {
+            let copie = reecrire_en_gardant(&dossier, &fichier, texte.as_bytes(), NonZeroUsize::MIN).unwrap();
+            copie.map(|c| c.file_name().unwrap().to_string_lossy()[..19].to_owned())
+        };
+        assert_eq!(ecrire("1"), None);
+        let premiere = ecrire("2").unwrap();
+        let seconde = ecrire("3").unwrap();
+        let bilans: Vec<String> = journal::lire(&dossier).into_iter().map(|o| o.bilan).collect();
+        assert_eq!(
+            bilans,
+            [
+                "un fichier créé".to_owned(),
+                format!("un fichier réécrit, copie d'avant : {premiere}_…"),
+                format!("un fichier réécrit, copie d'avant : {seconde}_…"),
+                "un fichier réécrit : 1 ancienne(s) copie(s) retirée(s), 1 gardée(s)".to_owned(),
+            ]
+        );
     }
 
     #[test]
