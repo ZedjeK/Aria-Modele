@@ -7,7 +7,8 @@ Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace pa
 
 Vingt-deux scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
-     release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
+     release donne le zip, à plat si tools\zip-a-plat.txt le déclare, et les fichiers en plus que déclare
+     tools\release-en-plus.txt ;
   2. un port déjà pris est refusé, sans rien modifier ;
   3. un arbre de travail modifié est refusé, sans rien modifier, et de même quand cargo ou npm manque ; un arrêt
      après le premier changement dit comment tout annuler ;
@@ -32,8 +33,8 @@ Vingt-deux scénarios, les six premiers, le neuvième et le onzième chacun dans
       n'est écrit avec -Montrer ni sur un dépôt modifié ; des licences qu'il ne sait pas régénérer se disent ;
       une appli neuve prépare la version qu'elle porte déjà ;
   12. publier.ps1 refuse un zip qui ne contient pas exactement ce que dit fichiers.txt, aux chemins que l'appli
-      déclare en plus (tools\zip-en-plus.txt) près, et un brouillon dont les fichiers joints ne sont pas ceux que
-      déclare tools\release-en-plus.txt ;
+      déclare en plus (tools\zip-en-plus.txt) près, un zip à plat que l'appli ne déclare pas (tools\zip-a-plat.txt),
+      et un brouillon dont les fichiers joints ne sont pas ceux que déclare tools\release-en-plus.txt ;
   13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub, et le dit quand elle ne tient pas ;
   14. icone.ps1 rend avec Edge, à défaut avec Google Chrome ou Brave ;
   15. proteger-depot.ps1 propose le droit d'Actions à ouvrir des PR, sans toucher au reste du réglage, et -Oui
@@ -266,6 +267,16 @@ try {
     Remove-Item -LiteralPath $listeEnPlus -Force
     & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null
     Verifier (-not (Test-Path -LiteralPath $joints)) "sans release-en-plus.txt, rien n'est joint"
+
+    # Un zip à plat (tools\zip-a-plat.txt) : les mêmes fichiers, à la racine du zip.
+    $declarationAPlat = Join-Path $c 'tools\zip-a-plat.txt'
+    [IO.File]::WriteAllText($declarationAPlat, "L'ancienne version ne lit que la racine du zip.`n")
+    & (Join-Path $c 'tools\empaqueter.ps1') | Out-Null
+    $extrait = Join-Path $c '.work\extrait-a-plat'
+    Expand-Archive -LiteralPath $zip -DestinationPath $extrait
+    $contenu = @(Get-ChildItem -LiteralPath $extrait -Name | Sort-Object)
+    Verifier (($contenu -join ',') -eq 'Aria-Essai.txt,BUILDINFO.txt,fichiers.txt,LICENCES-TIERS.txt') "zip-a-plat.txt : les mêmes fichiers, sans dossier ($($contenu -join ','))"
+    Remove-Item -LiteralPath $declarationAPlat -Force
 
     # La vitrine voulue se lit dans la fiche, sans GitHub : description = promesse, site = dernière version, sujets du
     # socle puis ceux de la fiche. Un sujet invalide arrête le script.
@@ -1035,14 +1046,25 @@ try {
     $controle = $fonction.Extent.Text -replace '(?m)^(\s*)Verifier ', '$1Verifier-Publier '
     . ([scriptblock]::Create($controle))
     # Un cas : son nom, ce que dit fichiers.txt, s'il doit être accepté, les fichiers rangés en plus dans le dossier du
-    # zip (chemins relatifs), et ce que l'appli en déclare.
+    # zip (chemins relatifs), et ce que l'appli en déclare. Au besoin : Racine, le zip est à plat ; Raison, l'appli le
+    # déclare à plat ; Chemin, une entrée ajoutée telle quelle au zip ; Refus, le contrôle qui doit l'arrêter.
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $cas = @(
         @{ Nom = 'complet'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @(); Declare = @() },
         @{ Nom = 'manquant'; Liste = @('Aria-Essai.exe', 'absent.dll'); Ok = $false; EnPlus = @(); Declare = @() },
         @{ Nom = 'en-trop'; Liste = @(); Ok = $false; EnPlus = @(); Declare = @() },
         @{ Nom = 'declare'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @('app/__init__.py'); Declare = @('app/__init__.py') },
         @{ Nom = 'non-declare'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py'); Declare = @() },
-        @{ Nom = 'autre-chemin'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py', 'app/autre.py'); Declare = @('app/__init__.py') }
+        @{ Nom = 'autre-chemin'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py', 'app/autre.py'); Declare = @('app/__init__.py') },
+        @{ Nom = 'a-plat'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @(); Declare = @(); Racine = $true; Raison = 'essai' },
+        @{ Nom = 'a-plat-non-declare'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @(); Declare = @(); Racine = $true; Refus = 'un seul dossier' },
+        @{ Nom = 'declare-a-plat-mais-range'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @(); Declare = @(); Raison = 'essai'; Refus = 'à plat' },
+        @{ Nom = 'a-plat-manquant'; Liste = @('Aria-Essai.exe', 'absent.dll'); Ok = $false; EnPlus = @(); Declare = @(); Racine = $true; Raison = 'essai'; Refus = 'rien ne manque' },
+        @{ Nom = 'a-plat-en-trop'; Liste = @(); Ok = $false; EnPlus = @(); Declare = @(); Racine = $true; Raison = 'essai'; Refus = 'rien en plus' },
+        @{ Nom = 'a-plat-declare'; Liste = @('Aria-Essai.exe'); Ok = $true; EnPlus = @('app/__init__.py'); Declare = @('app/__init__.py'); Racine = $true; Raison = 'essai' },
+        @{ Nom = 'a-plat-sous-dossier'; Liste = @('Aria-Essai.exe'); Ok = $false; EnPlus = @('app/__init__.py'); Declare = @(); Racine = $true; Raison = 'essai'; Refus = 'à plat' },
+        @{ Nom = 'qui-sort'; Liste = @('Aria-Essai.exe', 'dehors.txt'); Ok = $false; EnPlus = @(); Declare = @(); Chemin = '../dehors.txt'; Refus = 'un seul dossier' },
+        @{ Nom = 'a-plat-qui-sort'; Liste = @('Aria-Essai.exe', 'dehors.txt'); Ok = $false; EnPlus = @(); Declare = @(); Racine = $true; Raison = 'essai'; Chemin = '../dehors.txt'; Refus = 'à plat' }
     )
     foreach ($c in $cas) {
         $dossierZip = Join-Path $a "zip-$($c.Nom)\Aria-Essai-1.0.0"
@@ -1054,14 +1076,25 @@ try {
             New-Item -ItemType Directory -Path (Split-Path -Parent $cible) -Force | Out-Null
             [IO.File]::WriteAllText($cible, 'en plus')
         }
-        $zip = Join-Path $a "$($c.Nom).zip"
-        Compress-Archive -LiteralPath $dossierZip -DestinationPath $zip
+        $zip = "$dossierZip.zip"
+        if ($c['Racine']) { Compress-Archive -Path (Join-Path $dossierZip '*') -DestinationPath $zip }
+        else { Compress-Archive -LiteralPath $dossierZip -DestinationPath $zip }
+        if ($c['Chemin']) {
+            $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Update)
+            try { $null = $archive.CreateEntry($c['Chemin']) } finally { $archive.Dispose() }
+        }
+        $forme = @{}
+        if ($c['Raison']) { $forme['aPlat'] = $c['Raison'] }
         $accepte = $true
+        $dit = ''
+        $extrait = ''
         # Comme sous « publier.ps1 -Publier -WhatIf », qui doit contrôler autant.
         $WhatIfPreference = $true
-        try { $null = Verifier-Zip $zip (Join-Path $a "contenu-$($c.Nom)") ([string[]]$c.Declare) } catch { $accepte = $false; Write-Host "  $($_.Exception.Message)" }
+        try { $extrait = @(Verifier-Zip $zip (Join-Path $a "contenu-$($c.Nom)") ([string[]]$c.Declare) @forme)[-1] }
+        catch { $accepte = $false; $dit = $_.Exception.Message; Write-Host "  $dit" }
         $WhatIfPreference = $false
-        Verifier ($accepte -eq $c.Ok) "zip $($c.Nom) : $(if ($c.Ok) { 'accepté' } else { 'refusé' })"
+        Verifier ($accepte -eq $c.Ok -and $dit -like "*$($c['Refus'])*") "zip $($c.Nom) : $(if ($c.Ok) { 'accepté' } else { 'refusé' })"
+        if ($c.Ok) { Verifier ($extrait -and (Test-Path -LiteralPath $extrait -PathType Leaf)) "zip $($c.Nom) : son exe est extrait, à essayer" }
         if ($c.Nom -eq 'declare') {
             Verifier (-not (Test-Path -LiteralPath (Join-Path $a 'contenu-declare\__init__.py'))) 'zip declare : le fichier déclaré en plus n''est pas extrait'
         }
@@ -1099,6 +1132,70 @@ try {
         $refuse = $false
         try { $null = Lire-ZipEnPlus $fichierEnPlus } catch { $refuse = $true }
         Verifier $refuse "zip-en-plus.txt : « $mauvais » est refusé"
+    }
+
+    # Le fichier tools\zip-a-plat.txt : il déclare un zip à plat, et dit pourquoi.
+    $lecture = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Lire-ZipAPlat' }, $true)
+    Verifier ($null -ne $lecture) 'publier.ps1 lit tools\zip-a-plat.txt'
+    if ($null -ne $lecture) {
+        . ([scriptblock]::Create($lecture.Extent.Text))
+        $fichierAPlat = Join-Path $a 'zip-a-plat.txt'
+        Verifier ((Lire-ZipAPlat $fichierAPlat) -ceq '') 'zip-a-plat.txt absent : le zip a un dossier'
+        [IO.File]::WriteAllText($fichierAPlat, "# L'ancienne version`r`nne lit que la racine du zip.`r`n")
+        Verifier ((Lire-ZipAPlat $fichierAPlat) -ceq "L'ancienne version ne lit que la racine du zip.") 'zip-a-plat.txt : la raison se lit sur une ligne'
+        foreach ($vide in '', " `r`n#`r`n") {
+            [IO.File]::WriteAllText($fichierAPlat, $vide)
+            $refus = ''
+            try { $null = Lire-ZipAPlat $fichierAPlat } catch { $refus = $_.Exception.Message }
+            Verifier ($refus -like '*pourquoi*') 'zip-a-plat.txt sans raison : refusé, et le refus la demande'
+        }
+    }
+
+    # La publication d'une appli, jouée avec un faux gh : ce que ses outils déclarent est bien lu. Renvoie l'exe essayé,
+    # puis « publiée », ou le refus.
+    function Jouer-PublicationAppli([string]$zipLivre, [string]$raison) {
+        $dits = New-Object Collections.Generic.List[string]
+        $appli = Join-Path $a ('publication-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $outils = Join-Path $appli 'tools'
+        New-Item -ItemType Directory -Path $outils -Force | Out-Null
+        if ($raison) { [IO.File]::WriteAllText((Join-Path $outils 'zip-a-plat.txt'), $raison) }
+        foreach ($nom in 'Verifier', 'Juger-Release', 'Verifier-ListeJointe', 'Lire-ZipEnPlus', 'Lire-ZipAPlat', 'Verifier-Zip', 'Publier-Release') {
+            $f = $arbre.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nom }, $true)
+            if ($null -ne $f) { . ([scriptblock]::Create($f.Extent.Text.Replace('$PSScriptRoot', '$outils'))) }
+        }
+        function Lire-Release {
+            $joints = @('Aria-Essai-1.0.0.zip', 'Aria-Essai-1.0.0.zip.sha256' | ForEach-Object { [pscustomobject]@{ name = $_ } })
+            [pscustomobject]@{ draft = $dits -notcontains 'publiée'; prerelease = $false; assets = $joints; html_url = '' }
+        }
+        function Confirmer-Version { return $true }
+        function Essayer-Exe { $dits.Add((Split-Path -Leaf $args[0])) }
+        Set-Item -Path function:Start-Sleep -Value { }
+        function Lancer {
+            $demande = $args[1]
+            if ($demande[1] -eq 'download') {
+                $recu = Join-Path $demande[[Array]::IndexOf($demande, '--dir') + 1] 'Aria-Essai-1.0.0.zip'
+                Copy-Item -LiteralPath $zipLivre -Destination $recu
+                [IO.File]::WriteAllText("$recu.sha256", (Get-FileHash -LiteralPath $recu -Algorithm SHA256).Hash)
+            }
+            elseif ($demande[1] -eq 'edit') { $dits.Add('publiée') }
+            elseif ($demande[0] -eq 'api') { 'v1.0.0' }
+        }
+        Set-Variable -Name Version -Value '1.0.0'
+        Set-Variable -Name racine -Value $appli
+        Set-Variable -Name tag -Value 'v1.0.0'
+        Set-Variable -Name essai -Value $false
+        Set-Variable -Name AttendreChecks -Value $false
+        try { Publier-Release 'essai/Aria-Essai' $false $false 6>$null }
+        catch { $dits.Add("refus : $($_.Exception.Message)") }
+        return $dits -join ' | '
+    }
+    $zipRange = Join-Path $a 'zip-complet\Aria-Essai-1.0.0.zip'
+    $zipAPlat = Join-Path $a 'zip-a-plat\Aria-Essai-1.0.0.zip'
+    foreach ($joue in @(@($zipRange, '', '\AAria-Essai\.exe \| publiée\z', 'une appli publie son zip rangé dans un dossier'),
+            @($zipAPlat, "L'ancienne version ne lit que la racine du zip.", '\AAria-Essai\.exe \| publiée\z', 'une appli publie le zip à plat que déclarent ses outils'),
+            @($zipAPlat, '', '\Arefus : .*un seul dossier', 'sans déclaration, son zip à plat ne se publie pas'))) {
+        $dit = Jouer-PublicationAppli $joue[0] $joue[1]
+        Verifier ($dit -match $joue[2]) "$($joue[3]) ($dit)"
     }
 
     Write-Host "`n13. icone.ps1 écrit toute la promesse sur l'aperçu GitHub"
