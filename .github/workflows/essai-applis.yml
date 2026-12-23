@@ -2,7 +2,8 @@
 # version ne le publie (tools\essayer-appli.ps1). Il tourne sur les PR qui montent la version ou une dépendance du socle ;
 # à la main, sur n'importe quelle branche : gh workflow run "Essai des applis" --ref <branche>
 #
-# Il ne fait que lire les dépôts des applis. Son check n'est pas exigé pour fusionner : il se lit avant le tag.
+# Il ne fait que lire les dépôts des applis. Son check n'est pas exigé pour fusionner : tools\publier.ps1 dit son
+# résultat avant le tag.
 # Fichier du dépôt modèle seulement : init.ps1 le supprime dans l'appli créée.
 name: Essai des applis
 

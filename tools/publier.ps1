@@ -20,7 +20,8 @@ GitHub, version du dépôt égale à -Version, notes de version complètes, tag 
 « tests » réussi sur le commit. Les cases « Avant le tag » de docs/RECETTE.md sont rappelées : le script ne peut pas
 les vérifier, c'est à toi. Le tag est posé sur ce commit, écrit en entier ; il n'est jamais déplacé ni supprimé.
 Ce que ce commit a de plus que le dernier essai (à blanc, ou version d'essai) est listé : le tag le ferait sortir sans
-que personne l'ait essayé. Avec -Commit, une branche qui a bougé depuis le commit donné arrête tout.
+que personne l'ait essayé. Dans le dépôt modèle, c'est le résultat du workflow « Essai des applis » sur ce contenu qui
+est dit. Avec -Commit, une branche qui a bougé depuis le commit donné arrête tout.
 
 Une lecture de GitHub qui échoue sans refus de sa part (coupure, délai, erreur 5xx) est refaite trois fois, de plus en
 plus espacée. Un geste qui écrit (tag, push, publication) n'est jamais refait seul. Suivi coupé après le push : relance
@@ -219,11 +220,33 @@ function Lire-CommitDuTag([string]$depot) {
     return $objet.sha
 }
 
+# Le modèle ne livre pas d'exe : son essai, ce sont les applis qui passent leurs contrôles avec lui (workflow « Essai des
+# applis »). Il vaut pour ce commit s'il a porté sur le même contenu : celui de la PR de version compte, une fois
+# fusionnée. Ne refuse jamais : une appli peut échouer pour une raison à elle, c'est à toi d'en juger.
+function Lire-EssaiDuSocle([string]$depot, [string]$branche, [string]$sha) {
+    if (-not (Test-Path -LiteralPath (Join-Path $racine '.github\workflows\essai-applis.yml') -PathType Leaf)) { return }
+    $contenu = (Lancer git @('rev-parse', "$sha^{tree}"))[0]
+    $adresse = "repos/$depot/actions/workflows/essai-applis.yml/runs?per_page=10"
+    $champs = '.workflow_runs[] | [.head_sha, .status, .conclusion, .html_url] | @tsv'
+    $manque = $null
+    foreach ($ligne in (Lancer gh @('api', $adresse, '--jq', $champs) -Lecture -SiAbsent)) {
+        $tete, $etat, $conclusion, $page = $ligne -split "`t"
+        if ((Lancer gh @('api', "repos/$depot/git/commits/$tete", '--jq', '.tree.sha') -Lecture)[0] -ne $contenu) { continue }
+        if ($conclusion -eq 'success') { Verifier $true "les applis passent leurs contrôles avec ce socle : $page"; return }
+        # Un essai annulé ou manqué puis relancé : une réussite sur ce contenu, plus ancienne ou plus récente, suffit.
+        if (-not $manque) { $manque = "$(if ($etat -eq 'completed') { "a fini par « $conclusion »" } else { "n'est pas fini" }) : $page" }
+    }
+    if ($manque) { Write-Warning "L'essai des applis avec ce socle $manque"; return }
+    Write-Warning ("Aucun essai des applis avec ce socle, et une version publiée ne se reprend pas. Pour le lancer : " +
+        "gh workflow run `"Essai des applis`" --ref $branche")
+}
+
 # Ce que le tag ferait sortir sans que personne l'ait essayé : les commits venus après le dernier essai à blanc, ou après
-# la dernière version d'essai de ce numéro. Le modèle ne livre pas d'exe, et une version d'essai est elle-même l'essai :
-# rien à comparer. Ne refuse jamais : une PR de documentation ne demande pas un nouvel essai, c'est à toi d'en juger.
+# la dernière version d'essai de ce numéro. Une version d'essai est elle-même l'essai : rien à comparer. Ne refuse
+# jamais : une PR de documentation ne demande pas un nouvel essai, c'est à toi d'en juger.
 function Comparer-AvecLEssai([string]$depot, [string]$branche, [string]$sha) {
-    if ($essai -or (Test-Path -LiteralPath (Join-Path $racine 'socle\coeur\Cargo.toml'))) { return }
+    if ($essai) { return }
+    if (Test-Path -LiteralPath (Join-Path $racine 'socle\coeur\Cargo.toml')) { Lire-EssaiDuSocle $depot $branche $sha; return }
     if (-not (Test-Path -LiteralPath (Join-Path $racine '.github\workflows\release.yml') -PathType Leaf)) { return }
     $adresse = "repos/$depot/actions/workflows/release.yml/runs?branch=$branche&event=workflow_dispatch&status=success&per_page=1"
     $essayes = New-Object Collections.Generic.List[string]

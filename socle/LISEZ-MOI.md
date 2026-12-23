@@ -1036,6 +1036,7 @@ fonction retirée est d'abord dépréciée dans une version mineure, puis retir�
 Une version publiée ne se reprend pas. Avant qu'elle ne sorte, chaque appli sur le socle (`docs/APPLIS.md`) passe donc
 ses propres contrôles avec lui : types, tests et compilation de l'interface, clippy et tests du Rust. Le workflow
 « Essai des applis » le fait sur la PR qui monte la version ou une dépendance du socle, et à la demande :
-`gh workflow run "Essai des applis" --ref <branche>`. Son check n'est pas exigé : il se lit avant le tag.
-`.\tools\essayer-appli.ps1 -Appli <clone>` essaie une seule appli sur ce poste, dans une copie jetable ; `-Garder` la
-laisse, pour chercher la cause d'un échec. Un contrôle qui échouait déjà avec le socle épinglé se dit, et ne compte pas.
+`gh workflow run "Essai des applis" --ref <branche>`. Son check n'est pas exigé pour fusionner : `publier.ps1` dit son
+résultat avant le tag. `.\tools\essayer-appli.ps1 -Appli <clone>` essaie une seule appli sur ce poste, dans une copie
+jetable ; `-Garder` la laisse, pour chercher la cause d'un échec. Un contrôle qui échouait déjà avec le socle épinglé se
+dit, et ne compte pas.

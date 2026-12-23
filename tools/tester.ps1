@@ -815,7 +815,7 @@ try {
     # la branche a bougé. $c est l'appli d'essai de l'étape 6. Le jeu s'arrête à la lecture de la version.
     $tete = 'a' * 40
     function Jouer-AvantLeTag([string]$nom, [hashtable]$reglages) {
-        foreach ($n in 'Verifier', 'Comparer-AvecLEssai', 'Poser-Tag') {
+        foreach ($n in 'Verifier', 'Lire-EssaiDuSocle', 'Comparer-AvecLEssai', 'Poser-Tag') {
             $f = $arbre.Find({ param($noeud) $noeud -is [Management.Automation.Language.FunctionDefinitionAst] -and $noeud.Name -eq $n }, $true)
             if ($null -ne $f) { . ([scriptblock]::Create($f.Extent.Text)) }
         }
@@ -827,10 +827,13 @@ try {
             if ($demande -match '^rev-list -n 1 (.+)') { return , @("commit-de-$($Matches[1])") }
             if ($demande -match '^rev-list --count (.+)\.\.') { if ($reglages['Depuis'].ContainsKey($Matches[1])) { return , @("$($reglages['Depuis'][$Matches[1]])") } else { return $null } }
             if ($demande -match 'default_branch|--abbrev-ref') { return , @('main') }
+            if ($demande -match 'essai-applis\.yml/runs') { return , @($reglages['Runs'] | Where-Object { $_ }) }
+            if ($demande -match 'git/commits/(\S+)') { return , @($reglages['Contenus'][$Matches[1]]) }
+            if ($demande -match '\^\{tree\}$') { return , @('ce-contenu') }
             if ($demande -match '^rev-parse') { return , @($tete) }
             return , @()
         }
-        Set-Variable -Name racine -Value $c
+        Set-Variable -Name racine -Value $(if ($reglages['Racine']) { $reglages['Racine'] } else { $c })
         Set-Variable -Name tag -Value 'v1.4.0'
         Set-Variable -Name essai -Value ([bool]$reglages['Essai'])
         Set-Variable -Name Commit -Value "$($reglages['Commit'])"
@@ -856,6 +859,23 @@ try {
     $copies.Add($depotPublie)
     New-Item -ItemType Directory -Path (Join-Path $depotPublie 'socle\coeur') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $depotPublie 'socle\coeur\Cargo.toml'), '')
+
+    # Avant le tag du modèle : le dernier essai des applis sur ce même contenu, d'où qu'il vienne.
+    Verifier ("$(Jouer-AvantLeTag 'essai' @{ Racine = $depotPublie; Depuis = @{} })".Trim() -eq '') 'sans workflow « Essai des applis », rien n''est dit'
+    New-Item -ItemType Directory -Path (Join-Path $depotPublie '.github\workflows') -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $depotPublie '.github\workflows\essai-applis.yml'), '')
+    function Juger-EssaiDuSocle([string[]]$runs) {
+        $lignes = @($runs | Where-Object { $_ } | ForEach-Object { $_.Replace(' ', "`t") })
+        Jouer-AvantLeTag 'essai' @{ Racine = $depotPublie; Depuis = @{}; Runs = $lignes; Contenus = @{ pr = 'ce-contenu'; main = 'ce-contenu'; vieux = 'autre' } }
+    }
+    Verifier ((Juger-EssaiDuSocle @('vieux completed failure u1', 'pr completed success u2')) -match 'ok les applis passent leurs contrôles avec ce socle : u2') 'l''essai de la PR de version vaut pour le commit fusionné'
+    Verifier ((Juger-EssaiDuSocle @('main completed cancelled u1', 'pr completed success u2')) -match 'ok .* : u2') 'un essai annulé n''efface pas celui qui a réussi'
+    Verifier ((Juger-EssaiDuSocle @('main completed failure u1')) -match 'a fini par « failure » : u1') 'des applis en échec se disent, sans arrêter le tag'
+    Verifier ((Juger-EssaiDuSocle @('main in_progress  u1')) -match 'n''est pas fini : u1') 'un essai en cours se dit'
+    foreach ($sans in @(), @('vieux completed success u1')) {
+        Verifier ((Juger-EssaiDuSocle $sans) -match 'Aucun essai des applis avec ce socle.*gh workflow run "Essai des applis" --ref main') "$($sans.Count) essai sur un autre contenu : c'est comme aucun, et la commande est donnée"
+    }
+
     # Renvoie les options de chaque écriture demandée à GitHub, puis le refus s'il y en a un.
     function Jouer-Publication([string]$numero, [bool]$brouillon, [bool]$preversion, [hashtable]$reglages = @{}) {
         $dits = New-Object Collections.Generic.List[string]
