@@ -70,6 +70,11 @@ moteur a son propre verrou, que `moteurs::mettre_a_jour` et `moteurs::effacer` p
 écrivent pendant qu'il s'installe. Une version dont l'essai n'a pas abouti n'est ni choisie ni « déjà là » :
 l'installation suivante la retire et recommence.
 
+**Modèles partagés** : `moteurs::declarer_modele` dit que l'appli se sert d'un modèle de `modeles\`, et
+`moteurs::oublier_modele` (socle 2.20.0) qu'elle ne s'en sert plus, quand elle le supprime ou en change ; sinon les
+autres applis la nommeraient toujours. Avant de supprimer un modèle, montre `moteurs::utilisateurs_du_modele` : une
+erreur veut dire qu'on ne sait pas qui s'en sert, pas que personne ne s'en sert.
+
 Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
 l'identité de l'appli.
 L'entrée de `Run` porte le nom de l'exe, et Windows ne distingue pas les majuscules : l'ancienne version d'une
