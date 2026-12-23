@@ -555,21 +555,25 @@ pub fn commande_de_retrait(exe: &Path, processus: u32, dossier_neutre: &Path) ->
 const ESSAIS_RETRAIT: u32 = 20;
 const PAUSE_RETRAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// Le profil de WebView2, renommé le temps de partir.
+const SUFFIXE_A_RETIRER: &str = ".a-retirer";
+
 /// Le dossier de données ne contient-il que le profil que WebView2 a posé pour la fenêtre d'une proposition
 /// d'installation (`cache\webview`), sans programme installé ? Un dossier où l'appli a déjà tourné (réglages,
 /// journal, sauvegardes, secrets, programme installé) n'est jamais dans ce cas, pas plus qu'une appli installée dont
 /// le programme est ailleurs.
 pub fn profil_seul_dans_les_donnees(dossier: &Dossier) -> bool {
-    let seul_dedans = |dans: &Path, nom: Option<&std::ffi::OsStr>| {
-        let noms: Vec<_> = fs::read_dir(dans)
-            .map(|entrees| entrees.flatten().map(|e| e.file_name()).collect())
+    let seulement = |dans: &Path, permis: &[&Path]| {
+        let contenu: Vec<PathBuf> = fs::read_dir(dans)
+            .map(|entrees| entrees.flatten().map(|e| e.path()).collect())
             .unwrap_or_default();
-        noms.len() == 1 && nom.is_some_and(|n| noms.first().is_some_and(|premier| premier == n))
+        !contenu.is_empty() && contenu.iter().all(|c| permis.contains(&c.as_path()))
     };
-    let cache = dossier.cache();
+    let (cache, profil) = (dossier.cache(), dossier.cache_webview());
     !dossier.programme().join(nom_exe()).exists()
-        && seul_dedans(dossier.racine(), cache.file_name())
-        && seul_dedans(&cache, dossier.cache_webview().file_name())
+        && seulement(dossier.racine(), &[&cache])
+        // Un retrait interrompu peut avoir laissé le profil sous son nom de départ.
+        && seulement(&cache, &[&profil, &suffixe(&profil, SUFFIXE_A_RETIRER)])
 }
 
 /// Après « Annuler » à la proposition d'installation : « Annuler ferme l'appli sans rien installer » ne doit rien
@@ -577,12 +581,15 @@ pub fn profil_seul_dans_les_donnees(dossier: &Dossier) -> bool {
 /// le dossier de données, en `essais` essais espacés de `pause`, car WebView2 ferme ses processus un instant après la
 /// fenêtre et garde ses fichiers jusque-là. Vrai si le dossier est parti ; faux s'il n'y avait rien à retirer, ou si un
 /// fichier est resté tenu : le prochain lancement n'en souffre pas.
+///
+/// L'appli peut être relancée pendant ces essais, et l'installation acceptée : rien d'autre que le profil ne part, et
+/// seulement s'il ne sert plus.
 pub fn retirer_le_profil_apres(dossier: &Dossier, essais: u32, pause: std::time::Duration) -> bool {
-    if !profil_seul_dans_les_donnees(dossier) {
-        return false;
-    }
     for essai in 0..essais {
-        if fs::remove_dir_all(dossier.racine()).is_ok() {
+        if !profil_seul_dans_les_donnees(dossier) {
+            return false;
+        }
+        if retirer_le_profil(dossier) {
             return true;
         }
         if essai + 1 < essais {
@@ -590,6 +597,19 @@ pub fn retirer_le_profil_apres(dossier: &Dossier, essais: u32, pause: std::time:
         }
     }
     false
+}
+
+/// Un essai : le profil, puis les dossiers restés vides. Windows refuse de renommer un dossier dont un fichier est
+/// ouvert : le profil d'une fenêtre encore là ne part pas, même en partie.
+fn retirer_le_profil(dossier: &Dossier) -> bool {
+    let profil = dossier.cache_webview();
+    let a_retirer = suffixe(&profil, SUFFIXE_A_RETIRER);
+    supprimer_dossier(&a_retirer);
+    if profil.exists() && fs::rename(&profil, &a_retirer).is_err() {
+        return false;
+    }
+    supprimer_dossier(&a_retirer);
+    fs::remove_dir(dossier.cache()).is_ok() && fs::remove_dir(dossier.racine()).is_ok()
 }
 
 /// [`retirer_le_profil_apres`], avec le court délai de l'appli qui se ferme.
@@ -1000,6 +1020,73 @@ mod tests {
     }
 
     #[cfg(windows)]
+    /// Un fichier du profil, ouvert comme WebView2 le fait : partagé en lecture, en écriture et en suppression.
+    fn ouvrir_le_profil(dossier: &Dossier) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let profil = dossier.cache_webview().join("EBWebView").join("Default");
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(7)
+            .open(profil.join("Preferences"))
+            .unwrap()
+    }
+
+    #[test]
+    fn une_installation_acceptee_juste_apres_un_refus_reste_entiere() {
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        profil_de_la_proposition(&dossier);
+        let ouvert = ouvrir_le_profil(&dossier);
+        let retrait = std::thread::spawn({
+            let dossier = dossier.clone();
+            move || retirer_le_profil_apres(&dossier, 60, Duration::from_millis(50))
+        });
+        // L'exe est relancé et l'installation acceptée, pendant que le retrait du refus réessaie encore.
+        std::thread::sleep(Duration::from_millis(200));
+        fs::create_dir_all(dossier.programme()).unwrap();
+        fs::write(dossier.programme().join(nom_exe()), "exe").unwrap();
+        fs::write(dossier.journal(), "[]").unwrap();
+        drop(ouvert);
+        assert!(!retrait.join().unwrap(), "le retrait renonce");
+        assert!(dossier.programme().join(nom_exe()).is_file());
+        assert!(dossier.journal().is_file());
+    }
+
+    #[test]
+    fn un_retrait_interrompu_se_finit_au_suivant() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        profil_de_la_proposition(&dossier);
+        let profil = dossier.cache_webview();
+        fs::rename(&profil, suffixe(&profil, SUFFIXE_A_RETIRER)).unwrap();
+        profil_de_la_proposition(&dossier);
+        assert!(retirer_le_profil_de_la_proposition(&dossier));
+        assert!(!dossier.racine().exists());
+    }
+
+    #[test]
+    fn le_profil_d_une_fenetre_ouverte_reste_entier() {
+        use std::time::Duration;
+
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path().join(".Aria-Essai"));
+        profil_de_la_proposition(&dossier);
+        let autre = dossier.cache_webview().join("EBWebView").join("Local State");
+        fs::write(&autre, "{}").unwrap();
+        let ouvert = ouvrir_le_profil(&dossier);
+        assert!(!retirer_le_profil_apres(&dossier, 3, Duration::from_millis(10)));
+        assert!(
+            autre.is_file(),
+            "la proposition rouverte se sert de tout le profil"
+        );
+        drop(ouvert);
+        assert!(retirer_le_profil_apres(&dossier, 3, Duration::from_millis(10)));
+        assert!(!dossier.racine().exists());
+    }
+
     #[test]
     fn le_retrait_attend_que_webview2_libere_ses_fichiers() {
         use std::os::windows::fs::OpenOptionsExt;
