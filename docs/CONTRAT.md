@@ -384,8 +384,9 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **Fenêtre de dialogue** (installation, mise à jour, assistant) : fond de l'appli, titre en cyan en haut, encadré
   « À savoir » s'il y a un commentaire, puis les panneaux. La fenêtre elle-même n'est jamais accentuée : le liseré
   accentué va au panneau sur lequel agit le bouton orange. En bas, la ligne d'état, puis les boutons alignés à
-  droite, l'orange en dernier ; « Plus tard » ou « Annuler » en contour discret dans cette rangée. La fenêtre posée
-  sur la page a un cadre à coins coupés au liseré fin.
+  droite, l'orange en dernier ; « Plus tard » ou « Annuler » en contour discret dans cette rangée. Un contenu plus haut
+  que la fenêtre défile entre le titre et cette rangée, qui restent en vue. La fenêtre posée sur la page a un cadre à
+  coins coupés au liseré fin.
 - **Assistant à étapes** : les étapes en encoches, comme les sous-onglets mais non cliquables, avec une coche sur
   celles qui sont faites. L'encadré « À savoir » donne le commentaire de l'étape. Chaque étape a un panneau accentué.
   Le bouton orange va à l'action à faire maintenant (« Installer » tant qu'un élément obligatoire manque), puis

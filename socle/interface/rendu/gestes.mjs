@@ -1,7 +1,8 @@
 // Les gestes du banc de rendu, joués après les mesures de verifier.mjs dans la plus petite fenêtre : ce qui se lit
 // quand le cœur refuse une commande lancée depuis un dialogue, quand une réponse a changé depuis l'ouverture de la page,
-// quand une mise à jour se suit et s'annule, et quand deux éléments portent le même nom. Chaque essai change les
-// réponses simulées (`window.banc`, posé par rendu.ts), fait le geste comme l'utilisateur, puis regarde l'écran.
+// quand un contenu dépasse la fenêtre, quand une mise à jour se suit et s'annule, et quand deux éléments portent le même
+// nom. Chaque essai change les réponses simulées (`window.banc`, posé par rendu.ts), fait le geste comme l'utilisateur,
+// puis regarde l'écran ; sur chaque photo, les boutons d'un dialogue ouvert se voient en entier.
 import { join } from 'node:path';
 
 const FENETRE = { width: 900, height: 600 };
@@ -60,6 +61,20 @@ function erreurLue(page, attendue) {
   }, attendue);
 }
 
+/** Dans la page : les boutons du bas de chaque dialogue ouvert qui ne se voient pas en entier sans défiler. */
+export function boutonsCaches() {
+  return [...document.querySelectorAll('dialog[open] .cadre')].flatMap((cadre) => {
+    const bord = cadre.getBoundingClientRect();
+    const bas = Math.min(bord.bottom, innerHeight);
+    return [...cadre.querySelectorAll('.dedans > .pied button')].flatMap((bouton) => {
+      const r = bouton.getBoundingClientRect();
+      if (r.top >= bord.top && r.bottom <= bas) return [];
+      const place = `${Math.round(r.top)}..${Math.round(r.bottom)} px, cadre jusqu'à ${Math.round(bas)}`;
+      return [`« ${bouton.textContent.trim()} » caché sous le bord du dialogue : ${place}`];
+    });
+  });
+}
+
 /** Le problème à dire si une condition n'est pas remplie, sinon rien. */
 const si = (faux, probleme) => (faux ? [probleme] : []);
 
@@ -110,6 +125,25 @@ const ESSAIS = [
       await page.waitForTimeout(900);
       await photographier();
       noter(si((await dialogue(page).getByText('copie-refermee').count()) > 0, 'le dialogue montre la comparaison de la copie refermée'));
+    },
+  },
+  {
+    nom: 'comparaison plus haute que la fenêtre',
+    photo: 'comparaison-longue',
+    async jouer({ page, noter, photographier }) {
+      const differences = Array.from({ length: 40 }, (_, i) => ({ champ: `champ ${i + 1}`, avant: null, apres: `${i}` }));
+      await repondre(page, 'socle_comparer_sauvegarde', { json: true, differences });
+      await cliquer(page, bouton(page, 'Journal'));
+      await cliquer(page, bouton(page, 'Restaurer'));
+      await photographier();
+      // Sans souris : le contenu se fait défiler jusqu'à sa dernière ligne, au-dessus des boutons.
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('End');
+      await page.waitForTimeout(REPOS);
+      const ligne = await dialogue(page).locator('tbody tr').last().boundingBox();
+      const annuler = await bouton(dialogue(page), 'Annuler').boundingBox();
+      noter(si(!ligne || !annuler || ligne.y + ligne.height > annuler.y, 'au clavier, la fin de la comparaison ne se voit pas'));
+      noter(await page.evaluate(boutonsCaches));
     },
   },
   {
@@ -405,7 +439,10 @@ export async function essayerGestes(ouvrirPage, adresse, captures) {
     const problemes = [];
     page.on('pageerror', (e) => problemes.push(e.message));
     const noter = (trouves) => problemes.push(...trouves);
-    const photographier = () => page.screenshot({ path: join(captures, `geste-${photo}.png`) });
+    const photographier = async () => {
+      await page.screenshot({ path: join(captures, `geste-${photo}.png`) });
+      noter(await page.evaluate(boutonsCaches));
+    };
     try {
       await page.goto(adresse + suffixe);
       await page.waitForSelector('.barre');
