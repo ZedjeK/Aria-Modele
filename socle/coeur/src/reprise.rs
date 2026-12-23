@@ -440,6 +440,23 @@ pub(crate) fn au_lancement(
     ))
 }
 
+/// [`au_lancement`] d'une appli qui s'ouvre avec la session, où aucune boîte ne se montre. Une reprise restée sans fin ne se
+/// dit qu'une fois : elle attend un lancement où l'utilisateur la voit.
+#[cfg(any(feature = "fenetre", test))]
+pub(crate) fn au_lancement_silencieux(
+    dossier: &Dossier,
+    ancien: &Path,
+    sans: &[&str],
+    reprendre: impl FnOnce(&Path, &Dossier, &mut Bilan),
+) {
+    if matches!(etat(dossier), Ok(Etat::SansFin(_))) {
+        let attente = "la fin de la dernière n'est notée nulle part : l'appli le dira quand elle s'ouvrira avec sa fenêtre";
+        journal::consigner(dossier, "reprise", attente);
+    } else {
+        let _ = au_lancement(dossier, ancien, sans, reprendre);
+    }
+}
+
 /// Remplit une copie neuve par `remplir`. Tant qu'elle n'est pas complète, elle porte la marque [`COPIE_EN_COURS`], que
 /// ce processus tient : un arrêt en route la laisse, libre, et le lancement suivant sait que la copie est incomplète.
 fn marquer_en_cours<T>(copie: &Path, remplir: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
@@ -1216,6 +1233,20 @@ mod tests {
         assert_eq!(au_lancement(&dossier, &ancien, &[], jamais), None);
         // Et le ménage ne la fait pas repartir de zéro non plus.
         vider_les_sauvegardes(&dossier);
+        assert_eq!(au_lancement(&dossier, &ancien, &[], jamais), None);
+    }
+
+    #[test]
+    fn une_reprise_coupee_en_route_attend_un_lancement_ou_elle_se_voit() {
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        couper_la_reprise(&dossier, &ancien);
+        au_lancement_silencieux(&dossier, &ancien, &[], jamais);
+        let lignes = lignes_du_journal(&dossier);
+        assert!(lignes[0].contains("n'est notée nulle part"), "{lignes:?}");
+        assert!(au_lancement(&dossier, &ancien, &[], jamais).is_some());
+        // Sans coupure, un lancement silencieux reprend les données comme un autre.
+        let (_t, dossier, ancien) = ancien_avec_une_note();
+        au_lancement_silencieux(&dossier, &ancien, &[], reprendre_la_note);
         assert_eq!(au_lancement(&dossier, &ancien, &[], jamais), None);
     }
 

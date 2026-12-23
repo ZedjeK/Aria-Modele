@@ -22,6 +22,22 @@ pub(crate) use document::ecrire_document;
 #[cfg(not(windows))]
 pub(crate) use self::ecrire_entier as ecrire_document;
 
+/// Réécrit un fichier à sa place. Chez l'utilisateur, [`ecrire_document`] lui garde ce qu'il a en propre. Dans le dossier de
+/// données, aucun fichier n'a rien de tel, et son nom ne reste à aucun moment sans fichier ([`ecrire_entier`]) : une lecture
+/// à cet instant, ou le lancement qui suit une coupure de courant, y verrait des réglages d'usine.
+pub(crate) fn reecrire_a_sa_place(dossier: &Dossier, chemin: &Path, contenu: &[u8]) -> Result<(), Erreur> {
+    // Les vrais chemins : le registre des sauvegardes garde celui-ci sous une autre forme.
+    let dedans = match (fs::canonicalize(chemin), fs::canonicalize(dossier.racine())) {
+        (Ok(fichier), Ok(racine)) => fichier.starts_with(racine),
+        _ => false,
+    };
+    if dedans {
+        ecrire_entier(chemin, contenu)
+    } else {
+        ecrire_document(chemin, contenu)
+    }
+}
+
 /// Un seul document de l'utilisateur se copie et se réécrit à la fois : à prendre avant la copie, à garder jusqu'à la
 /// fin de l'écriture. Le remplacement laisse le nom sans fichier un court instant ; un autre fil y verrait un document
 /// nouveau, et l'écrirait sans copie ni droits.
@@ -351,6 +367,8 @@ pub(crate) fn tenir(fichier: &Path) -> io::Result<fs::File> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use super::*;
 
     #[test]
@@ -434,6 +452,32 @@ mod tests {
         ecrire_entier(&chemin, b"deux").unwrap();
         assert_eq!(fs::read_to_string(&chemin).unwrap(), "deux");
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn un_fichier_de_l_appli_ne_manque_a_aucun_moment_pendant_sa_reecriture() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        fs::write(dossier.reglages(), "avant").unwrap();
+        // La forme que garde le registre des sauvegardes.
+        let reglages = fs::canonicalize(dossier.reglages()).unwrap();
+        let fini = AtomicBool::new(false);
+        let (ecrits, absences) = std::thread::scope(|fils| {
+            let lecteur = fils.spawn(|| {
+                let mut absences = 0;
+                while !fini.load(Ordering::Relaxed) {
+                    absences += u32::from(matches!(reglages.try_exists(), Ok(false)));
+                }
+                absences
+            });
+            let ecrits =
+                (0..200).try_for_each(|_| reecrire_a_sa_place(&dossier, &reglages, "après".as_bytes()));
+            fini.store(true, Ordering::Relaxed);
+            (ecrits, lecteur.join().unwrap())
+        });
+        ecrits.unwrap();
+        assert_eq!(absences, 0, "des lectures sans fichier");
+        assert_eq!(fs::read_to_string(&reglages).unwrap(), "après");
     }
 
     #[test]

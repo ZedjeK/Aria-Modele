@@ -1081,9 +1081,10 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     // les mêmes données.
     if let Some((ancien, reprendre)) = a_reprendre.filter(|_| !proposer && !quitter) {
         let dossier = app.state::<Etat>().dossier.clone();
-        let message = reprise::au_lancement(&dossier, &ancien, reprendre_sans, reprendre);
         // Lancée à l'ouverture de session, l'appli ne coupe pas la session par une boîte de dialogue.
-        if let Some(message) = message.filter(|_| !silencieux) {
+        if silencieux {
+            reprise::au_lancement_silencieux(&dossier, &ancien, reprendre_sans, reprendre);
+        } else if let Some(message) = reprise::au_lancement(&dossier, &ancien, reprendre_sans, reprendre) {
             erreur_fatale::avertir(&message);
         }
     }

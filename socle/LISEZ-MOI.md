@@ -157,8 +157,10 @@ aria-coeur = { …, features = ["fenetre", "fichiers"] }
   et liens suivis : il doit rester sous le chemin accordé. L'appli n'a pas à refaire ce contrôle.
 - **Ce qu'un fichier réécrit garde** : ses droits, ses flux attachés, sa date de création, ses attributs ; un lien reste
   un lien. Là où Windows ne sait pas le faire (FAT, certains partages), ses droits seulement. S'ils ne peuvent pas être
-  gardés, rien n'est écrit et l'erreur le dit. Une copie restaurée depuis le Journal suit la même règle.
-  `donnees::ecrire_entier` n'en fait rien : il est pour les fichiers de l'appli.
+  gardés, rien n'est écrit et l'erreur le dit. Une copie restaurée depuis le Journal suit la même règle. Windows fait
+  l'échange en deux temps : si le courant se coupe entre les deux, le document peut manquer, et sa copie se restaure depuis
+  le Journal. `donnees::ecrire_entier` ne garde rien de tel et se fait d'un seul geste : il est pour les fichiers de
+  l'appli, et `reecrire` s'en sert dans le dossier de données.
 - **Éditeur** : `fichiers::reecrire_en_gardant(dossier, &chemin, octets, garder)` ne garde que les `garder` copies les
   plus récentes de ce fichier ; la fiche de l'appli dit combien. Avec `reecrire`, aucune copie n'est jamais retirée.
 - **Fichiers récents** : une appli à documents déclare `Appli::fichiers_recents()`. Après avoir ouvert un fichier,
@@ -458,7 +460,8 @@ dans `sauvegardes\reprise.json` et dans l'assistant du premier lancement.
 - Un témoin abîmé, ou tenu par un autre programme, ne vaut pas « pas faite ».
 - Une reprise coupée en route (panne, PC éteint) n'est pas recommencée : rien ne dit ce qui avait déjà été repris. Au
   lancement suivant, une boîte et l'assistant disent qu'il peut manquer des données, et où est la copie de l'ancien
-  dossier.
+  dossier. À l'ouverture de session (`--silencieux`), aucune boîte ne se montre : le journal le note, et la boîte attend
+  un lancement qui ouvre la fenêtre.
 - Coupée plus tôt, pendant la copie de l'ancien dossier, elle repart de zéro au lancement suivant, qui retire d'abord la
   moitié de copie. Elle se reconnaît à sa marque, `.aria-copie-en-cours` : sans elle (la copie d'un socle d'avant, un
   dossier de l'appli), rien n'est retiré. Si l'ancien dossier n'est plus là, la moitié reste, et l'assistant le dit.
