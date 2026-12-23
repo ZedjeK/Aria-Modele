@@ -1,7 +1,7 @@
 // Banc de rendu du socle : compile l'appli d'essai (rendu/), la montre dans un navigateur à cinq tailles, de la plus
 // petite fenêtre (900 × 600) au plein écran 2560 × 1440, sur l'Accueil, une page large (Atelier),
 // l'Éditeur (pleine hauteur), le Journal et les Paramètres, et vérifie :
-// - rien ne déborde sur le côté, dialogue « Restaurer » du Journal compris ;
+// - rien ne déborde sur le côté, dialogue « Restaurer » du Journal compris, et ses boutons se voient sans défiler ;
 // - les pages tiennent dans 1100 px, sauf la page large, qui les dépasse quand l'écran le permet ;
 // - la barre de titre reste sur une ligne ;
 // - le chemin et chaque pastille de la barre de titre restent sur une ligne ;
@@ -36,7 +36,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
-import { essayerGestes } from './gestes.mjs';
+import { boutonsCaches, essayerGestes } from './gestes.mjs';
 import { essayerPetitesFenetres } from './petites.mjs';
 
 const ici = import.meta.dirname;
@@ -214,7 +214,7 @@ function mesurer() {
   return problemes;
 }
 
-/** Le dialogue ouvert : tout son cadre, boutons compris, dans la fenêtre, sans défilement sur le côté. */
+/** Le dialogue ouvert : tout son cadre dans la fenêtre, sans défilement sur le côté. Ses boutons : `boutonsCaches`. */
 function mesurerDialogue() {
   const cadre = document.querySelector('dialog[open] .cadre');
   if (!cadre) return ['dialogue introuvable'];
@@ -226,8 +226,8 @@ function mesurerDialogue() {
   const titre = cadre.querySelector('h2').getBoundingClientRect();
   const devant = document.elementFromPoint(titre.left + 40, titre.top + titre.height / 2);
   if (!devant || !cadre.contains(devant)) problemes.push('titre du dialogue caché');
-  const dedans = cadre.querySelector('.dedans');
-  if (dedans && dedans.scrollWidth > dedans.clientWidth + 1) problemes.push('contenu plus large que le dialogue');
+  const zones = [...cadre.querySelectorAll('.dedans, .dedans > .contenu')];
+  if (zones.some((z) => z.scrollWidth > z.clientWidth + 1)) problemes.push('contenu plus large que le dialogue');
   return problemes;
 }
 
@@ -536,7 +536,11 @@ try {
         await page.getByRole('button', { name: 'Restaurer', exact: true }).first().click();
         await page.waitForTimeout(500);
         await page.screenshot({ path: join(captures, `${variante}${largeur}x${hauteur}-restaurer.png`) });
-        const dialogue = [...(await page.evaluate(mesurerDialogue)), ...(await mesurerFocus(page))];
+        const dialogue = [
+          ...(await page.evaluate(mesurerDialogue)),
+          ...(await page.evaluate(boutonsCaches)),
+          ...(await mesurerFocus(page)),
+        ];
         if (dialogue.length === 0) console.log(`  OK     ${variante}${largeur} × ${hauteur}, dialogue`);
         else {
           echecs += dialogue.length;

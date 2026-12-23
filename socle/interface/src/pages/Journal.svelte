@@ -36,7 +36,6 @@
   let restauration = $state(false);
   /** L'erreur du dialogue de restauration : la ligne d'état de la page est cachée derrière lui. */
   let echec = $state('');
-  let zoneEchec = $state<HTMLElement | null>(null);
   let texteDiagnostic = $state<string | null>(null);
   let zoneDiagnostic = $state<HTMLTextAreaElement | null>(null);
 
@@ -86,9 +85,6 @@
       await relire();
     } catch (e) {
       echec = messageErreur(e);
-      // Sous une longue comparaison, une erreur de plusieurs lignes finirait sous le bord de la fenêtre.
-      await tick();
-      zoneEchec?.scrollIntoView({ block: 'nearest' });
     } finally {
       restauration = false;
     }
@@ -203,7 +199,7 @@
       {/if}
     </Panneau>
     {#snippet pied()}
-      <p class="echec" role="status" bind:this={zoneEchec}>{echec}</p>
+      <p class="echec" role="status">{echec}</p>
       <Bouton genre="discret" desactive={restauration} onclick={() => (aRestaurer = null)}>Annuler</Bouton>
       <Bouton genre="principal" desactive={restauration} onclick={() => aRestaurer && void restaurer(aRestaurer)}>
         Restaurer
@@ -291,7 +287,6 @@
     flex: 1;
     min-height: 1.5em;
     margin: 0;
-    scroll-margin-bottom: 24px;
     color: var(--rouge);
     overflow-wrap: anywhere;
   }

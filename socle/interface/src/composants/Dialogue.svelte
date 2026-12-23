@@ -1,6 +1,7 @@
 <!--
   Une fenêtre de dialogue posée sur la page : voile sombre, cadre à coins coupés au liseré fin, titre en cyan, puis le
-  contenu (À savoir, panneaux) et la rangée du bas (ligne d'état, boutons à droite, l'orange en dernier). La fenêtre
+  contenu (À savoir, panneaux) et la rangée du bas (ligne d'état, boutons à droite, l'orange en dernier). Un contenu
+  plus haut que la fenêtre défile entre les deux : le titre et les boutons restent en vue. La fenêtre
   n'est jamais accentuée : le liseré accentué va au panneau sur lequel agit le bouton orange. Échap la ferme ; deux
   dialogues ouverts (la demande d'une autre appli par-dessus un premier), Échap ne ferme que celui de devant.
   Elle s'ouvre en dialogue modal : la page derrière est inerte, et le focus revient d'où il venait à la fermeture.
@@ -56,7 +57,7 @@
   <div class="cadre" tabindex="-1" bind:this={cadre}>
     <div class="dedans">
       <h2 id={idTitre}>{titre}</h2>
-      {@render children()}
+      <div class="contenu">{@render children()}</div>
       <div class="pied">{@render pied()}</div>
     </div>
   </div>
@@ -112,10 +113,29 @@
     flex-direction: column;
     gap: 16px;
     max-height: calc(100vh - 50px);
+    /* En dernier recours : une erreur si longue que la rangée du bas ne tient pas à elle seule dans la fenêtre. */
     overflow-y: auto;
     padding: 24px;
     clip-path: var(--coins);
     background: var(--fond);
+  }
+
+  /* Il va jusqu'aux bords du cadre, et déborde de 4 px en haut et en bas : le contour de focus de ce qu'il contient
+     n'est pas rogné, et sa barre de défilement longe le cadre. */
+  .contenu {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: -4px -24px;
+    padding: 4px 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ligne) transparent;
+  }
+
+  /* Trop haut, il reçoit le focus pour défiler au clavier. Vers l'intérieur : dehors, le cadre rognerait le contour. */
+  .contenu:focus-visible {
+    outline-offset: -2px;
   }
 
   h2 {
