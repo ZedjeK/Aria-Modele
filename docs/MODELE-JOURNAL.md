@@ -6,6 +6,249 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.20.0
+
+Une version qui protège mieux les données de l'utilisateur, laisse suivre et annuler une mise à jour, et apporte des
+briques facultatives. La PR « Monter le socle » suffit pour la crate et le paquet : aucune fonction publique n'est
+retirée, aucune permission n'est à ajouter, et les huit applis au socle passent leurs contrôles avec cette version sans
+changer de code. Les fichiers du socle commun suivent seuls dans une appli dont le workflow de montée a l'étape
+« Fichiers du socle commun » (Aria-Studio, au 23 décembre 2026) ; les autres font une fois le rattrapage décrit plus
+bas. Trois PR relèvent de la sécurité : #432, #454 et #461.
+
+**Dans toutes les applis, sans rien changer :**
+
+- **Réglages et listes** (#450, #452, #468) : un antivirus ou une sauvegarde qui tient un fichier un instant ne fait
+  plus revenir les réglages à leur valeur d'usine, ni disparaître les déclarations des autres applis dans le dossier
+  commun. Le socle relit, puis refuse d'écrire en disant pourquoi. Une valeur illisible de l'appli ne remet plus les
+  autres à leur valeur par défaut, et `reglages.json` est sauvegardé avant que l'appli n'écrive par-dessus.
+- **Documents de l'utilisateur** (#461, #488) : un document réécrit par `fichiers::reecrire`, ou restauré depuis le
+  Journal, garde ses droits d'accès, ses flux attachés et sa date de création ; il prenait jusque-là les droits de son
+  dossier. Restaurer `reglages.json` se fait d'un seul geste : une coupure de courant à cet instant ne laisse plus un
+  fichier absent, lu comme une installation neuve.
+- **Mise à jour** (#464, #478) : le téléchargement montre sa progression et s'annule. Un échec va au Journal, avec sa
+  raison. La version gardée pour revenir en arrière ne part qu'une fois les fichiers remplacés : une mise à jour ratée
+  ne la fait plus perdre. Ce que la nouvelle version ne livre plus quitte le dossier du programme. Une appli élevée en
+  permanence n'a encore ni progression ni « Annuler ».
+- **Téléchargements** (#442, #458) : un fichier déjà arrivé en entier se vérifie sans être redemandé au serveur, et
+  « Annuler » est entendu pendant cette vérification.
+- **Arrêt et relance** (#479, #487) : relancer l'exe d'une appli ouverte ramène sa fenêtre sans rejouer sa préparation.
+  La relance qui finit une mise à jour n'ouvre plus deux versions à la fois, et une appli fermée pendant sa mise à jour
+  reste fermée.
+- **Installation** (#436, signalé par Aria-Atrium et Aria-JDR ; #477, #483) : acceptée juste après un refus, elle reste
+  entière. Ses conseils valent aussi sans icône de notification et sans contrôle de compte de Windows. Un long chemin ne
+  cache plus ses boutons.
+- **Désinstallation** (#439, signalé par Aria-JDR ; #481) : le bilan nomme les dossiers que l'appli garde, et ne
+  conseille plus de supprimer le dossier de données entier quand il en reste. La copie de l'exe s'efface d'elle-même.
+  Dans une appli élevée en permanence, la fenêtre ne se fige plus pendant que Windows demande son accord, et les données
+  ne s'effacent que depuis une appli ouverte d'un double-clic.
+- **Fenêtre** (#433, #448) : elle s'ouvre en entier dans l'écran, même agrandi. Quand l'interface ne s'est pas chargée,
+  la fermer arrête l'appli, même en arrière-plan.
+- **Documents ouverts depuis l'Explorateur** (#453, #459) : ouverts ensemble, ils arrivent tous. Un nom de fichier mal
+  formé n'empêche plus l'appli de s'ouvrir.
+- **Instance unique** (#427, demandé par Aria-MD) : elle suit le dossier de données. Une appli lancée dans un profil
+  jetable tourne à côté de celle qui est ouverte.
+- **Échanges entre applis** (#454, #484) : chaque demande s'ouvre dans son propre dialogue et ne reçoit qu'une réponse ;
+  cinq au plus attendent. Aucune appli n'active encore ce module.
+- **Reprise et rangement d'une ancienne version** (#460, #465, #467) : une reprise faite ou commencée ne se rejoue
+  plus ; coupée en route, elle se dit au lancement suivant. Les liens laissés de côté sont nommés. Une copie à moitié
+  faite est retirée avant d'être refaite. Le bilan du rangement dit quand sa note n'a pas pu s'écrire.
+- **Moteurs partagés** (#434) : un moteur s'installe sous son propre verrou, sans bloquer les autres applis pendant son
+  téléchargement, et un verrou part avec son processus. Une version dont l'essai a échoué ou a été coupé n'est plus
+  choisie. Si une appli encore au socle 2.17 à 2.19 se sert d'une telle version, elle devra la télécharger de nouveau :
+  l'installation suivante la retire.
+- **Journal et erreurs** (#449, #473, #475, #489) : un « Démarrer avec Windows » refusé par Windows y laisse une ligne,
+  comme un contenu refusé par la politique de sécurité de la fenêtre. Un chemin s'y lit sans le préfixe de Windows.
+  Après une reprise, les réglages d'usine ne s'y notent plus comme des changements, et un champ au nom sensible se
+  masque aussi à l'intérieur d'un objet.
+- **Interface** (#441, #444, #463, #469) : le contour du focus se voit, le menu de l'icône se parcourt au clavier, et un
+  bouton qui se grise garde le focus. Une erreur se lit dans le dialogue où l'on agit. Un lecteur d'écran entend le
+  début et la fin d'une tâche, au lieu de chaque pas.
+- **Tâches longues** (#431) : une tâche lâchée sans `finir` se montre interrompue, au lieu de finie à 100 %.
+- **Identité** (#435, signalé par Aria-Studio et Aria-Vault) : la lire avant de la définir ne la fige plus.
+
+**Au choix de l'appli**, avec leur mode d'emploi dans `socle/LISEZ-MOI.md` :
+
+- **Avant de quitter, pendant une mise à jour** (#486, d'après Aria-Cockpit et Aria-Studio) : `Appli::avant_de_quitter`
+  remet en place ce que l'appli a changé ailleurs, ou arrête ses moteurs, avant tout arrêt ; il a quatre secondes au
+  plus. `Appli::pendant_mise_a_jour` ferme la file de l'appli pendant que l'exe se remplace.
+- **Réglages de Windows à rendre** (#476, d'après Aria-Shield et Aria-Cockpit) : le module `reglages-windows` garde la
+  valeur d'origine avant le changement, la remet, et ne l'oublie qu'après avoir relu Windows.
+- **Icône** (#440, d'après Aria-Studio) : `EtatIcone::propres` ajoute jusqu'à six lignes d'état propres à l'appli, et
+  `Appli::sur_ouverture` est appelé à chaque ouverture de la fenêtre.
+- **Dossiers récents** (#428, demandé par Aria-MD) : `Appli::dossiers_recents` tient leur liste à part de celle des
+  fichiers.
+- **Fenêtre visible** (#466, d'après Aria-Cockpit) : `visibilite` dit si la fenêtre se voit, et `repeterVisible` ne
+  répète un travail que pendant ce temps-là.
+- **Composants** (#445, d'après Aria-Atrium ; #455, d'après Aria-MD) : `serree` sur `SousOnglets`, pour un volet étroit,
+  et `Case`, la case à cocher des Paramètres. Les sous-onglets se parcourent aussi au clavier, dans toutes les applis.
+- **Modèles partagés** (#482) : `moteurs::oublier_modele` et `moteurs::utilisateurs_du_modele`, à côté de
+  `declarer_modele`.
+- **Service de ce PC** (#432) : `http::configuration_locale()` appelle un moteur local en direct, sans passer par le
+  proxy de Windows ni suivre de redirection.
+- **Appli qui succède à une ancienne version** (#437, #451 et #462, d'après Aria-Studio ; #438, d'après Aria-Cockpit ;
+  #451, aussi d'après Aria-Shield) : `Appli::avant_ecriture` convertit les anciennes données avant la première écriture,
+  `Appli::argument_ancien` dit ce que devient un ancien argument, `Appli::reprendre_sans` laisse de gros dossiers hors
+  de la copie, `reprise::noter` inscrit une reprise faite par l'appli, et `Appli::reprendre_demarrage` garde l'ancien
+  démarrage avec Windows, au nom de l'appli.
+
+**Outils du socle commun :**
+
+- `fusionner.ps1 -Pr N` (#457), nouveau : il attend les checks, fusionne la tête relue et remet le poste sur la branche
+  par défaut à jour. `-Montrer` donne son plan.
+- `licences-versions.ps1` (#471), nouveau : il compare les versions citées par `LICENCES-TIERS.txt` à celles que l'appli
+  livre, et `-Corriger` met les bonnes. `verifier-release.ps1` refuse une version tant qu'il en reste une périmée.
+- `publier.ps1` (#456, #471) : il rend courante une préversion déjà publiée, et dit avant le tag combien de commits sont
+  venus depuis le dernier essai. `-Commit <sha>` refuse le tag si la branche a bougé.
+- `preparer-version.ps1` (#443, signalé par Aria-Studio ; #456) : il prépare aussi la première version d'une appli
+  neuve, et prévient une appli qui génère ses licences avec un autre outil.
+- `essai-profil.ps1` (#427, #446) : il échoue si l'appli plante ou si sa fenêtre reste vide, et se lance même quand
+  l'appli est ouverte.
+- `nettoyer.ps1 -ArbresDeTravail` (#447) retire les arbres de travail de git finis ; `monter-socle.ps1` (#430) s'arrête
+  devant une retouche non commitée au lieu de l'écraser ; `verifier-socle.ps1` (#474) signale aussi un workflow du socle
+  absent.
+- Textes (#425, #426, #470) : la recette et le guide suivent le code, et les décisions propres à une appli ont leur
+  dossier, `docs/decisions-appli/`.
+
+**Dépôt modèle seul** : le workflow « Essai des applis » joue les contrôles de chaque appli avec le socle avant qu'une
+version sorte, et `publier.ps1` en donne le résultat avant le tag (#485). `init.ps1` vérifie ce dont il a besoin avant
+de changer un fichier (#429). `etat-flotte.ps1` dit le retard, les workflows, les modules et les droits de chaque appli
+(#474). `stacks/LISEZ-MOI.md` explique comment poser le modèle dans un dépôt qui existe déjà (#472). Le manifeste du
+socle se lit sans `build.rs` à côté, ce qui arrêtait Dependabot sur le squelette (#424).
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #425 | Contribuer : le préfixe de branche projet/ rejoint la liste |
+| #424 | Socle : Dependabot lit de nouveau les crates du squelette |
+| #426 | Décisions : un dossier à part pour celles d'une appli |
+| #427 | Instance unique : elle suit le dossier de données |
+| #428 | Récents : une liste de dossiers, à part des fichiers |
+| #429 | Création d'une appli : init.ps1 vérifie cargo, npm et le tag du socle avant de rien changer |
+| #430 | Montée du socle : une retouche non commitée arrête la reprise des fichiers au lieu de disparaître |
+| #432 | Client HTTP : un service de ce PC s'appelle en direct, sans proxy ni redirection |
+| #431 | Tâches longues : une tâche lâchée en route se montre interrompue, pas finie à 100 % |
+| #434 | Dossier commun : un moteur s'installe sans bloquer les autres applis, et un verrou part avec son processus |
+| #436 | Installation : des conseils qui valent sans icône et sans contrôle de compte |
+| #439 | Désinstallation : le bilan nomme ce qui est gardé, la copie de l'exe part d'elle-même |
+| #438 | Appli : dire ce que deviennent les arguments d'une ancienne version |
+| #435 | Identité : la lire avant de la définir ne la fige plus |
+| #437 | Appli : convertir les données d'une ancienne version avant la première écriture |
+| #440 | Icône : des lignes d'état propres à l'appli, et un rappel à l'ouverture |
+| #442 | Téléchargement : un fichier déjà complet se vérifie sans être redemandé |
+| #443 | Versions : une appli sans licences-rust.ps1 sait que sa liste reste à régénérer |
+| #445 | Sous-onglets : variante serrée pour un volet étroit, et le clavier |
+| #444 | Dialogues : une erreur se lit dans le dialogue où l'on agit |
+| #446 | Essai en profil jetable : un plantage ou une fenêtre vide le fait échouer |
+| #447 | Nettoyer : -ArbresDeTravail retire les arbres de travail finis |
+| #449 | Démarrage avec Windows : un refus va au journal, avec sa raison |
+| #448 | Fenêtre vide : la fermer arrête l'appli, même en arrière-plan |
+| #450 | Réglages : une valeur illisible de l'appli n'efface plus les autres |
+| #451 | Reprise : laisser des dossiers sur place, noter une reprise faite par l'appli |
+| #453 | Fichiers : les documents ouverts ensemble depuis l'Explorateur arrivent tous |
+| #452 | Données : un registre qui ne se lit pas n'est plus réécrit presque vide |
+| #455 | Case à cocher : un composant commun, dans les Paramètres et pour les applis |
+| #454 | Demande d'échange : un dialogue par demande |
+| #457 | Fusionner : un outil commun attend les checks, fusionne et range le poste |
+| #456 | Publier : une préversion passe en version courante, et une appli neuve sort sa première version |
+| #433 | Fenêtre : elle s'ouvre en entier dans l'écran, même agrandi |
+| #458 | Téléchargement : « Annuler » est entendu pendant la vérification finale |
+| #460 | Ancienne version : une note de rangement qui ne s'écrit pas se dit dans le bilan |
+| #459 | Démarrage : un nom de fichier mal formé n'empêche plus l'appli de s'ouvrir |
+| #441 | Icône : le menu se parcourt au clavier et survit à Alt+F4 |
+| #462 | Ancienne version : une entrée de démarrage déjà bonne passe au nom de l'appli |
+| #463 | Accessibilité : un focus qui se voit, des tâches annoncées, des listes entières |
+| #465 | Reprise : une reprise faite ou commencée ne se rejoue plus |
+| #464 | Mise à jour : le téléchargement se suit et s'annule |
+| #461 | Fichiers : un document réécrit garde ses droits, ses flux et sa date de création |
+| #466 | Fenêtre visible : un état partagé, et un travail répété seulement quand elle se voit |
+| #467 | Reprise : les liens laissés de côté se disent, une copie coupée se refait |
+| #468 | Données : des réglages tenus par un autre programme ne reviennent plus à zéro |
+| #469 | Interface : un bouton qui se grise garde le focus, et l'assistant suit les Paramètres |
+| #470 | Docs : la recette et le guide suivent le code |
+| #471 | Versions : composants cités et commits non essayés se voient avant le tag |
+| #472 | Docs : poser le modèle dans un dépôt qui existe déjà |
+| #473 | Erreurs : un chemin se lit sans le préfixe de Windows |
+| #475 | Interface : un contenu refusé par la politique de sécurité se lit au journal |
+| #476 | Réglages de Windows à rendre : valeur d'origine gardée avant, relue avant d'être oubliée |
+| #477 | Installation : acceptée juste après un refus, elle reste entière |
+| #478 | Mise à jour : ce que la nouvelle version ne livre plus part, pas seulement les DLL |
+| #479 | Démarrage : relancer l'exe d'une appli ouverte ne rejoue plus sa préparation |
+| #481 | Désinstallation d'une appli élevée : la fenêtre ne se fige plus à la fermeture |
+| #482 | Modèles partagés : une appli peut dire qu'elle ne s'en sert plus |
+| #483 | Installation et menu de l'icône : un long chemin ne cache plus rien |
+| #484 | Échanges entre applis : cinq demandes au plus attendent une réponse |
+| #474 | Flotte : retard, PR périmée, workflow absent, modules et droits de chaque appli |
+| #485 | Socle : chaque appli passe ses contrôles avec lui avant une version |
+| #486 | Fenêtre : un rappel avant l'arrêt, une file fermée pendant la mise à jour |
+| #488 | Données : une coupure de courant n'efface ni les réglages ni un avertissement |
+| #489 | Journal : un réglage d'usine n'est plus noté comme un changement |
+| #487 | Arrêt et relance : ni deux applis ouvertes, ni appli rouverte après sa fermeture |
+
+### À reporter dans les applis
+
+**Socle** : la PR « Monter le socle » monte la crate et le paquet. Le workflow passe chaque mardi ; pour ne pas
+l'attendre, lance `gh workflow run "Monter le socle" --ref main` dans l'appli. Si la PR reste `blocked` alors que ses
+checks lancés par le workflow sont verts, `.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et la
+rouvre sous ton nom. Une PR de montée vers la 2.19.0 encore ouverte n'a plus d'objet : ferme-la.
+
+**Socle commun** : une appli dont `.github/workflows/monter-socle.yml` a l'étape « Fichiers du socle commun » n'a rien à
+faire, la PR de montée les reprend. Les autres font le rattrapage une fois, la PR de montée vers la 2.20.0 fusionnée,
+dans une PR à part :
+
+1. Depuis un clone du dépôt modèle à jour, liste les fichiers à reprendre ; la même commande sans `-Montrer` les pose
+   dans l'index de l'appli :
+
+   ```powershell
+   .\tools\monter-socle.ps1 -Action Fichiers -Vers 2.20.0 -Depot "<dossier de l'appli>" -Montrer
+   ```
+
+2. Reporte `.github/workflows/monter-socle.yml` d'après celui du modèle, sans le bloc entre `MODELE:debut` et
+   `MODELE:fin`.
+3. `.\tools\verifier-socle.ps1`, dans l'appli, ne doit plus signaler aucun écart.
+
+**Fichiers à marqueurs, à reporter à la main** : aucun workflow ne change depuis la 2.19.0. Deux textes changent :
+
+- `.github/release-notes.md` : son commentaire dit quoi écrire dans les notes d'une appli élevée en permanence, et dans
+  celles d'une version d'essai.
+- `docs/FICHE.md` : la ligne « Écritures hors du dossier de données » cite le module `reglages-windows`, pour une appli
+  qui l'active.
+
+**Gestes à la main** :
+
+- Une appli qui a ses propres pages dans `docs/decisions/` les déplace dans `docs/decisions-appli/`, dont le
+  `LISEZ-MOI.md` se reprend du modèle. `docs/decisions/` appartient au socle : la montée remplace son `LISEZ-MOI.md`.
+- À la prochaine version de l'appli, `.\tools\licences-versions.ps1 -Corriger` remet à jour les versions citées par
+  `LICENCES-TIERS.txt`. `preparer-version.ps1` le fait de lui-même.
+
+**Code de l'appli** : rien d'obligatoire. À connaître :
+
+- Un `EtatIcone` écrit champ par champ se termine par `..EtatIcone::default()` : il a un champ public de plus,
+  `propres`.
+- Une page qui écoute `fichiers-ouverts` appelle aussi `fichiersOuverts()`, après s'être abonnée ; sans cela, elle ne
+  reçoit plus rien.
+- Le dossier de données peut recevoir deux traces de plus : `donneesReprises` dans `reglages.json`, après une reprise,
+  et `windows-origine.json`, avec le module `reglages-windows`.
+
+À reprendre quand l'appli s'y prête :
+
+- la structure des réglages de l'appli porte `#[serde(default)]` : sans lui, une valeur illisible remet encore tous ses
+  champs à leur valeur par défaut ;
+- un greffon Tauri posé sur `RunEvent::Exit` pour tout remettre en place devient `Appli::avant_de_quitter` ;
+- un document de l'utilisateur écrit sans `fichiers::reecrire` y passe, pour garder ses droits et sa copie ;
+- un client fait de `configuration().https_only(false)` prend `http::configuration_locale()` ;
+- une relecture à intervalle fixe, faite pour l'affichage, passe par `repeterVisible` (contrat, « Sobriété ») ;
+- un modèle partagé que l'appli supprime ou remplace se retire par `moteurs::oublier_modele`.
+
+**Recette** : `docs/RECETTE.md` a des cases nouvelles, dont une section à jouer juste après le passage en version
+courante. Trois points n'ont pas pu être essayés sur le socle seul ; regarde-les de près dans la première appli qui le
+livre :
+
+- la progression et « Annuler » d'une vraie mise à jour. C'est l'appli installée qui télécharge : ils se voient à partir
+  de la mise à jour suivante ;
+- la désinstallation d'une appli élevée en permanence, avec l'accord demandé par Windows ;
+- la fin de la session de Windows, pour une appli qui pose `Appli::avant_de_quitter`.
+
 ## v2.19.0
 
 Une version d'outillage, sans changement dans la crate ni dans le paquet. « Monter le socle » reprend désormais aussi
