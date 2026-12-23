@@ -45,6 +45,8 @@ raccourcis = []
 # Droits administrateur : une opération déclarée par l'appli, lancée seule avec l'accord de Windows (UAC), et le
 # contrôle d'un dossier réservé aux administrateurs (module reserve, décision 0017).
 droits = []
+# Corbeille : des fichiers et des dossiers envoyés à la corbeille de Windows, et refusés plutôt qu'effacés pour de bon.
+corbeille = ["dep:windows-core"]
 # Réglages de Windows à rendre : la valeur d'origine gardée avant le changement, remise, puis relue avant d'être oubliée.
 reglages-windows = []
 # Échanges entre applis : service sur la boucle locale, jeton tiré à chaque lancement, port fixe ou libre annoncé
@@ -87,6 +89,8 @@ windows = { version = "0.62.2", features = [
   "Foundation",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# Ce qu'écrit #[implement] (module corbeille) la nomme : même version que celle de windows.
+windows-core = { version = "0.62.2", optional = true }
 winreg = "0.56.0"
 # Les réglages de WebView2 posés sur chaque fenêtre (SmartScreen coupé) : même version que celle de Tauri.
 webview2-com = { version = "0.39.1", optional = true }
