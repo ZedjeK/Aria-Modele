@@ -26,6 +26,7 @@
     type Reglages,
   } from './api';
   import { aProposer } from './ancienne';
+  import { suivreLesRefus } from './refus';
   import {
     pageDeDepart,
     pageExiste,
@@ -212,6 +213,7 @@
     };
     window.addEventListener('error', surErreur);
     window.addEventListener('unhandledrejection', surRejet);
+    const cesserRefus = suivreLesRefus((ligne) => void erreurInterface(ligne).catch(() => {}));
     void (async () => {
       try {
         [identite, reglages] = await Promise.all([lireIdentite(), lireReglages()]);
@@ -259,6 +261,7 @@
     return () => {
       window.removeEventListener('error', surErreur);
       window.removeEventListener('unhandledrejection', surRejet);
+      cesserRefus();
       void arretAllerA.then((f) => f());
       void arretMiseAJour.then((f) => f());
       void arretRestauree.then((f) => f());
