@@ -24,8 +24,9 @@ la dernière analyse CodeQL ; à relancer pour un état à jour. Toutes les appl
 
 « Stack actuelle » est le langage principal que GitHub attribue au dépôt : Aria-MD est sur `rust-tauri` même si GitHub
 la compte en TypeScript. « Socle épinglé » est le tag d'`aria-coeur` lu dans les `Cargo.toml` de l'appli ; « aucun »
-veut dire qu'elle n'est pas encore sur le socle. « Socle commun » compte les fichiers de `tools/socle.txt` absents de
-l'appli ou différents de ceux du modèle au tag qu'elle épingle ; `.\tools\verifier-socle.ps1`, lancé dans l'appli, les
-nomme. « faite » sans date : la date de la migration n'a pas été relevée.
+veut dire qu'elle n'est pas encore sur le socle, et le workflow « Essai des applis » la laisse de côté. « Socle commun »
+compte les fichiers de `tools/socle.txt` absents de l'appli ou différents de ceux du modèle au tag qu'elle épingle ;
+`.\tools\verifier-socle.ps1`, lancé dans l'appli, les nomme. « faite » sans date : la date de la migration n'a pas été
+relevée.
 
 Aria-Pilote a été renommée Aria-Atrium sur GitHub ; l'ancienne adresse y mène encore.

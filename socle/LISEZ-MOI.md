@@ -1032,3 +1032,11 @@ l'appli ; l'élément choisi se marque comme une entrée active (barre cyan à g
 
 Une PR dans le dépôt modèle, jamais dans une appli : une appli ne recopie ni ne modifie le code du socle. Une
 fonction retirée est d'abord dépréciée dans une version mineure, puis retirée dans la version majeure suivante.
+
+Une version publiée ne se reprend pas. Avant qu'elle ne sorte, chaque appli sur le socle (`docs/APPLIS.md`) passe donc
+ses propres contrôles avec lui : types, tests et compilation de l'interface, clippy et tests du Rust. Le workflow
+« Essai des applis » le fait sur la PR qui monte la version ou une dépendance du socle, et à la demande :
+`gh workflow run "Essai des applis" --ref <branche>`. Son check n'est pas exigé pour fusionner : `publier.ps1` dit son
+résultat avant le tag. `.\tools\essayer-appli.ps1 -Appli <clone>` essaie une seule appli sur ce poste, dans une copie
+jetable ; `-Garder` la laisse, pour chercher la cause d'un échec. Un contrôle qui échouait déjà avec le socle épinglé se
+dit, et ne compte pas.
