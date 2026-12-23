@@ -34,11 +34,30 @@ fn sensible(cle: &str) -> bool {
     .any(|mot| cle.contains(mot))
 }
 
-/// Une valeur lisible : le texte sans guillemets, le reste en JSON compact.
+/// Une valeur lisible : le texte sans guillemets, le reste en JSON compact, ses champs sensibles masqués.
 fn lisible(valeur: &Value) -> String {
     match valeur {
         Value::String(texte) => texte.clone(),
-        autre => autre.to_string(),
+        autre => masquer(autre).to_string(),
+    }
+}
+
+/// Un objet absent de l'autre côté, ou une liste, se montre en entier : ce qu'il contient suit la même règle.
+fn masquer(valeur: &Value) -> Value {
+    match valeur {
+        Value::Object(champs) => champs
+            .iter()
+            .map(|(cle, dedans)| {
+                let montre = if sensible(cle) {
+                    MASQUE.into()
+                } else {
+                    masquer(dedans)
+                };
+                (cle.clone(), montre)
+            })
+            .collect(),
+        Value::Array(liste) => liste.iter().map(masquer).collect(),
+        simple => simple.clone(),
     }
 }
 
@@ -178,6 +197,20 @@ mod tests {
             &json!({ "secrets": { "a": 2 } }),
         );
         assert_eq!(d[0].apres.as_deref(), Some(MASQUE));
+    }
+
+    #[test]
+    fn un_objet_ou_une_liste_montres_en_entier_gardent_leurs_champs_masques() {
+        let apres = json!({
+            "compte": { "nom": "a", "motDePasse": "x1" },
+            "acces": [{ "jeton": "x2", "lieu": "b" }],
+        });
+        let texte = resumer(&entre(&json!({}), &apres), 8);
+        assert!(!texte.contains("x1") && !texte.contains("x2"), "{texte}");
+        assert!(
+            texte.contains(r#""nom":"a""#) && texte.contains(r#""lieu":"b""#),
+            "{texte}"
+        );
     }
 
     #[test]
