@@ -70,7 +70,7 @@ pub enum Erreur {
     ProfilIntrouvable,
 
     /// Une lecture ou une écriture a échoué ; le chemin dit où.
-    #[error("{action} {chemin} : {source}")]
+    #[error("{action} {} : {source}", donnees::chemin_lisible(.chemin))]
     Fichier {
         action: &'static str,
         chemin: PathBuf,
@@ -79,7 +79,7 @@ pub enum Erreur {
     },
 
     /// Le fichier à sauvegarder n'existe pas.
-    #[error("fichier à sauvegarder introuvable : {0}")]
+    #[error("fichier à sauvegarder introuvable : {}", donnees::chemin_lisible(.0))]
     AbsentASauvegarder(PathBuf),
 
     /// Un nom de secret qui pourrait sortir du dossier des secrets.

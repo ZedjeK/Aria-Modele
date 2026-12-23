@@ -361,6 +361,11 @@ mod tests {
         );
         assert_eq!(lisible(r"C:\Users\notes.md"), r"C:\Users\notes.md");
         assert_eq!(lisible(r"\\serveur\partage"), r"\\serveur\partage");
+        // Une erreur montrée à l'utilisateur aussi.
+        let ecriture = Erreur::fichier("écriture de", r"\\?\C:\notes.md", io::Error::other("refusée"));
+        assert_eq!(ecriture.to_string(), r"écriture de C:\notes.md : refusée");
+        let absent = Erreur::AbsentASauvegarder(PathBuf::from(r"\\?\C:\notes.md"));
+        assert!(absent.to_string().ends_with(r" : C:\notes.md"), "{absent}");
     }
 
     #[test]
