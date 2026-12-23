@@ -8,8 +8,9 @@
 //! flux, sa date de création et ses attributs repartent de zéro.
 //!
 //! `ReplaceFileW` fait deux renommages : entre les deux, un court instant, le document n'est plus sous son nom. Si
-//! Windows s'arrête là, l'ancien document est sous un nom choisi ici, et reprend sa place. Dans l'appli, l'appelant
-//! tient [`super::un_document_a_la_fois`].
+//! Windows refuse le second, l'ancien document, sous un nom choisi ici, reprend sa place. Si le courant se coupe là, il
+//! manque, et la copie faite avant se restaure depuis le Journal : un fichier du dossier de données ne passe donc pas par
+//! ici ([`super::reecrire_a_sa_place`]). Dans l'appli, l'appelant tient [`super::un_document_a_la_fois`].
 
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};

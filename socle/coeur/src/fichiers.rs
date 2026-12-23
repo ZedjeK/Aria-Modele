@@ -28,9 +28,12 @@ pub struct TypeFichier {
 const GENRE: &str = "fichiers";
 
 /// Réécrit un fichier de l'utilisateur : s'il existe, il est d'abord copié dans `sauvegardes\` (et se restaure
-/// depuis le Journal), puis le nouveau contenu remplace l'ancien d'un coup, sans jamais le laisser à moitié écrit. Le
-/// fichier garde ce qui lui est propre : ses droits, ses flux attachés, sa date de création, ses attributs. Renvoie le
-/// chemin de la copie, `None` pour un fichier nouveau.
+/// depuis le Journal), puis le nouveau contenu prend la place de l'ancien, jamais à moitié écrit. Le fichier garde ce qui
+/// lui est propre : ses droits, ses flux attachés, sa date de création, ses attributs. Renvoie le chemin de la copie,
+/// `None` pour un fichier nouveau.
+///
+/// Windows fait cet échange en deux temps. Si le courant se coupe entre les deux, un très court instant, le document manque
+/// sous son nom : la copie se restaure depuis le Journal. Un fichier du dossier de données se remplace d'un seul geste.
 ///
 /// # Errors
 /// La copie échoue (rien n'est alors écrit), ou l'écriture échoue : droits impossibles à garder, fichier en lecture
@@ -42,7 +45,7 @@ pub fn reecrire(dossier: &Dossier, chemin: &Path, contenu: &[u8]) -> Result<Opti
     } else {
         None
     };
-    donnees::ecrire_document(chemin, contenu)?;
+    donnees::reecrire_a_sa_place(dossier, chemin, contenu)?;
     let bilan = match &copie {
         Some(c) => format!(
             "{} réécrit, copie d'avant : {}",

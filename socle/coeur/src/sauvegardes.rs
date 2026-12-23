@@ -249,7 +249,7 @@ pub fn restaurer(dossier: &Dossier, nom: &str) -> Result<PathBuf, String> {
     if let Some(parent) = origine.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{} : {e}", donnees::chemin_lisible(parent)))?;
     }
-    donnees::ecrire_document(&origine, &contenu).map_err(|e| e.to_string())?;
+    donnees::reecrire_a_sa_place(dossier, &origine, &contenu).map_err(|e| e.to_string())?;
     journal::consigner(
         dossier,
         "restauration",
