@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Une action demandée par une autre appli ramène la fenêtre et pose le dialogue « Une autre appli demande… » ; sans
-//! réponse en une minute, c'est un refus. Chaque action, acceptée ou non, est notée au journal.
+//! réponse en une minute, c'est un refus. Chaque action montrée, acceptée ou non, est notée au journal. Cinq demandes au
+//! plus attendent une réponse : au-delà, elles sont refusées sans être montrées.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,12 +33,46 @@ pub fn commandes() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
 /// Le temps laissé à l'utilisateur pour accepter une action.
 const ATTENTE_ACCORD: Duration = Duration::from_secs(60);
 
+/// Les demandes qui attendent une réponse en même temps, au plus : chacune ramène la fenêtre devant l'utilisateur.
+const DEMANDES_MAX: usize = 5;
+
+/// Les demandes qui attendent la réponse de l'utilisateur, par numéro.
+#[derive(Default)]
+struct EnAttente {
+    reponses: HashMap<u64, Sender<bool>>,
+    /// Un refus faute de place est au journal ; le suivant s'y note une fois une place libérée. Une ligne par refus
+    /// chasserait les autres du journal.
+    refus_note: bool,
+}
+
+impl EnAttente {
+    /// Met une demande en attente.
+    ///
+    /// # Errors
+    /// Il n'y a plus de place ; vrai si ce refus est à noter au journal.
+    fn ajouter(&mut self, numero: u64, reponse: Sender<bool>) -> Result<(), bool> {
+        if self.reponses.len() >= DEMANDES_MAX {
+            return Err(!std::mem::replace(&mut self.refus_note, true));
+        }
+        self.reponses.insert(numero, reponse);
+        Ok(())
+    }
+
+    fn retirer(&mut self, numero: u64) -> Option<Sender<bool>> {
+        let retiree = self.reponses.remove(&numero);
+        if retiree.is_some() {
+            self.refus_note = false;
+        }
+        retiree
+    }
+}
+
 /// L'état du module : ce que l'appli propose, son port préféré, le service en marche et les accords en attente.
 pub struct Echanges {
     port: u16,
     proposes: Vec<Echange>,
     service: Mutex<Option<Service>>,
-    en_attente: Arc<Mutex<HashMap<u64, Sender<bool>>>>,
+    en_attente: Arc<Mutex<EnAttente>>,
     suivant: Arc<AtomicU64>,
 }
 
@@ -51,7 +86,7 @@ impl Echanges {
                 .filter(|e| crate::echanges::nom_valide(e.nom))
                 .collect(),
             service: Mutex::new(None),
-            en_attente: Arc::new(Mutex::new(HashMap::new())),
+            en_attente: Arc::default(),
             suivant: Arc::new(AtomicU64::new(1)),
         }
     }
@@ -129,10 +164,23 @@ fn accord(app: &AppHandle, module: &Echanges) -> Accord {
     Arc::new(move |appelant: &str, echange: &Echange, demande: &Value| {
         let numero = suivant.fetch_add(1, Ordering::SeqCst);
         let (reponse, attente) = mpsc::channel();
-        en_attente
+        let place = en_attente
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(numero, reponse);
+            .ajouter(numero, reponse);
+        if let Err(a_noter) = place {
+            if a_noter {
+                journal::consigner(
+                    &app.state::<Etat>().dossier,
+                    "échanges",
+                    &format!(
+                        "« {} » demandé par {appelant} : refusé, {DEMANDES_MAX} demandes attendent déjà une réponse",
+                        echange.description
+                    ),
+                );
+            }
+            return false;
+        }
         let mut details = serde_json::to_string_pretty(demande).unwrap_or_default();
         if details.chars().count() > 2000 {
             details = details.chars().take(1999).collect::<String>() + "…";
@@ -152,7 +200,7 @@ fn accord(app: &AppHandle, module: &Echanges) -> Accord {
         en_attente
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(&numero);
+            .retirer(numero);
         let _ = app.emit_to(FENETRE, "echange-traite", numero);
         let dossier = &app.state::<Etat>().dossier;
         journal::consigner(
@@ -175,7 +223,7 @@ pub fn repondre_echange(module: State<'_, Echanges>, numero: u64, accepte: bool)
         .en_attente
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .remove(&numero)
+        .retirer(numero)
     {
         let _ = reponse.send(accepte);
     }
@@ -206,6 +254,32 @@ pub fn lire_echanges(module: State<'_, Echanges>) -> EtatEchanges {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn une_demande_de_trop_est_refusee_et_ne_se_note_qu_une_fois() {
+        let mut en_attente = EnAttente::default();
+        let (reponse, _attente) = mpsc::channel();
+        for numero in 0..DEMANDES_MAX as u64 {
+            assert_eq!(en_attente.ajouter(numero, reponse.clone()), Ok(()));
+        }
+        assert_eq!(en_attente.ajouter(90, reponse.clone()), Err(true), "à noter");
+        assert_eq!(en_attente.ajouter(91, reponse.clone()), Err(false), "déjà noté");
+        assert!(
+            en_attente.retirer(90).is_none(),
+            "une demande refusée n'attend rien"
+        );
+        assert_eq!(en_attente.ajouter(92, reponse.clone()), Err(false));
+        // Une réponse donnée, ou une minute passée, libère la place.
+        assert!(en_attente.retirer(0).is_some());
+        assert_eq!(en_attente.ajouter(93, reponse.clone()), Ok(()));
+        assert_eq!(
+            en_attente.ajouter(94, reponse),
+            Err(true),
+            "un nouveau débordement se note"
+        );
+    }
+
     #[test]
     fn le_gestionnaire_suit_la_liste() {
         let source = include_str!("echanges.rs");

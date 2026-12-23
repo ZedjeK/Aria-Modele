@@ -317,7 +317,8 @@ aria-coeur = { …, features = ["fenetre", "echanges"] }
 - **Proposer** : `Appli::new(…).echanges(8500, &[Echange { nom: "ajouter-note", description: "Ajouter une note",
   genre: Genre::Action, faire: ajouter_note }])`. Le port est celui de l'appli dans `docs/PORTS.md` ; s'il est pris,
   un port libre, annoncé de la même façon. `Genre::Lecture` répond sans accord ; `Genre::Action` attend l'accord de
-  l'utilisateur (dialogue du socle). La demande reçue par `faire` est une entrée non fiable.
+  l'utilisateur (dialogue du socle) ; cinq demandes au plus l'attendent en même temps, les suivantes sont refusées
+  sans être montrées (socle 2.20.0). La demande reçue par `faire` est une entrée non fiable.
 - **Appeler** : `echanges::appeler(commun.racine(), "Notes", "ajouter-note", &demande, "Atlas")`, depuis une
   commande `async` (une action attend l'accord de l'autre côté, une minute au plus).
 - **Protocole** : `POST /v1/<échange>`, `Host: 127.0.0.1:<port>`, `Authorization: Bearer <jeton>`,
