@@ -1,0 +1,85 @@
+# Essai des applis : chaque appli sur le socle passe ses propres contrôles avec celui de cette branche, avant qu'une
+# version ne le publie (tools\essayer-appli.ps1). Il tourne sur les PR qui montent la version ou une dépendance du socle ;
+# à la main, sur n'importe quelle branche : gh workflow run "Essai des applis" --ref <branche>
+#
+# Il ne fait que lire les dépôts des applis. Son check n'est pas exigé pour fusionner : il se lit avant le tag.
+# Fichier du dépôt modèle seulement : init.ps1 le supprime dans l'appli créée.
+name: Essai des applis
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - socle/coeur/Cargo.toml
+      - socle/interface/package.json
+      - tools/essayer-appli.ps1
+      - .github/workflows/essai-applis.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-applis-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  liste:
+    name: applis sur le socle
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      applis: ${{ steps.lire.outputs.applis }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Applis de docs/APPLIS.md qui épinglent une version du socle
+        id: lire
+        run: |
+          $applis = ./tools/essayer-appli.ps1 -Liste
+          Write-Host $applis
+          "applis=$applis" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+  appli:
+    name: ${{ matrix.appli }}
+    needs: liste
+    runs-on: windows-latest
+    # Tauri se compile deux fois (clippy, puis les tests) ; en cas d'échec, l'appli est rejouée avec son propre socle.
+    timeout-minutes: 90
+    strategy:
+      # Une appli qui casse n'empêche pas de savoir ce qu'il en est des autres.
+      fail-fast: false
+      matrix:
+        appli: ${{ fromJSON(needs.liste.outputs.applis) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: L'appli, sur sa branche main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.appli }}
+          ref: main
+          path: applis/${{ matrix.appli }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: stacks/rust-tauri/.node-version
+
+      - name: Rust (la version de rust-toolchain.toml de l'appli)
+        working-directory: applis/${{ matrix.appli }}
+        run: rustup toolchain install
+
+      # Pas de cache : une appli par job, et le cache du dépôt sert aux checks exigés.
+      - name: Essai
+        env:
+          APPLI: ${{ matrix.appli }}
+        run: ./tools/essayer-appli.ps1 -Appli "applis/$env:APPLI" -Ref HEAD

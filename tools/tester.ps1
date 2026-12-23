@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt-deux scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip et, déclarés dans tools\release-en-plus.txt, les fichiers en plus ;
   2. un port déjà pris est refusé, sans rien modifier ;
@@ -48,7 +48,9 @@ Vingt et un scénarios, les six premiers, le neuvième et le onzième chacun dan
   20. fusionner.ps1 ne fusionne qu'une PR que ses checks prouvent, une seule fois et sur la tête lue, puis range le
       poste sans rien forcer ;
   23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
-      socle qui la sépare.
+      socle qui la sépare ;
+  24. essayer-appli.ps1 : l'appli passe ses contrôles avec le socle d'ici, dans une copie, et son dossier ne change
+      pas ; un contrôle qui échouait déjà avec le socle qu'elle épingle ne compte pas.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -143,6 +145,9 @@ try {
     Verifier (-not (Test-Path (Join-Path $c 'tools\etat-flotte.ps1'))) "l'état de la flotte n'est pas copié dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'tools\debloquer-montees.ps1'))) "le déblocage des montées n'est pas copié dans l'appli"
     Verifier (-not (Test-Path (Join-Path $c 'docs\APPLIS.md'))) "la liste des applis n'est pas copiée dans l'appli"
+    foreach ($relatif in 'tools\essayer-appli.ps1', '.github\workflows\essai-applis.yml') {
+        Verifier (-not (Test-Path (Join-Path $c $relatif))) "$relatif n'est pas copié dans l'appli"
+    }
     Verifier (-not (Test-Path (Join-Path $c 'CLAUDE.md'))) "aucun CLAUDE.md dans l'appli"
 
     $restes = @(Get-ChildItem -LiteralPath $c -Recurse -File -Force |
@@ -1887,6 +1892,125 @@ try {
     $delai = [regex]::Match((Texte $racine 'socle\coeur\src\fenetre\mod.rs'), 'DELAI_INTERFACE: std::time::Duration = std::time::Duration::from_secs\((\d+)\)')
     $attente = $arbreProfil.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Secondes' }
     Verifier ($delai.Success -and [int]$attente.DefaultValue.Extent.Text -gt [int]$delai.Groups[1].Value) "l'essai dure plus que l'attente de l'interface ($($attente.DefaultValue.Extent.Text) s, contre $($delai.Groups[1].Value) s)"
+
+    Write-Host "`n24. essayer-appli.ps1 juge le socle, pas l'appli"
+    $arbreEssai = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essayer-appli.ps1'), [ref]$null, [ref]$null)
+    foreach ($nomFonction in 'Lire-Flotte', 'Pointer-Socle', 'Jouer') {
+        $fonction = $arbreEssai.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nomFonction }, $true)
+        Verifier ($null -ne $fonction) "essayer-appli.ps1 a une fonction $nomFonction"
+        . ([scriptblock]::Create($fonction.Extent.Text))
+    }
+    $tableau = @(
+        '| Appli | Stack actuelle (GitHub) | Dernière version | Socle épinglé | Socle commun | Ordre de migration |'
+        '| --- | --- | --- | --- | --- | --- |'
+        '| Aria-Un (ex-Zero) | Rust | v0.27.0 | v2.18.0 | à jour | faite |'
+        '| Aria-Deux | Go | v0.6.0 | aucun | sans objet | à décider |'
+        '| Aria-Trois | Rust | aucune | v2.17.0 | 2 fichiers en retard | faite |'
+    ) -join "`r`n"
+    Verifier (((Lire-Flotte $tableau) -join ' ') -ceq 'Aria-Un Aria-Trois') 'seules les applis qui épinglent une version du socle sont essayées'
+    $manifeste = "[dependencies]`r`naria-coeur = { git = `"https://github.com/essai/essai`", tag = `"v2.18.0`", features = [`"fenetre`"] }`r`ntauri = { version = `"2`" }`r`n"
+    $attendu = "[dependencies]`r`naria-coeur = { path = `"C:/un dossier/coeur`", features = [`"fenetre`"] }`r`ntauri = { version = `"2`" }`r`n"
+    Verifier ((Pointer-Socle $manifeste 'C:/un dossier/coeur') -ceq $attendu) 'la crate vient du dossier, les fonctions activées restent, le reste ne bouge pas'
+    $inverse = 'aria-coeur = { tag = "v2.18.0", features = ["fenetre"], git = "https://github.com/essai/essai" }'
+    Verifier ((Pointer-Socle $inverse 'C:/coeur') -match '\Aaria-coeur = \{ path = "C:/coeur", features = \["fenetre"\],? ?\}\z') 'l''ordre des clés ne compte pas'
+    Verifier ((Pointer-Socle 'aria-coeur = { path = "ailleurs" }' 'C:/coeur') -ceq 'aria-coeur = { path = "ailleurs" }') 'sans tag, rien ne change'
+
+    $jetable = Join-Path ([IO.Path]::GetTempPath()) "aria-modele-essai-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $copies += $jetable
+    [void](New-Item -ItemType Directory -Path $jetable)
+    # cargo écrit ses erreurs, lignes vides comprises, sur la sortie d'erreur.
+    $utf8 = New-Object Text.UTF8Encoding $false
+    $journalEssai = Join-Path $jetable 'sortie.log'
+    $reussi = Jouer $jetable $journalEssai 'cmd.exe' @('/d', '/c', 'echo un& echo.>&2& echo deux>&2& exit 3')
+    $lignesEssai = @([IO.File]::ReadAllLines($journalEssai) | ForEach-Object { $_.TrimEnd() })
+    Verifier (-not $reussi -and ($lignesEssai -join '|') -ceq 'un||deux') "un programme qui échoue : son code compte, sa sortie se lit telle quelle ($($lignesEssai -join '|'))"
+
+    # Un faux modèle et une fausse appli dans un dossier jetable ; npm et cargo sont faux : ils disent avec quel socle ils
+    # ont tourné, et échouent sur demande.
+    $fauxModele = Join-Path $jetable 'modele'
+    $fausseAppli = Join-Path $jetable 'Aria-Essai é'
+    foreach ($d in 'tools', 'socle\coeur', 'socle\interface\src\vues') { [void](New-Item -ItemType Directory -Path (Join-Path $fauxModele $d) -Force) }
+    foreach ($d in 'appli', 'interface') { [void](New-Item -ItemType Directory -Path (Join-Path $fausseAppli $d) -Force) }
+    Copy-Item -LiteralPath (Join-Path $racine 'tools\essayer-appli.ps1') -Destination (Join-Path $fauxModele 'tools')
+    $outilEssai = Join-Path $fauxModele 'tools\essayer-appli.ps1'
+    [IO.File]::WriteAllText((Join-Path $fauxModele 'socle\coeur\Cargo.toml'), "[package]`nname = `"aria-coeur`"`nversion = `"9.9.9`"`n")
+    [IO.File]::WriteAllText((Join-Path $fauxModele 'socle\interface\src\index.ts'), 'neuf')
+    [IO.File]::WriteAllText((Join-Path $fauxModele 'socle\interface\src\vues\Menu.svelte'), 'neuf')
+    [IO.File]::WriteAllText((Join-Path $fauxModele 'socle\interface\src\index.test.ts'), 'essai, absent du paquet')
+    [IO.File]::WriteAllText((Join-Path $fausseAppli 'appli\Cargo.toml'), $manifeste)
+    [IO.File]::WriteAllText((Join-Path $fausseAppli 'interface\package.json'), '{}')
+    git -C $fausseAppli init --quiet --initial-branch main
+    git -C $fausseAppli add --all 2>$null
+    git -C $fausseAppli -c user.name=essai -c user.email=essai@exemple.invalid commit --quiet -m 'essai'
+    $releveAppli = { @(Get-ChildItem -LiteralPath $fausseAppli -Recurse -File -Force | Where-Object { $_.Name -ne 'index' } | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+    $appliAvant = & $releveAppli
+
+    $faux = @{ Appels = @(); Echoue = @(); PaquetGarde = $false }
+    & {
+        function npm {
+            $global:LASTEXITCODE = 0
+            $modules = Join-Path (Get-Location).ProviderPath 'node_modules\aria-interface\src'
+            switch ("$($args[0])") {
+                'ci' {
+                    [void](New-Item -ItemType Directory -Path $modules -Force)
+                    [IO.File]::WriteAllText((Join-Path $modules 'index.ts'), 'ancien')
+                }
+                'pack' { [IO.File]::WriteAllText((Join-Path $args[2] 'aria-interface-9.9.9.tgz'), 'paquet') }
+                'install' { if (-not $faux.PaquetGarde) { Copy-Item -Path (Join-Path $fauxModele 'socle\interface\src\*') -Destination $modules -Recurse -Force -Exclude '*.test.ts' } }
+                default { Repondre "npm $($args -join ' ')" ([IO.File]::ReadAllText((Join-Path $modules 'index.ts'))) }
+            }
+        }
+        function cargo {
+            $socle = if ([IO.File]::ReadAllText((Join-Path (Get-Location).ProviderPath 'appli\Cargo.toml')).Contains("path = `"$($fauxModele.Replace('\', '/'))/socle/coeur`"")) { 'neuf' } else { 'ancien' }
+            Repondre "cargo $($args[0])" $socle
+        }
+        function Repondre([string]$commande, [string]$socle) {
+            $faux.Appels += "$commande ($socle)"
+            $global:LASTEXITCODE = [int]($faux.Echoue -contains "$commande ($socle)")
+            "sortie de $commande"
+        }
+        function Essayer([hashtable]$options) {
+            $faux.Appels = @()
+            $global:LASTEXITCODE = 0
+            try { return & $outilEssai -Appli $fausseAppli @options *>&1 | Out-String -Width 400 }
+            catch { return "refus : $($_.Exception.Message)" }
+        }
+        $essais = Join-Path $fauxModele '.work\essai-appli'
+
+        $sortie = Essayer @{ Ref = 'main' }
+        Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'rien ne casse avec ce socle') 'tout passe : code 0'
+        Verifier (($faux.Appels -join ', ') -ceq 'npm run check (neuf), npm test (neuf), npm run build (neuf), cargo clippy (neuf), cargo test (neuf)') 'les cinq contrôles tournent, tous avec le socle d''ici'
+        Verifier (@(Get-ChildItem -LiteralPath $essais -Force).Count -eq 0) 'la copie et les journaux ne restent pas'
+
+        $faux.Echoue = @('npm run check (neuf)', 'cargo test (neuf)', 'cargo test (ancien)')
+        $sortie = Essayer @{ Ref = 'main' }
+        Verifier ($LASTEXITCODE -eq 1 -and $sortie -match 'Ce socle casse Aria-Essai é : interface, types\.') 'un contrôle que ce socle casse : code 1, et lui seul est nommé'
+        Verifier ($sortie -match 'échouait déjà, sans ce socle : Rust, tests') 'un contrôle qui échouait déjà se dit'
+        Verifier ((@($faux.Appels | Select-Object -Skip 5) -join ', ') -ceq 'npm run build (ancien), npm run check (ancien), cargo test (ancien)') 'seuls les contrôles manqués sont rejoués avec le socle épinglé'
+        Verifier ($sortie -match 'sortie de npm run check') "la sortie d'un contrôle manqué se lit"
+        Verifier (((Get-ChildItem -LiteralPath $essais -Force).Name -join ' ') -ceq 'Aria-Essai é-journaux') 'après un échec, seuls les journaux restent'
+
+        $faux.Echoue = @('cargo clippy (neuf)', 'cargo clippy (ancien)')
+        $sortie = Essayer @{ Ref = 'main'; Garder = $true }
+        Verifier ($LASTEXITCODE -eq 0 -and $sortie -match 'échouait déjà, sans ce socle : Rust, clippy') 'une appli déjà en échec ne compte pas contre ce socle'
+        Verifier ((Test-Path -LiteralPath (Join-Path $essais 'Aria-Essai é\appli\Cargo.toml'))) '-Garder laisse la copie'
+
+        $faux.Echoue = @()
+        $faux.PaquetGarde = $true
+        Verifier ((Essayer @{ Ref = 'main' }) -match "\Arefus : npm n'a pas pris le paquet d'ici") 'npm garde le paquet épinglé : l''essai s''arrête au lieu de ne rien prouver'
+        Verifier ($faux.Appels.Count -eq 0) 'aucun contrôle n''a tourné'
+        $faux.PaquetGarde = $false
+        Verifier ((Essayer @{ Ref = 'absente' }) -match '\Arefus : « absente » est introuvable.*fetch') 'une branche inconnue : le script dit de relire GitHub'
+        Verifier ((& $releveAppli) -ceq $appliAvant -and -not (git -C $fausseAppli status --porcelain)) "le dossier de l'appli n'a pas changé"
+
+        [IO.File]::WriteAllText((Join-Path $fausseAppli 'appli\Cargo.toml'), "[dependencies]`r`ntauri = `"2`"`r`n")
+        git -C $fausseAppli -c user.name=essai -c user.email=essai@exemple.invalid commit --quiet --all -m 'sans socle'
+        Verifier ((Essayer @{ Ref = 'main' }) -match "\Arefus : .*n'est pas sur le socle") 'une appli hors du socle est refusée'
+    }
+    # Windows PowerShell 5.1 rend un tableau JSON en un seul objet : il faut le dérouler.
+    $listees = & (Join-Path $racine 'tools\essayer-appli.ps1') -Liste | ConvertFrom-Json
+    $listees = @($listees | ForEach-Object { $_ })
+    Verifier ($listees.Count -gt 0 -and @($listees | Where-Object { $_ -notmatch '\AAria-\w+\z' }).Count -eq 0) "docs\APPLIS.md donne la liste au workflow ($($listees.Count) applis)"
 }
 finally {
     foreach ($copie in $copies) {
