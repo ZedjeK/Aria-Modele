@@ -35,6 +35,39 @@ fn identifiant_selon(de_l_appli: &str, racine: &Path, profil_du_compte: Option<&
     format!("{de_l_appli}.{empreinte}")
 }
 
+/// Le verrou de l'appli ouverte, vu d'un second lancement.
+#[cfg(windows)]
+pub(super) type Verrou = std::os::windows::io::OwnedHandle;
+#[cfg(not(windows))]
+pub(super) type Verrou = ();
+
+/// L'appli est-elle déjà ouverte ? Demandé avant que ce lancement n'écrive ou ne démarre quoi que ce soit : le greffon
+/// ne l'arrête que plus tard, pendant la construction de Tauri. À garder jusque-là : tant que le verrou rendu vit, le
+/// greffon le trouve, même si l'appli s'est fermée entre-temps, et n'ouvre pas la fenêtre d'une appli sans préparation.
+///
+/// Le nom et les droits demandés sont ceux du greffon. Avec un autre nom, la réponse serait toujours non
+/// (`tools\tester-squelettes.ps1` le verrait). Avec moins de droits, une appli ouverte en administrateur se verrait
+/// d'ici et pas du greffon, qui laisserait ce lancement continuer.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub(super) fn deja_ouverte(identifiant: &str) -> Option<Verrou> {
+    use std::os::windows::io::FromRawHandle;
+
+    use windows::Win32::System::Threading::{MUTEX_ALL_ACCESS, OpenMutexW};
+    use windows::core::HSTRING;
+
+    let nom = HSTRING::from(format!("{identifiant}-sim"));
+    // SAFETY : le nom vit jusqu'à la fin de l'appel.
+    let verrou = unsafe { OpenMutexW(MUTEX_ALL_ACCESS, false, &nom) }.ok()?;
+    // SAFETY : Windows vient de l'ouvrir pour ce lancement, et rien d'autre ne le ferme.
+    Some(unsafe { Verrou::from_raw_handle(verrou.0) })
+}
+
+#[cfg(not(windows))]
+pub(super) fn deja_ouverte(_identifiant: &str) -> Option<Verrou> {
+    None
+}
+
 /// Le profil du compte, demandé à Windows : la variable `USERPROFILE` se change, pas lui.
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -106,6 +139,73 @@ mod tests {
         let avant = identifiant_selon(APPLI, &racine, Some(compte.path()));
         std::fs::create_dir_all(&racine).unwrap();
         assert_eq!(identifiant_selon(APPLI, &racine, Some(compte.path())), avant);
+    }
+
+    /// L'appel du greffon : le verrou d'une appli qui s'ouvre, avec les droits de Windows par défaut ou ceux donnés.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn ouvrir(appli: &str, droits: Option<&str>) -> windows::core::Result<Verrou> {
+        use std::os::windows::io::FromRawHandle;
+
+        use windows::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+        use windows::Win32::System::Threading::CreateMutexW;
+        use windows::core::HSTRING;
+
+        let attributs = droits.map(|droits| {
+            let mut descripteur = PSECURITY_DESCRIPTOR::default();
+            // SAFETY : le texte et le descripteur vivent pendant l'appel ; Windows alloue le second, laissé à la fin du
+            // test.
+            unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    &HSTRING::from(droits),
+                    SDDL_REVISION_1,
+                    &raw mut descripteur,
+                    None,
+                )
+            }
+            .unwrap();
+            SECURITY_ATTRIBUTES {
+                nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap(),
+                lpSecurityDescriptor: descripteur.0,
+                bInheritHandle: false.into(),
+            }
+        });
+        let nom = HSTRING::from(format!("{appli}-sim"));
+        // SAFETY : le nom et les droits vivent jusqu'à la fin de l'appel.
+        let verrou = unsafe { CreateMutexW(attributs.as_ref().map(std::ptr::from_ref), true, &nom) }?;
+        // SAFETY : ce verrou vient d'être ouvert ici, et rien d'autre ne le ferme.
+        Ok(unsafe { Verrou::from_raw_handle(verrou.0) })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_second_lancement_voit_l_appli_ouverte_et_garde_sa_reponse() {
+        let appli = format!("{APPLI}-{}-ouverte", std::process::id());
+        assert!(deja_ouverte(&appli).is_none());
+        let premiere = ouvrir(&appli, None).unwrap();
+        let vue = deja_ouverte(&appli);
+        assert!(vue.is_some());
+        // Fermée pendant que le second lancement se prépare : le greffon trouve encore le verrou, et l'arrête.
+        drop(premiere);
+        assert!(deja_ouverte(&appli).is_some());
+        drop(vue);
+        assert!(deja_ouverte(&appli).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn une_appli_que_le_greffon_ne_voit_pas_ne_compte_pas_comme_ouverte() {
+        // Ouverte en administrateur, l'appli ne laisse à un lancement ordinaire que le droit d'attendre son verrou.
+        let appli = format!("{APPLI}-{}-elevee", std::process::id());
+        let _premiere = ouvrir(&appli, Some("D:(A;;0x00100000;;;WD)")).unwrap();
+        assert!(
+            ouvrir(&appli, None).is_err(),
+            "le greffon ne voit pas cette appli"
+        );
+        assert!(deja_ouverte(&appli).is_none());
     }
 
     #[cfg(windows)]

@@ -199,6 +199,9 @@ function Essayer-Cohabitation([string]$exe, [string]$quoi) {
         Verifier (-not $un.HasExited -and -not $deux.HasExited) "$quoi tourne dans deux profils à la fois"
         $lances.Add((& $lancer $profils[1] ''))
         Verifier ($lances[2].WaitForExit(20000) -and -not $deux.HasExited) "$quoi relancé dans le même profil rend la main à la première"
+        $journal = [IO.File]::ReadAllText((Join-Path $profils[1] '.Aria-Essai\journal.json'), [Text.Encoding]::UTF8)
+        $notes = [regex]::Matches($journal, '\(socle \d+\.\d+\.\d+\)').Count
+        Verifier ($notes -eq 1) "$quoi relancé alors qu'il est ouvert ne note pas un second lancement ($notes noté(s))"
         $lances.Add((& $lancer $profils[1] '--quitter'))
         Verifier ($deux.WaitForExit(20000)) "$quoi se ferme par --quitter dans son profil"
         Verifier (-not $un.HasExited) "$quoi reste ouvert dans l'autre profil"

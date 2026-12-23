@@ -294,7 +294,9 @@ impl Appli {
     /// Ajoute au constructeur Tauri ce que l'appli gère elle-même : son état (`.manage`), un greffon.
     ///
     /// Elle n'est pas jouée pendant la proposition d'installation, ni par `--quitter` : rien de l'appli ne démarre avant
-    /// l'accord.
+    /// l'accord. Ni quand l'exe est relancé alors que l'appli est ouverte ; mais deux lancements au même instant la
+    /// jouent tous les deux. Ce qui ne doit jamais se faire deux fois (ouvrir un port, rendre un réglage de Windows) va
+    /// dans le `setup` d'un greffon : le second lancement s'arrête avant.
     #[must_use]
     pub fn preparer(mut self, preparation: impl FnOnce(Builder<Wry>) -> Builder<Wry> + 'static) -> Self {
         self.preparation = Some(Box::new(preparation));
@@ -305,9 +307,10 @@ impl Appli {
     /// que le socle y écrive : sinon il met de côté un journal qu'il ne sait pas lire, et repart de zéro.
     ///
     /// Joué une fois par lancement, juste avant la première écriture du socle, dossier de données prêt : quand l'appli
-    /// s'ouvre, et quand l'utilisateur accepte l'installation. Jamais quand elle est seulement proposée, ni par
-    /// `--quitter`, une copie élevée ou la fin d'une désinstallation : un journal que le socle ne sait pas lire y reste
-    /// tel quel. Il se rejoue à chaque lancement : il reconnaît ce qui est déjà converti, et n'y touche plus.
+    /// s'ouvre, et quand l'utilisateur accepte l'installation. Jamais quand elle est seulement proposée, ni quand l'appli
+    /// est déjà ouverte, ni par `--quitter`, une copie élevée ou la fin d'une désinstallation : un journal que le socle ne
+    /// sait pas lire y reste tel quel. Il se rejoue à chaque lancement : il reconnaît ce qui est déjà converti, et n'y
+    /// touche plus.
     ///
     /// Une erreur dit pourquoi, et veut dire que rien n'a changé. Le lancement ou l'installation s'arrête en la montrant,
     /// et le socle n'écrit rien.
@@ -759,10 +762,17 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             erreur_fatale::plantage(ligne);
         }
     });
-    // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
-    crate::installation::nettoyer(&dossier.programme());
-    // La copie qui a fini une désinstallation précédente, si elle n'a pas pu partir d'elle-même.
-    crate::desinstallation::nettoyer_aide(&dossier.cache());
+    // Avant le greffon d'instance unique, qui y lit le nom de son verrou.
+    let identifiant = instance::identifiant(&appli.contexte.config().identifier, &dossier);
+    // Relancé alors que l'appli est ouverte : le greffon lui rend la main pendant `build`, plus bas. D'ici là, rien ne se
+    // range, ne s'écrit ni ne démarre une seconde fois. Gardé jusqu'à la fin : voir `deja_ouverte`.
+    let appli_ouverte = instance::deja_ouverte(&identifiant);
+    if appli_ouverte.is_none() {
+        // Restes d'un remplacement précédent, maintenant que l'ancienne version est arrêtée.
+        crate::installation::nettoyer(&dossier.programme());
+        // La copie qui a fini une désinstallation précédente, si elle n'a pas pu partir d'elle-même.
+        crate::desinstallation::nettoyer_aide(&dossier.cache());
+    }
     // Sans WebView2, la fenêtre ne peut pas s'afficher : l'appli le dit et propose la page de Microsoft.
     if !webview2_present() {
         journal::consigner(&dossier, "lancement", WEBVIEW2_ABSENT);
@@ -795,6 +805,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         }
         Lancement::Developpement => false,
     };
+    // Ce lancement ouvre-t-il l'appli ? Sinon, rien de l'appli ne s'écrit ni ne démarre.
+    let ouvre_l_appli = !proposer && !quitter && appli_ouverte.is_none();
     // Pendant la proposition d'installation, le dossier de données n'est pas créé : « Annuler » ne doit rien y laisser.
     // L'installation et le lancement qui suit le préparent.
     if !proposer {
@@ -802,7 +814,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     // Pendant la proposition d'installation, rien ne s'écrit au journal : « Annuler » ne doit rien changer, et celui
     // d'une ancienne version peut être d'un autre format.
-    if !proposer && !quitter {
+    if ouvre_l_appli {
         avant_ecriture.jouer(&dossier)?;
         if lancement == Lancement::Installee {
             // « Démarrer avec Windows » coché depuis le zip, ou par l'ancienne version : Windows lancerait l'autre exe.
@@ -879,8 +891,6 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     desinstallation::verifier_retraits(&retraits)?;
     #[cfg(feature = "liens")]
     crate::liens::verifier_hotes(hotes_liens)?;
-    // Avant le greffon d'instance unique, qui y lit le nom de son verrou.
-    let identifiant = instance::identifiant(&contexte.config().identifier, &dossier);
     contexte.config_mut().identifier = identifiant;
     let mut constructeur = Builder::default()
         // Toujours le premier greffon : relancer l'exe ramène la fenêtre existante au lieu d'en ouvrir une autre.
@@ -979,7 +989,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     }
     // La préparation de l'appli (moteurs, reprise de secrets, écritures) attend l'accord d'installer : l'appli
     // installée se relance, et la joue alors.
-    if let Some(preparation) = preparation.filter(|_| !proposer && !quitter) {
+    if let Some(preparation) = preparation.filter(|_| ouvre_l_appli) {
         constructeur = preparation(constructeur);
     }
     let du_socle = commandes_du_socle();
