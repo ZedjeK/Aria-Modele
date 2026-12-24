@@ -473,6 +473,7 @@
   <DialogueDesinstallation
     nom={identite.nom}
     donnees={identite.dossier}
+    contenu={identite.contenu}
     enFond={identite.enFond}
     associations={avecFichiers}
     notifications={identite.modules.includes('notifications')}

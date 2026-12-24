@@ -208,7 +208,7 @@ Mesurer avant de régler ; rien ne travaille pour l'affichage quand personne ne 
   supprime `programme\` une fois l'appli fermée ; une appli élevée en permanence retire son
   dossier de `%ProgramFiles%` en entier, sans passer par une copie de l'exe dans le profil. Les données restent, et l'appli dit où elles
   sont. Une case « Supprimer aussi mes données », décochée d'office, dit ce qui part (réglages, journal, sauvegardes,
-  secrets) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
+  secrets, et ce que l'appli range d'autre dans ce dossier, qu'elle déclare par `Appli::contenu_des_donnees`) et que cela ne se récupère pas ; cochée, la copie de fin efface tout `%USERPROFILE%\.Aria-<Nom>` une fois
   l'appli fermée, elle comprise. Le dossier commun `%USERPROFILE%\.Aria` n'est jamais touché. Une appli dont le
   dossier de données garde ce qui n'est pas à elle seule (une ancienne version reprise sur place, des modèles lourds)
   déclare les dossiers que l'effacement garde (`Appli::garder_a_l_effacement`, ou `Appli::garder_selon` quand ils

@@ -109,7 +109,8 @@ La mise à jour depuis la version précédente ne s'essaie pas sur une prereleas
   permanence, son dossier de `Program Files`, avec l'accord de Windows) ; les données restent, et l'appli dit où elles
   sont. Quelques secondes après la fermeture, `cache\desinstallation` a disparu aussi.
 - [ ] « Désinstaller » avec « Supprimer aussi mes données » cochée : une fois l'appli fermée,
-  `%USERPROFILE%\.Aria-<Nom>` a disparu, et `%USERPROFILE%\.Aria` est intact.
+  `%USERPROFILE%\.Aria-<Nom>` a disparu, et `%USERPROFILE%\.Aria` est intact. Le dialogue a nommé tout ce qui part, ce que
+  l'appli range à elle compris (`Appli::contenu_des_donnees`).
 - [ ] Appli qui garde des dossiers (`Appli::garder_a_l_effacement`, `Appli::garder_selon`) : case cochée ou non, le bilan
   les nomme avec ce qu'ils contiennent et ne conseille pas de supprimer le dossier entier ; case cochée, ils sont
   toujours là une fois l'appli fermée.

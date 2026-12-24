@@ -33,6 +33,7 @@ const reponses: Record<string, unknown> = {
     dossier: DOSSIER,
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
     garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
+    contenu: ['campagnes', 'personnages'],
   },
   socle_annuler_tache: true,
   // « ?encours » : une opération lancée avant que la fenêtre s'ouvre, montrée en grand.

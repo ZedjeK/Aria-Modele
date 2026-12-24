@@ -27,6 +27,8 @@ pub struct Identite {
     modules: Vec<&'static str>,
     /// Les dossiers que « Supprimer aussi mes données » garde, avec ce qu'ils contiennent : le dialogue les nomme.
     garder: Vec<Garde>,
+    /// Ce que l'appli range à elle dans son dossier de données : le dialogue le cite avant les fichiers du socle.
+    contenu: &'static [&'static str],
 }
 
 /// Les réglages propres de l'appli sont-ils privés (`Appli::diagnostic_sans_reglages_propres`) ?
@@ -101,6 +103,7 @@ pub fn identite(etat: State<'_, Etat>) -> Identite {
                 pourquoi: pourquoi.to_owned(),
             })
             .collect(),
+        contenu: etat.contenu_des_donnees,
     }
 }
 

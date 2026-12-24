@@ -1025,6 +1025,21 @@ démarrer. La fonction ne défait que ce que l'appli a posé elle-même,
 et supporte d'être rejouée : l'utilisateur peut désinstaller deux fois, ou refuser l'accord de Windows. Elle peut
 demander une opération élevée (`droits::demander_eleve` ou `droits::executer_eleve`).
 
+### Dire ce que contient le dossier de données
+
+« Supprimer aussi mes données » ne se défait pas : le dialogue « Désinstaller » dit ce qui part. De lui-même, il cite
+les réglages, le journal, les sauvegardes et les secrets. Une appli qui range autre chose dans son dossier (des campagnes,
+des conversations) le déclare côté Rust, dans les mots de l'utilisateur :
+
+```rust
+Appli::new(contexte, commandes)
+    .contenu_des_donnees(&["campagnes", "personnages"])
+```
+
+Le dialogue écrit alors « campagnes, personnages, réglages, journal, sauvegardes et secrets », case cochée ou non. Une
+chose par texte, sans virgule ni point final ; un texte refusé arrête le lancement avec son explication. Un dossier que
+l'effacement garde n'a pas sa place ici : il se déclare comme ci-dessous.
+
 ### Garder des dossiers à l'effacement des données
 
 « Désinstaller » avec « Supprimer aussi mes données » efface tout le dossier de données. Une appli qui y garde ce

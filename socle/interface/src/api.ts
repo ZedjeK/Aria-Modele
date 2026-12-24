@@ -43,6 +43,8 @@ export interface Identite {
   modules: string[];
   /** Les dossiers déclarés une fois pour toutes (`Appli::garder_a_l_effacement`) ; la liste complète : `gardes()`. */
   garder: Garde[];
+  /** Ce que l'appli range à elle dans son dossier de données (`Appli::contenu_des_donnees`) ; vide par défaut. */
+  contenu: string[];
 }
 
 /** Ce que l'effacement des données laisserait en place, ou pourquoi l'appli le refuse. */

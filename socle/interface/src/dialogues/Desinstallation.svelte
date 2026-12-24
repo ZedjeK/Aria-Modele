@@ -7,7 +7,7 @@
   import { onMount } from 'svelte';
   import { desinstaller, fermerApresDesinstallation, gardes, messageErreur, retraits } from '../api';
   import type { AGarder, BilanDesinstallation, Garde } from '../api';
-  import { texteDonnees } from '../desinstallation';
+  import { contenuDuDossier, texteDonnees } from '../desinstallation';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
@@ -17,6 +17,8 @@
     nom: string;
     /** Le dossier de données. */
     donnees: string;
+    /** Ce que l'appli y range à elle (« campagnes »), en plus des fichiers du socle. */
+    contenu?: readonly string[];
     /** L'appli sert en arrière-plan : elle a pu s'inscrire au démarrage de Windows. */
     enFond: boolean;
     /** Le module « Fichiers et dossiers » est activé : l'appli a pu s'associer à des types de fichiers. */
@@ -26,7 +28,8 @@
     fermer: () => void;
   }
 
-  let { nom, donnees, enFond, associations = false, notifications = false, fermer }: Props = $props();
+  let { nom, donnees, contenu = [], enFond, associations = false, notifications = false, fermer }: Props = $props();
+  const dedans = $derived(contenuDuDossier(contenu));
   let enCours = $state(false);
   let bilan = $state<BilanDesinstallation | null>(null);
   let etat = $state('');
@@ -92,8 +95,7 @@
 <Dialogue titre={`Désinstaller ${nom}`} fermer={() => !enCours && fermer()}>
   {#if bilan === null}
     <ASavoir>
-      Tes données sont dans <span class="code">{donnees}</span> : réglages, journal, sauvegardes et secrets. Elles
-      restent, sauf si tu coches la case ci-dessous.
+      Tes données sont dans <span class="code">{donnees}</span> : {dedans}. Elles restent, sauf si tu coches la case ci-dessous.
     </ASavoir>
 
     <Panneau titre="Ce qui sera retiré" accentue>
@@ -129,8 +131,8 @@
         Supprimer aussi mes données
       </label>
       <p class="aide">
-        Réglages, journal, sauvegardes et secrets sont effacés une fois l'appli fermée, et ne se récupèrent pas. Les
-        autres applis Aria et leur dossier commun <span class="code">.Aria</span> ne sont pas touchés.
+        Une fois l'appli fermée, {dedans} sont effacés et ne se récupèrent pas. Les autres applis Aria et leur dossier
+        commun <span class="code">.Aria</span> ne sont pas touchés.
       </p>
       {#if aGarder?.refus}
         <p class="aide">Tes données ne peuvent pas être effacées d'ici : {aGarder.refus}</p>
