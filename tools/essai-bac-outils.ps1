@@ -246,6 +246,15 @@ function Lister-Page {
 }
 function Lire-Focus { if ($Montrer) { return '' }; try { return "$($uia::FocusedElement.Current.Name)".Trim() } catch { return '' } }
 
+# Une touche Tab, puis le focus qui en résulte. L'accessibilité le dit parfois avec retard : lu trop tôt, c'est l'ancien.
+function Avancer-Focus {
+    $avant = Lire-Focus
+    Appuyer '{TAB}'
+    $limite = (Get-Date).AddSeconds(2); $f = Lire-Focus
+    while (-not $Montrer -and (-not $f -or $f -eq $avant) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 100; $f = Lire-Focus }
+    return $f
+}
+
 # --- Agir -----------------------------------------------------------------------------------------------------------
 function Lire-Poignee { $f = Lire-Fenetre; if ($null -eq $f) { return [IntPtr]::Zero }; return [IntPtr]$f.Current.NativeWindowHandle }
 function Lire-Cadre { $r = New-Object AriaBac.Win+Rect; $null = [AriaBac.Win]::GetWindowRect((Lire-Poignee), [ref]$r); return $r }
@@ -528,8 +537,12 @@ function Desinstaller([string]$nom, [switch]$AvecDonnees) {
     $null = Aller 'Paramètres'
     if (-not (Cliquer '^Désinstaller$')) { throw 'le dialogue de désinstallation ne s''est pas ouvert' }
     if ($AvecDonnees) { Verifier (Cocher '^Supprimer aussi mes données') 'la case « Supprimer aussi mes données » se coche' }
-    $texte = Garder-Texte "$nom-dialogue"
-    Verifier ($texte.Contains($donnees)) 'le dialogue dit où sont les données'
+    # Dans le bac, la fenêtre peut rester noire quelques secondes après un clic : ce délai se note, il ne se cache pas.
+    $debut = Get-Date
+    # La page derrière donne aussi ce chemin : il ne compte que lu avec le dialogue.
+    $dit = Attendre { $t = Lire-Texte; $t.Contains('Supprimer aussi mes données') -and $t.Contains($donnees) } 20
+    Verifier $dit 'le dialogue dit où sont les données' ('lu en {0:0.0} s' -f ((Get-Date) - $debut).TotalSeconds)
+    $null = Garder-Texte "$nom-dialogue"
     Capturer "$nom-dialogue"
     $null = Cliquer '^Désinstaller$'
     Exiger (Attendre { @(Chercher-Actif '^Fermer l.appli$').Count -gt 0 } 120) 'la désinstallation rend son bilan'
