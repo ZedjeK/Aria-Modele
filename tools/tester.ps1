@@ -674,6 +674,10 @@ try {
             Verifier ((Texte $racine $relatif) -notmatch '\{\{[A-Z_]+\}\}|<<STACK:[a-z-]+>>|<!-- [A-Z]+:(debut|fin) -->|Aria-Modele') "$f ne porte rien que init.ps1 réécrit"
         }
     }
+    # La montée ne porte que ce que la liste nomme : une page oubliée laisse un lien mort dans chaque appli.
+    $oubliees = @(Get-ChildItem -LiteralPath (Join-Path $racine 'docs\decisions') -Filter '*.md' -File |
+        ForEach-Object { "docs/decisions/$($_.Name)" } | Where-Object { $socle -notcontains $_ })
+    Verifier ($oubliees.Count -eq 0) "chaque page de docs/decisions est dans tools\socle.txt$(if ($oubliees) { " (absente : $($oubliees -join ', '))" })"
     $c = Nouvelle-Copie
     $code = Lancer-Init $c 8123
     Verifier ($code -eq 0) "init.ps1 se termine sans erreur"
