@@ -203,6 +203,7 @@ try {
     }
 
     Etape 'Pages' {
+        $null = Attendre { @(Lister-Page) -contains 'Paramètres' }
         $pages = @(Lister-Page)
         Verifier ($pages.Count -gt 0 -and $pages -contains 'Paramètres') 'le menu donne ses pages' ($pages -join ', ')
         $avantLecture = ''
@@ -214,8 +215,9 @@ try {
                 $repere = '04-{0}-{1:00}-{2}' -f $taille[2], $rang, ($page -replace '\W+', '-')
                 if (-not (Cliquer "^$([regex]::Escape($page))`$" -Premier)) { continue }
                 Patienter 1
+                $change = Attendre { (Lire-Remplie) -and (Lire-Texte) -ne $avantLecture }
                 $texte = Garder-Texte $repere
-                Verifier ($texte -and $texte -ne $avantLecture) "la page « $page » s'affiche ($($taille[2]) fenêtre)" "$(@($texte -split "`n").Count) textes"
+                Verifier $change "la page « $page » s'affiche ($($taille[2]) fenêtre)" "$(@($texte -split "`n").Count) textes"
                 $avantLecture = $texte
                 Capturer $repere -Secondes 40
             }
@@ -229,9 +231,11 @@ try {
         Quitter-Appli
         $delai = Ouvrir-Appli
         Verifier (Attendre { @(Chercher-Actif '^Paramètres$').Count -gt 0 } 60) "rouverte, l'appli montre son menu" "interface montée en $delai s"
-        Verifier (@(Chercher $boutonAssistant).Count -eq 0) "l'assistant ne revient pas"
         $null = Aller 'Paramètres'
-        Verifier ((Lire-Case '^Rapide') -match '^(On|True)') 'elle retrouve la vitesse' (Lire-Case '^Rapide')
+        $vitesse = Lire-Case '^Rapide'
+        Verifier ($vitesse -match '^(On|True)') 'elle retrouve la vitesse' $vitesse
+        # Cherché une fois la page lue : dans une fenêtre encore vide, il serait absent aussi.
+        Verifier (@(Chercher $boutonAssistant).Count -eq 0) "l'assistant ne revient pas"
     }
 
     Etape 'Clavier' {
@@ -244,7 +248,7 @@ try {
         Verifier (Attendre { @(Chercher '^Supprimer aussi mes données').Count -gt 0 }) 'le dialogue de désinstallation s''ouvre'
         Activer-Fenetre
         Appuyer '{ESC}'
-        Verifier (Attendre { @(Chercher '^Supprimer aussi mes données').Count -eq 0 } 10) 'Échap le ferme'
+        Verifier (Attendre { @(Chercher-Actif '^Paramètres$').Count -gt 0 -and @(Chercher '^Supprimer aussi mes données').Count -eq 0 } 10) 'Échap le ferme'
     }
 
     Etape 'Appli' { Jouer-Scenario 'Scenario-Appli' }

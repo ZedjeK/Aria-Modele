@@ -13,7 +13,8 @@ L'appli se pilote par l'accessibilité de Windows (UI Automation). Chaque détou
 - WebView2 peut rendre « ANNULER » pour « Annuler » : les noms se comparent sans la casse ;
 - une case se coche par le focus puis Espace : son motif d'accessibilité change l'image sans prévenir l'appli ;
 - l'image arrive parfois longtemps après le contenu : une photo se reprend tant que la fenêtre est vide ;
-- un élément absent est un échec, jamais un contrôle réussi.
+- un élément absent est un échec, jamais un contrôle réussi ;
+- la page se vide un instant quand la fenêtre se redessine : une lecture unique y verrait tout absent.
 
 À blanc ($Montrer), aucun geste ne sort du dossier de résultats, et un contrôle se note sans verdict.
 #>
@@ -205,8 +206,11 @@ function Lire-Contenu($element) {
     return ($lignes -join "`n")
 }
 function Lire-Texte { return (Lire-Contenu (Lire-Fenetre)) }
-# Garde dans les résultats tout ce que la fenêtre dit, et le rend.
+# Vide, la fenêtre ne donne que ses titres : quatre lignes. La moindre page en a bien plus.
+function Lire-Remplie { return (@((Lire-Texte) -split "`n").Count -ge 6) }
+# Garde dans les résultats tout ce que la fenêtre dit, une fois remplie, et le rend.
 function Garder-Texte([string]$nom) {
+    $null = Attendre { Lire-Remplie } 10
     $t = Lire-Texte
     [IO.File]::WriteAllText((Join-Path $Resultats "$nom.txt"), $t, $utf8)
     return $t
@@ -341,15 +345,25 @@ function Cliquer([string]$nom, [int]$secondes = 15, [switch]$Premier) {
     return $false
 }
 # On, Off, True, False, « absente », suivi de « (inactive) » si elle est grisée.
-function Lire-Case([string]$nom) {
-    $e = @(Chercher $nom)
-    if ($e.Count -eq 0) { return 'absente' }
-    $motif = $null
-    $etat = 'sans état'
-    if ($e[-1].TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$motif)) { $etat = [string]$motif.Current.ToggleState }
-    elseif ($e[-1].TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$motif)) { $etat = [string]$motif.Current.IsSelected }
-    if (-not $e[-1].Current.IsEnabled) { $etat += ' (inactive)' }
-    return $etat
+function Lire-Case([string]$nom, [int]$secondes = 10) {
+    $limite = (Get-Date).AddSeconds($secondes)
+    while ($true) {
+        $e = @(Chercher $nom)
+        # Elle peut disparaître entre sa découverte et sa lecture.
+        try {
+            if ($e.Count -gt 0) {
+                $motif = $null
+                $etat = 'sans état'
+                if ($e[-1].TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$motif)) { $etat = [string]$motif.Current.ToggleState }
+                elseif ($e[-1].TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$motif)) { $etat = [string]$motif.Current.IsSelected }
+                if (-not $e[-1].Current.IsEnabled) { $etat += ' (inactive)' }
+                return $etat
+            }
+        }
+        catch { $null = $_ }
+        if ($Montrer -or (Get-Date) -ge $limite) { return 'absente' }
+        Start-Sleep -Milliseconds 400
+    }
 }
 # Change une case ou une carte de choix, comme au clavier. Vrai si son état a changé.
 function Basculer([string]$nom) {
@@ -365,7 +379,7 @@ function Basculer([string]$nom) {
         if (-not (Attendre { (Lire-Focus) -match $nom } 5)) { Noter "le focus n'a pas rejoint $nom (essai $essai) : « $(Lire-Focus) »"; continue }
         Appuyer ' '
         # Certaines cases attendent Windows avant de changer : appuyer trop tôt une deuxième fois les remettrait.
-        if (Attendre { (Lire-Case $nom) -ne $avant } 8) { return $true }
+        if (Attendre { (Lire-Case $nom) -notin $avant, 'absente' } 8) { return $true }
         Noter "Espace sans effet sur $nom (essai $essai)"
     }
     return $false
