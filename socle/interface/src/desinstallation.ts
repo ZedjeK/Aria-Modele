@@ -1,4 +1,4 @@
-// Ce que le bilan de la désinstallation dit des données : où elles sont, ce que l'appli en garde, et ce qui peut se
+// Ce que la désinstallation dit des données : ce qu'il y a dans leur dossier, où elles sont, ce que l'appli en garde, et ce qui peut se
 // supprimer à la main. Un dossier que l'appli garde n'est jamais à supprimer.
 import type { BilanDesinstallation, Garde } from './api';
 
@@ -13,6 +13,11 @@ export interface TexteDonnees {
 }
 
 const enumeration = new Intl.ListFormat('fr', { type: 'conjunction' });
+
+/** Ce que le dossier de données contient : d'abord ce que l'appli y range à elle, puis ce que le socle y met. */
+export function contenuDuDossier(contenu: readonly string[]): string {
+  return enumeration.format([...contenu, 'réglages', 'journal', 'sauvegardes', 'secrets']);
+}
 
 /** Le dossier entier n'est à supprimer que si l'appli n'y garde rien, et qu'elle a pu le dire. */
 export function texteDonnees({ donneesEffacees, aGarder }: BilanDesinstallation): TexteDonnees {

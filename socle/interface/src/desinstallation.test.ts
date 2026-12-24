@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BilanDesinstallation, Garde } from './api';
-import { texteDonnees } from './desinstallation';
+import { contenuDuDossier, texteDonnees } from './desinstallation';
 
 const DOSSIER = 'C:\\Users\\Léa\\.Aria-Essai';
 const models: Garde = { nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' };
@@ -17,6 +17,18 @@ function lu(b: BilanDesinstallation): string[] {
   const lignes = [`${avant}${b.donnees}${apres}`, ...gardes.map((g) => `${g.nom} : ${g.pourquoi}`), conseil];
   return lignes.filter((ligne) => ligne !== '');
 }
+
+describe('contenuDuDossier', () => {
+  it('sans rien de déclaré, cite ce que le socle range dans le dossier', () => {
+    expect(contenuDuDossier([])).toBe('réglages, journal, sauvegardes et secrets');
+  });
+
+  it('cite d\'abord ce que l\'appli y range', () => {
+    expect(contenuDuDossier(['campagnes', 'personnages'])).toBe(
+      'campagnes, personnages, réglages, journal, sauvegardes et secrets',
+    );
+  });
+});
 
 describe('texteDonnees, données effacées', () => {
   it('sans rien à garder, conseille de supprimer un dossier resté là', () => {

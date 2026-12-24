@@ -273,6 +273,24 @@ pub fn verifier_gardes(noms: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Ce que l'appli dit ranger dans son dossier de données (`Appli::contenu_des_donnees`) se lit-il au milieu de la
+/// phrase du dialogue ? Quelques mots sur une ligne, sans virgule ni point final : le dialogue fait l'énumération.
+///
+/// # Errors
+/// Le premier texte refusé, avec la raison.
+pub fn verifier_contenu(contenu: &[&str]) -> Result<(), String> {
+    for texte in contenu {
+        let refus = |raison: &str| Err(format!("contenu des données « {texte} » : {raison}"));
+        if texte.is_empty() || texte.trim() != *texte {
+            return refus("quelques mots sont attendus, sans espace autour");
+        }
+        if texte.contains(|c: char| c == ',' || c.is_control()) || texte.ends_with('.') {
+            return refus("une seule chose par texte, sans virgule, retour à la ligne ni point final");
+        }
+    }
+    Ok(())
+}
+
 /// Les dossiers qu'une appli calcule au moment d'effacer (`Appli::garder_selon`) : pour chacun, son nom à la racine du
 /// dossier de données et ce qu'il contient. Une erreur dit pourquoi rien ne doit être effacé.
 pub type GardeSelon = fn(&Dossier) -> Result<Vec<(String, String)>, String>;
@@ -719,6 +737,25 @@ mod tests {
         assert!(verifier_gardes(&[]).is_ok());
         for nom in ["", "..", r"a\b", "a/b", "C:x", "models.", "Cache", "programme"] {
             assert!(verifier_gardes(&[nom]).is_err(), "{nom:?} aurait dû être refusé");
+        }
+    }
+
+    #[test]
+    fn le_contenu_des_donnees_tient_dans_une_phrase() {
+        assert!(verifier_contenu(&[]).is_ok());
+        assert!(verifier_contenu(&["campagnes", "clés d'accès à tes sites"]).is_ok());
+        for texte in [
+            "",
+            " ",
+            " campagnes",
+            "campagnes, personnages",
+            "campagnes.",
+            "campagnes\npersonnages",
+        ] {
+            assert!(
+                verifier_contenu(&[texte]).is_err(),
+                "{texte:?} aurait dû être refusé"
+            );
         }
     }
 

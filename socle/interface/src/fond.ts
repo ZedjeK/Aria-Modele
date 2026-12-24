@@ -144,7 +144,7 @@ export interface ElementFond {
   taille: number;
   /** Avancée de l'élément dans son passage, de 0 (il part) à 1 (il sort). */
   avance: number;
-  /** Sa couleur, tirée dans la palette : cyan ou bleu. */
+  /** Sa couleur, tirée dans la palette : cyan ou bleu. Pour une autre couleur de l'appli, `PALETTE` (palette.ts). */
   couleur: string;
   /** Pixels du canvas par pixel CSS (`devicePixelRatio`) : pour régler une épaisseur ou un écart. */
   ratio: number;
@@ -164,7 +164,7 @@ export interface DecorFond {
   hauteur: number;
   /** Pixels du canvas par pixel CSS. */
   ratio: number;
-  /** La palette du fond. */
+  /** Les deux couleurs du fond. Pour une autre couleur de l'appli, `PALETTE` (palette.ts). */
   couleurs: { readonly cyan: string; readonly bleu: string };
 }
 
