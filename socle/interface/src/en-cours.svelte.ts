@@ -43,8 +43,19 @@ export class EtatEcran {
 
   /** Rend le focus à ce qui l'avait, une fois la page de nouveau active. */
   rendreLeFocus(): void {
-    if (this.origine instanceof HTMLElement && this.origine.isConnected) this.origine.focus();
+    const { origine } = this;
     this.origine = null;
+    if (!(origine instanceof HTMLElement) || !origine.isConnected) return;
+    origine.focus();
+    if (!origine.matches(':disabled')) return;
+    // Le bouton qui a lancé l'opération reste grisé, donc sans focus, jusqu'à la réponse de sa commande : il le reprend
+    // alors, si l'utilisateur n'est pas allé ailleurs.
+    const veille = new MutationObserver(() => {
+      if (origine.matches(':disabled')) return;
+      veille.disconnect();
+      if (document.activeElement === document.body) origine.focus();
+    });
+    veille.observe(origine, { attributes: true, attributeFilter: ['disabled'] });
   }
 
   /** Montre la plus ancienne dès qu'elle a assez duré ; l'écran déjà là passe de l'une à l'autre sans disparaître. */

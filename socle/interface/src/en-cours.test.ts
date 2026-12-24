@@ -20,6 +20,7 @@ const tache = (id: number, champs: Partial<Avancement> = {}): Avancement => ({
 class FauxElement {
   isConnected = true;
   focus = vi.fn();
+  matches = () => false;
 }
 
 let bouton: FauxElement;

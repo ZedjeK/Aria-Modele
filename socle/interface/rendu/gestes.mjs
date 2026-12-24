@@ -590,6 +590,35 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'écran « en cours » : le bouton encore grisé reprend le focus une fois actif',
+    photo: 'en-cours-focus',
+    async jouer({ page, noter, photographier }) {
+      const depart = bouton(page.locator('.page'), 'Mesurer le disque');
+      const griser = (oui) => depart.evaluate((e, o) => void (e.disabled = o), oui);
+      const aLeFocus = () => depart.evaluate((e) => document.activeElement === e);
+      const jusquAuBout = async (id) => {
+        await depart.focus();
+        await emettre(page, 'tache', tacheDuCoeur(id, { enGrand: true }));
+        await carte(page).waitFor();
+        // La commande qui a lancé l'opération n'a pas encore répondu quand la carte s'en va.
+        await griser(true);
+        await emettre(page, 'tache', tacheDuCoeur(id, { enGrand: true, etape: 'finie' }));
+        await page.waitForTimeout(REPOS);
+      };
+      await jusquAuBout(1);
+      noter(si(await aLeFocus(), 'un bouton grisé a le focus : ce geste ne prouve rien'));
+      await griser(false);
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(si(!(await aLeFocus()), 'le bouton de départ ne reprend pas le focus une fois actif'));
+      await jusquAuBout(2);
+      await bouton(page.locator('.menu'), 'Journal').focus();
+      await griser(false);
+      await page.waitForTimeout(REPOS);
+      noter(si(await aLeFocus(), "le focus est repris à l'utilisateur, déjà allé ailleurs"));
+    },
+  },
+  {
     nom: 'opération plus courte qu’une seconde',
     photo: 'en-cours-courte',
     async jouer({ page, noter, photographier }) {
