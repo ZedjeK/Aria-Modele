@@ -80,6 +80,8 @@ pub struct Etat {
     pub avertissement_ancienne: Option<String>,
     /// Les dossiers que l'effacement des données garde (`Appli::garder_a_l_effacement`).
     pub garder_a_l_effacement: &'static [(&'static str, &'static str)],
+    /// Ce que l'appli range à elle dans son dossier de données (`Appli::contenu_des_donnees`).
+    pub contenu_des_donnees: &'static [&'static str],
     /// L'interface de la fenêtre principale s'est montée (commande `interface_montee`) : sans elle, la fenêtre est
     /// vide, et la surveillance le dit.
     pub interface_montee: AtomicBool,
@@ -115,6 +117,7 @@ pub struct Appli {
     reprendre_demarrage: bool,
     fond_par_defaut: Option<(i64, i64)>,
     garder_a_l_effacement: &'static [(&'static str, &'static str)],
+    contenu_des_donnees: &'static [&'static str],
     garder_selon: Option<crate::desinstallation::GardeSelon>,
     empechement: Option<mise_a_jour::Empechement>,
     suspension: Option<mise_a_jour::Suspension>,
@@ -172,6 +175,7 @@ impl Appli {
             reprendre_demarrage: false,
             fond_par_defaut: None,
             garder_a_l_effacement: &[],
+            contenu_des_donnees: &[],
             garder_selon: None,
             empechement: None,
             suspension: None,
@@ -492,6 +496,16 @@ impl Appli {
         self
     }
 
+    /// Ce que l'appli range à elle dans son dossier de données, en plus de ce que le socle y met, dans les mots de
+    /// l'utilisateur (`&["campagnes", "personnages"]`) : le dialogue « Désinstaller » le nomme avant « réglages,
+    /// journal, sauvegardes et secrets », pour que « Supprimer aussi mes données » dise ce qui part. Sans cet appel, il ne
+    /// cite que ces quatre-là.
+    #[must_use]
+    pub fn contenu_des_donnees(mut self, contenu: &'static [&'static str]) -> Self {
+        self.contenu_des_donnees = contenu;
+        self
+    }
+
     /// Des dossiers à garder que l'appli calcule d'après ce qu'elle contient (un dossier de modèles choisi dans ses
     /// réglages) : leur nom à la racine du dossier de données et ce qu'ils contiennent. Ils s'ajoutent à ceux de
     /// [`Appli::garder_a_l_effacement`]. La fonction est relue à l'ouverture du dialogue, à la désinstallation et au
@@ -722,6 +736,7 @@ fn installe_ici(dossier: &Dossier) -> bool {
 fn demarrer(appli: Appli) -> Result<(), String> {
     let noms_gardes: Vec<&str> = appli.garder_a_l_effacement.iter().map(|(nom, _)| *nom).collect();
     crate::desinstallation::verifier_gardes(&noms_gardes)?;
+    crate::desinstallation::verifier_contenu(appli.contenu_des_donnees)?;
     reprise::verifier_laisses(appli.reprendre_sans)?;
     demarrage::verifier_les_anciens(&appli.arguments_anciens)?;
     // Avant toute lecture des arguments : ceux d'une version d'avant le socle sont traduits, ou arrêtent ce lancement.
@@ -911,6 +926,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
         reprendre_demarrage,
         fond_par_defaut: _,
         garder_a_l_effacement,
+        contenu_des_donnees,
         garder_selon: _,
         empechement,
         suspension,
@@ -1003,6 +1019,7 @@ fn demarrer(appli: Appli) -> Result<(), String> {
             ancienne,
             avertissement_ancienne,
             garder_a_l_effacement,
+            contenu_des_donnees,
             interface_montee: AtomicBool::new(false),
             fenetre_vide: AtomicBool::new(false),
             erreurs_interface: AtomicU32::new(0),
