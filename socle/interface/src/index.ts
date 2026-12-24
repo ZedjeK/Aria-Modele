@@ -11,6 +11,7 @@ export { combinaisonDe, nomDeTouche } from './raccourcis';
 export { couleurTon, type Pastille } from './menu';
 export { choixVoisin, type ChoixMenu } from './deroulant';
 export type { DecorFond, ElementFond, HasardElement, MotifFond } from './fond';
+export { PALETTE } from './palette';
 
 export { default as Fenetre } from './Fenetre.svelte';
 export { default as ASavoir } from './composants/ASavoir.svelte';
