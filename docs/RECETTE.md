@@ -48,9 +48,8 @@ Un tag `vX.Y.Z` ne se déplace plus : une remarque qui arrive après lui coûte 
 ## Promesse
 
 - [ ] Le critère de réussite de la fiche (ou l'objectif de la version) se vérifie, sur des données réelles.
-- [ ] Une tâche longue montre sa progression et s'annule ; la fenêtre ne fige pas. Dans une appli fraîchement créée :
-  Accueil, « Lancer une tâche de 10 s », changer de page pendant qu'elle tourne, revenir, « Annuler » ; le Journal
-  dit à quel pas elle s'est arrêtée.
+- [ ] Une tâche longue montre sa progression et s'annule ; la fenêtre ne fige pas. Lance la plus longue de l'appli,
+  change de page pendant qu'elle tourne, reviens, « Annuler » ; le Journal dit à quel pas elle s'est arrêtée.
 - [ ] Écran « en cours », si l'appli s'en sert : une opération qui dure couvre l'appli au bout d'une seconde ; la
   fenêtre se réduit et se déplace toujours ; Échap rend l'appli et l'opération va au bout ; un échec reste jusqu'à
   « Fermer ».
@@ -72,11 +71,11 @@ de certificat).
 Les valeurs de la ligne « Budget » de la fiche projet, relevées sur la prerelease. La taille de l'exe vient déjà de
 `BUILDINFO.txt`.
 
-- [ ] Mémoire au repos : l'appli lancée, sur l'Accueil, sans tâche en cours et sans y toucher pendant deux minutes ; la
-  mémoire de l'appli, processus WebView2 compris, relevée dans le Gestionnaire des tâches, est sous le budget de la
-  fiche.
-- [ ] Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable (l'Accueil affiché, un clic qui répond),
-  sur trois lancements ; le plus lent est sous le budget de la fiche.
+- [ ] Mémoire au repos : l'appli lancée, sur sa première page, sans tâche en cours et sans y toucher pendant deux
+  minutes ; la mémoire de l'appli, processus WebView2 compris, relevée dans le Gestionnaire des tâches, est sous le budget
+  de la fiche.
+- [ ] Délai d'ouverture : du double clic sur l'exe à la fenêtre utilisable (sa première page affichée, un clic qui
+  répond), sur trois lancements ; le plus lent est sous le budget de la fiche.
 - [ ] Fenêtre cachée : fond animé actif, la fenêtre réduite puis, pour une appli en arrière-plan, fermée vers la zone
   de notification ; sans tâche en cours, le processeur utilisé par l'appli, processus WebView2 compris, retombe près de
   zéro dans le Gestionnaire des tâches, sauf métier d'arrière-plan annoncé par la fiche.
@@ -166,7 +165,7 @@ Seulement ceux que l'appli active (fiche projet, « Modules en option »).
 - [ ] La fenêtre se déplace en l'attrapant n'importe où dans la bande du haut, chemin, pastilles et logo du menu
   compris ; un double clic l'agrandit, un autre la rend à sa taille.
 - [ ] Réduite au plus petit (900 × 600) puis en plein écran : rien ne déborde, aucune case n'est séparée de son texte,
-  aucune rangée de boutons ne se casse, sur l'Accueil, le Journal et les Paramètres.
+  aucune rangée de boutons ne se casse, sur chaque page de l'appli, Journal et Paramètres compris.
 
 ## Accessibilité
 
