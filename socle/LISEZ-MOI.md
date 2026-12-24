@@ -627,6 +627,36 @@ ouverte. Les majuscules ne comptent pas. Au démarrage, `Silencieux` n'a d'effet
 comme `--silencieux`. Un nom vide, sans tiret ou réservé au socle (`--quitter`, les copies élevées, la fin d'une
 désinstallation) empêche l'appli de démarrer, avec son explication : elle le voit dès son premier essai.
 
+### Tâches longues et écran « en cours »
+
+Une opération qui peut durer se suit par une tâche (`fenetre::taches`). `commencer`, `avancer`, `annulee` et `finir`
+servent à celle qui sait où elle en est ; `suivre` mène un travail d'un seul tenant, sans progression connue :
+
+```rust
+#[tauri::command(async)]
+pub fn restaurer(app: AppHandle, sauvegarde: String) -> Result<(), String> {
+    taches::suivre(&app, "Restauration du coffre", |tache| {
+        tache.en_grand();
+        tache.sans_annulation();
+        remettre_le_coffre(&sauvegarde)
+    })
+}
+```
+
+- **`en_grand()`** : au bout d'une seconde, l'écran « en cours » couvre l'appli (contrat ; décision 0024). Sans lui, la
+  tâche garde sa barre dans le panneau (`TacheEnCours`). Pour une opération que l'utilisateur attend, jamais pour un
+  travail qui tourne pendant qu'il fait autre chose.
+- **`lecture_seule()`** : l'opération ne modifie rien sur le PC, et l'écran le dit.
+- **`sans_annulation()`** : elle ne sait pas, ou plus, s'arrêter en route ; « Annuler » disparaît, dans le panneau
+  aussi, et le cœur refuse la demande. Une demande arrivée juste avant compte encore : relis `annulee()` avant le pas
+  qui ne se défait pas.
+- **À chaque lancement, et à tout moment** : la même fonction peut couvrir l'appli quand l'utilisateur la demande et
+  rester discrète quand elle part seule, ou ne passer en grand qu'en route.
+- **Rien à faire dans l'interface** : `Fenetre` montre l'écran, même pour une tâche lancée avant qu'elle s'ouvre. Un
+  dialogue ouvert passe devant : celui qui lance l'opération se ferme en la lançant.
+- **Un échec** se lit dans la carte, avec le texte que rend le travail : en français, il dit quoi faire et ne porte
+  aucun secret.
+
 ### Mise à jour suivie et annulable
 
 Toujours là, avec la fonction `fenetre`, sans rien à changer dans l'appli.
@@ -849,9 +879,10 @@ le côté, si le chemin ou une pastille passe sur deux lignes, si une pastille p
 si le chemin n'a plus sa place, si une case se sépare de son texte, si les boutons d'un raccourci se décalent, ou si
 un point de la bande du haut ne déplace pas la fenêtre. Il joue ensuite des gestes (`gestes.mjs`) : une commande que
 le cœur refuse depuis un dialogue, une réponse qui a changé depuis l'ouverture, une mise à jour suivie puis annulée,
-deux éléments du même nom. Il ouvre enfin les deux petites fenêtres du socle à leur taille réelle (`petites.mjs`), le
-menu de l'icône et la proposition d'installation, chargées puis en échec. Les photos vont dans `rendu/captures/` ; la CI
-les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du paquet.
+l'écran « en cours » du début à l'échec, deux éléments du même nom. Il ouvre enfin les deux petites fenêtres du socle à
+leur taille réelle (`petites.mjs`), le menu de l'icône et la proposition d'installation, chargées puis en échec. Les
+photos vont dans `rendu/captures/` ; la CI les joint au job `squelettes`. Le dossier `rendu/` ne fait pas partie du
+paquet.
 
 ### Page large
 

@@ -5,6 +5,7 @@
   familles de pages, ses pastilles, le contenu de ses pages et le motif de son fond animé ; le Journal et les
   Paramètres viennent du socle. Une appli peut aussi remplir le menu latéral (`menu`) : il s'élargit alors à 256 px, et
   le Journal et les Paramètres descendent en bas, sans titre de famille.
+  Une tâche que l'appli montre en grand couvre tout, sauf la barre de titre (EcranEnCours).
 -->
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
@@ -44,6 +45,7 @@
   import Bandeau from './composants/Bandeau.svelte';
   import BarreTitre from './composants/BarreTitre.svelte';
   import Bouton from './composants/Bouton.svelte';
+  import EcranEnCours from './composants/EcranEnCours.svelte';
   import EtatDirect from './composants/EtatDirect.svelte';
   import FondAnime from './composants/FondAnime.svelte';
   import MenuLateral from './composants/MenuLateral.svelte';
@@ -51,6 +53,7 @@
   import DemandeEchange from './dialogues/DemandeEchange.svelte';
   import DialogueMiseAJour from './dialogues/MiseAJour.svelte';
   import DialogueRangerAncienne from './dialogues/RangerAncienne.svelte';
+  import { ecran } from './en-cours.svelte';
   import { suivreTaches, taches, tachesEnCours } from './taches.svelte';
   import Journal from './pages/Journal.svelte';
   import Parametres from './pages/Parametres.svelte';
@@ -128,6 +131,8 @@
   let etat = $state('');
   let erreur = $state(false);
 
+  /** L'écran « en cours » est là : ce qu'il couvre ne reçoit ni clic ni focus. */
+  const couverte = $derived(ecran.montree !== null);
   const nomCourt = $derived(identite?.nom.replace(/^Aria\s+/, '') ?? '');
   const famille = $derived(toutes.find((f) => f.pages.some((p) => p.id === page)));
   const titrePage = $derived(famille?.pages.find((p) => p.id === page)?.titre ?? '');
@@ -240,7 +245,7 @@
         if (miseAJour) dialogueMiseAJour = true;
       } else if (!ouvrir(cible)) signaler(`Page introuvable : ${cible}`, true);
     });
-    suivreTaches();
+    suivreTaches().catch(direErreur);
     // Une sauvegarde restaurée a pu remettre les réglages : ils sont relus.
     const arretRestauree = ecouter<string>('restauree', () => {
       lireReglages()
@@ -307,16 +312,18 @@
 {/snippet}
 
 <div class="fenetre" class:menu-large={menu !== undefined}>
-  <MenuLateral
-    {logo}
-    nom={nomCourt}
-    version={identite?.version ?? ''}
-    familles={montrees}
-    familleBas={menu ? familleAppli : undefined}
-    contenu={menu ? menuAppli : undefined}
-    bind:page={() => page, changerPage}
-    quitter={identite?.enFond ? () => void quitter() : undefined}
-  />
+  <div class="couvrable" inert={couverte}>
+    <MenuLateral
+      {logo}
+      nom={nomCourt}
+      version={identite?.version ?? ''}
+      familles={montrees}
+      familleBas={menu ? familleAppli : undefined}
+      contenu={menu ? menuAppli : undefined}
+      bind:page={() => page, changerPage}
+      quitter={identite?.enFond ? () => void quitter() : undefined}
+    />
+  </div>
 
   <main class="zone">
     <!-- Décor : nuit profonde, grille fine, halo bleu au centre, halo orange en bas à droite. -->
@@ -325,55 +332,59 @@
       <FondAnime reglages={reglages.fond} {motif} />
     {/if}
 
-    <BarreTitre>
+    <BarreTitre devant={couverte}>
       <span class="chemin">{famille?.titre ?? ''} <b>/ {titrePage}</b></span>
       <EtatDirect pastilles={toutesPastilles} />
     </BarreTitre>
 
-    {#if miseAJour && !bandeauRange}
-      <Bandeau
-        etiquette="Mise à jour disponible"
-        texte={`La version ${miseAJour.version} est publiée (en cours : ${miseAJour.actuelle}).`}
+    <div class="couvrable" inert={couverte}>
+      {#if miseAJour && !bandeauRange}
+        <Bandeau
+          etiquette="Mise à jour disponible"
+          texte={`La version ${miseAJour.version} est publiée (en cours : ${miseAJour.actuelle}).`}
+        >
+          <Bouton genre="discret" petit onclick={() => (bandeauRange = true)}>Plus tard</Bouton>
+          <Bouton petit onclick={() => (dialogueMiseAJour = true)}>Voir</Bouton>
+        </Bandeau>
+      {/if}
+
+      <div
+        class="page"
+        class:large
+        class:pleine
+        class:pleine-hauteur={pleineHauteur}
+        class:serree
+        bind:this={zonePage}
       >
-        <Bouton genre="discret" petit onclick={() => (bandeauRange = true)}>Plus tard</Bouton>
-        <Bouton petit onclick={() => (dialogueMiseAJour = true)}>Voir</Bouton>
-      </Bandeau>
-    {/if}
-
-    <div
-      class="page"
-      class:large
-      class:pleine
-      class:pleine-hauteur={pleineHauteur}
-      class:serree
-      bind:this={zonePage}
-    >
-      {#if cachee && retour && (page === 'journal' || page === 'parametres')}
-        <div class="retour">
-          <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
-        </div>
-      {/if}
-      {#if page === 'journal'}
-        <Journal {signaler} />
-      {:else if page === 'parametres'}
-        {#if identite && reglages}
-          <Parametres
-            {identite}
-            bind:reglages
-            {enregistrer}
-            {signaler}
-            ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
-            appli={parametres ? panneauxAppli : undefined}
-          />
+        {#if cachee && retour && (page === 'journal' || page === 'parametres')}
+          <div class="retour">
+            <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
+          </div>
         {/if}
-      {:else}
-        {@render contenu(page, outils)}
-      {/if}
+        {#if page === 'journal'}
+          <Journal {signaler} />
+        {:else if page === 'parametres'}
+          {#if identite && reglages}
+            <Parametres
+              {identite}
+              bind:reglages
+              {enregistrer}
+              {signaler}
+              ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
+              appli={parametres ? panneauxAppli : undefined}
+            />
+          {/if}
+        {:else}
+          {@render contenu(page, outils)}
+        {/if}
 
-      <p class="etat" class:erreur class:message={etat !== ''} role="status">{etat}</p>
+        <p class="etat" class:erreur class:message={etat !== ''} role="status">{etat}</p>
+      </div>
     </div>
   </main>
 </div>
+
+<EcranEnCours />
 
 {#if assistant && identite && reglages}
   <DialogueAssistant {identite} bind:reglages {enregistrer} fermer={() => (assistant = false)} />
@@ -401,6 +412,11 @@
   /* Un menu qui porte le contenu de l'appli : un peu plus large. */
   .fenetre.menu-large {
     grid-template-columns: 256px minmax(0, 1fr);
+  }
+
+  /* Sans boîte à lui : il ne sert qu'à rendre inerte ce que l'écran « en cours » couvre. */
+  .couvrable {
+    display: contents;
   }
 
   .zone {

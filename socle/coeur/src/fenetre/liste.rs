@@ -39,6 +39,7 @@ pub const COMMANDES: &[&str] = &[
     "socle_ranger_ancienne_version",
     "socle_ancienne_version_proposee",
     "socle_annuler_tache",
+    "socle_lire_taches",
 ];
 
 /// Les commandes du module « Fichiers et dossiers », présentes seulement avec la fonction `fichiers`.

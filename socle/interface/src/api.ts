@@ -322,10 +322,21 @@ export interface Avancement {
   progression: number | null;
   detail: string;
   etape: 'en-cours' | 'finie' | 'annulee' | 'echec';
+  /** Quand elle a commencé, en millisecondes, comme `Date.now()`. */
+  debut: number;
+  /** L'opération sait s'arrêter en route : sinon, « Annuler » ne se montre pas. */
+  annulable: boolean;
+  /** Elle ne fait que lire : rien n'est modifié sur le PC. */
+  lectureSeule: boolean;
+  /** Elle se montre sur toute l'appli (écran « en cours »), pas seulement dans son panneau. */
+  enGrand: boolean;
 }
 
-/** Demande l'annulation d'une tâche : elle s'arrête à son prochain pas. */
+/** Demande l'annulation d'une tâche : elle s'arrête à son prochain pas. Faux si elle est finie, ou ne s'annule pas. */
 export const annulerTache = (id: number): Promise<boolean> => invoke<boolean>('socle_annuler_tache', { id });
+
+/** Les tâches en cours, la plus ancienne d'abord : celles déjà lancées quand la fenêtre s'ouvre. */
+export const lireTaches = (): Promise<Avancement[]> => invoke<Avancement[]>('socle_lire_taches');
 
 /**
  * Événements envoyés par l'appli : « etat-icone » (le menu relit son état), « aller-a » (page ou dialogue à

@@ -10,13 +10,15 @@
 
   interface Props {
     children?: Snippet;
+    /** L'écran « en cours » couvre la page : la barre reste devant lui, pour réduire, déplacer ou fermer la fenêtre. */
+    devant?: boolean;
   }
 
-  let { children }: Props = $props();
+  let { children, devant = false }: Props = $props();
   const fenetre = getCurrentWindow();
 </script>
 
-<div class="barre" data-tauri-drag-region="deep">
+<div class="barre" class:devant data-tauri-drag-region="deep">
   <div class="contenu">{@render children?.()}</div>
   <div class="boutons">
     <button type="button" title="Réduire" aria-label="Réduire" onclick={() => void fenetre.minimize()}>
@@ -39,6 +41,12 @@
     height: 44px;
     padding-left: 28px;
     user-select: none;
+  }
+
+  /* Juste au-dessus d'EcranEnCours. */
+  .devant {
+    position: relative;
+    z-index: 101;
   }
 
   .contenu {
