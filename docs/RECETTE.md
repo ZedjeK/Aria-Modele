@@ -7,6 +7,10 @@ mesure ; une case qui ne se coche pas bloque la publication, ou se dit dans les 
 Fais-la de préférence sur un Windows neuf, sans outils de développement : Windows Sandbox (Windows Pro) ou une machine
 virtuelle.
 
+`.\tools\essai-bac.ps1` joue dans Windows Sandbox les cases qui se prouvent seules : installation, réglage gardé, mise à
+jour par le zip, désinstallation, clavier et 900 × 600 sur chaque page. Ses contrôles réussis cochent ces cases, photos
+regardées ; les autres restent à jouer.
+
 Dans Windows Sandbox, le contrôle intelligent des applications (Smart App Control) peut être actif même si ton poste
 l'a coupé, et bloque alors un exe non signé : le script d'essai le coupe, dans le bac seulement. Une recette jouée ainsi
 ne prouve rien pour un PC où il est actif.

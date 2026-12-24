@@ -25,6 +25,25 @@ rustup toolchain install
 `.work\sortie\`. Les deux passent avant tout commit. Le contrôle des dépendances Rust (`cargo deny`, règles dans
 `deny.toml`) demande cargo-deny ; sans lui, `tester.ps1` saute ce contrôle et le dit, et la CI le fait.
 
+## Essayer une version
+
+`.\tools\essai-bac.ps1 -Zip <zip> -Ancien <zip de la version d'avant>` joue la version dans Windows Sandbox, sans
+toucher à ton poste : installation refusée puis acceptée, chaque page photographiée, réglage gardé, mise à jour,
+désinstallation, traces laissées. Il rend les contrôles manqués et garde ses preuves dans `.work\bac\` ; les photos restent à regarder.
+`-Montrer` joue tout à blanc, sans ouvrir le bac.
+
+Un parcours propre à l'appli s'écrit dans `tools\essai-bac-appli.ps1`, que l'appli garde pour elle, avec les gestes de
+`essai-bac-outils.ps1` :
+
+```powershell
+function Scenario-Appli {
+    $null = Aller 'Ma page'
+    $null = Cliquer '^Analyser$'
+    Verifier (Finir-Ecran 60) "l'analyse va au bout"
+    Capturer 'analyse'
+}
+```
+
 ## Dépanner l'exe
 
 **Lancer l'exe sans toucher à ton profil.** `.\tools\essai-profil.ps1 -Exe <exe> -Secrets <noms>` le lance dans un

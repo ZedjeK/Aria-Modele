@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Vingt-deux scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt-trois scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip, à plat si tools\zip-a-plat.txt le déclare, et les fichiers en plus que déclare
      tools\release-en-plus.txt ;
@@ -51,7 +51,9 @@ Vingt-deux scénarios, les six premiers, le neuvième et le onzième chacun dans
   23. essai-profil.ps1, appli déjà ouverte : l'essai n'est tenu pour une instance à part que si son journal dit un
       socle qui la sépare ;
   24. essayer-appli.ps1 : l'appli passe ses contrôles avec le socle d'ici, dans une copie, et son dossier ne change
-      pas ; un contrôle qui échouait déjà avec le socle qu'elle épingle ne compte pas.
+      pas ; un contrôle qui échouait déjà avec le socle qu'elle épingle ne compte pas ;
+  25. essai-bac.ps1 : un passage sans fin ou sans contrôle joué ne vaut pas un succès, le bac ne peut écrire que ses
+      résultats, la file d'attente reste celle des autres applis, et l'essai à blanc va au bout sans toucher au poste.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -2132,6 +2134,91 @@ try {
     $listees = & (Join-Path $racine 'tools\essayer-appli.ps1') -Liste | ConvertFrom-Json
     $listees = @($listees | ForEach-Object { $_ })
     Verifier ($listees.Count -gt 0 -and @($listees | Where-Object { $_ -notmatch '\AAria-\w+\z' }).Count -eq 0) "docs\APPLIS.md donne la liste au workflow ($($listees.Count) applis)"
+
+    Write-Host "`n25. essai-bac.ps1 essaie une version dans Windows Sandbox"
+    $arbreBac = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-bac.ps1'), [ref]$null, [ref]$null)
+    foreach ($nomFonction in 'Lire-NomZip', 'Ecrire-Configuration', 'Juger-Passage', 'Lire-File') {
+        $fonction = $arbreBac.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nomFonction }, $true)
+        Verifier ($null -ne $fonction) "essai-bac.ps1 a une fonction $nomFonction"
+        . ([scriptblock]::Create($fonction.Extent.Text))
+    }
+    $lu = Lire-NomZip 'C:\un dossier\Aria-Essai-1.2.0-essai.3.zip'
+    Verifier ($lu.Nom -ceq 'Aria-Essai' -and $lu.Version -ceq '1.2.0-essai.3') "le nom et la version viennent du zip, version d'essai comprise"
+    foreach ($mauvais in 'Aria-Essai-1.2.0 (1).zip', 'Aria-Essai.zip', 'essai-1.2.0.zip') {
+        $refus = ''
+        try { $null = Lire-NomZip $mauvais } catch { $refus = $_.Exception.Message }
+        Verifier ($refus -match 'Aria-Nom-X\.Y\.Z\.zip') "« $mauvais » est refusé, avec le nom attendu"
+    }
+
+    $configuration = [xml](Ecrire-Configuration 'C:\Projets & essais\é\entree' 'C:\moteur' 'C:\resultats' $false)
+    $dossiersBac = @($configuration.Configuration.MappedFolders.MappedFolder)
+    Verifier ($dossiersBac[0].HostFolder -ceq 'C:\Projets & essais\é\entree') 'un chemin avec « & » et des accents passe dans le .wsb'
+    Verifier ((@($dossiersBac | Where-Object ReadOnly -NE 'true' | ForEach-Object HostFolder) -join ',') -ceq 'C:\resultats') 'le bac ne peut écrire que dans les résultats'
+    Verifier ($configuration.Configuration.Networking -ceq 'Disable') 'sans -Reseau, le bac est hors ligne'
+    Verifier (([xml](Ecrire-Configuration 'a' 'b' 'c' $true)).Configuration.Networking -ceq 'Enable') '-Reseau lui donne le réseau'
+
+    $bon = '10:00:00 === Installation', '10:00:01 OK    installée', '10:00:02 INFO  ECHEC dans un texte lu', '10:00:03 FIN'
+    Verifier ((Juger-Passage $bon).Reussi) 'des contrôles réussis, puis FIN : réussi'
+    Verifier (-not (Juger-Passage $bon[0..2]).Reussi) 'sans FIN : le passage est mort en route, pas réussi'
+    Verifier (-not (Juger-Passage @($bon[0], $bon[3])).Reussi) 'FIN sans un seul contrôle joué : pas réussi'
+    Verifier (-not (Juger-Passage @()).Reussi) 'aucun bilan : pas réussi'
+    $rate = Juger-Passage @($bon[1], '10:00:02 ECHEC le menu se lit | absent', '10:00:03 ARRET la suite en dépend', $bon[3])
+    Verifier (-not $rate.Reussi -and $rate.Manques.Count -eq 2) 'un contrôle manqué et un arrêt se comptent'
+    Verifier (-not (Juger-Passage $bon -ABlanc).Reussi) "à blanc, un vrai verdict ne vaut pas un contrôle prévu"
+
+    $jetableBac = Join-Path ([IO.Path]::GetTempPath()) "aria-modele-essai-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $copies += $jetableBac
+    $entreeBac = Join-Path $jetableBac 'entree é'
+    [void](New-Item -ItemType Directory -Path $entreeBac, (Join-Path $jetableBac 'moteur') -Force)
+    # La file est partagée avec les lanceurs des autres applis : son format ne change pas.
+    $fileBac = Join-Path $jetableBac 'attente.txt'
+    $lignesFile = "2 $(Get-Date -Format s) $PID | Aria-Deux | 30 min | ", "2 2001-01-01T00:00:00 $PID | Aria-Repris | 5 min | ",
+    "1 $(Get-Date -Format s) $PID | Aria-Un | 8 min | Aria-Un 12", "1 $(Get-Date -Format s) 999999999 | Aria-Mort | 8 min | ", 'illisible'
+    [IO.File]::WriteAllLines($fileBac, [string[]]$lignesFile)
+    $attente = @(Lire-File $fileBac | ForEach-Object { ($_ -split ' \| ')[1] })
+    Verifier (($attente -join ' ') -ceq 'Aria-Un Aria-Deux') "la file : l'urgent d'abord, ni ligne morte ni numéro de processus repris ($($attente -join ' '))"
+
+    # Un faux zip et un faux moteur : à blanc, rien n'est lancé.
+    foreach ($nom in 'essai-bac-outils.ps1', 'essai-bac-passage.ps1') { Copy-Item -LiteralPath (Join-Path $racine "tools\$nom") -Destination $entreeBac }
+    [IO.File]::WriteAllText((Join-Path $jetableBac 'moteur\msedgewebview2.exe'), 'faux')
+    foreach ($numero in '1.0.0', '1.1.0') {
+        $contenu = Join-Path $jetableBac "Aria-Essai-$numero"
+        [void](New-Item -ItemType Directory -Path $contenu)
+        [IO.File]::WriteAllText((Join-Path $contenu 'Aria-Essai.exe'), "faux $numero")
+        [IO.File]::WriteAllText((Join-Path $contenu 'fichiers.txt'), 'Aria-Essai.exe')
+        Compress-Archive -LiteralPath $contenu -DestinationPath (Join-Path $entreeBac "Aria-Essai-$numero.zip")
+    }
+    [IO.File]::WriteAllText((Join-Path $entreeBac 'passage.json'), (@{
+                nom = 'Aria-Essai'; version = '1.1.0'; zip = 'Aria-Essai-1.1.0.zip'; versionAncienne = '1.0.0'; zipAncien = 'Aria-Essai-1.0.0.zip'; elevee = $false; etapes = @()
+            } | ConvertTo-Json))
+    # Windows PowerShell, le seul du bac.
+    $jouerBlanc = {
+        param([string]$dossier, [string[]]$options)
+        $resultatsBlanc = Join-Path $jetableBac $dossier
+        & {
+            $ErrorActionPreference = 'Continue'
+            & "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $entreeBac 'essai-bac-passage.ps1') -Resultats $resultatsBlanc -Moteur (Join-Path $jetableBac 'moteur') @options 2>&1 | Out-Null
+        }
+        $chemin = Join-Path $resultatsBlanc 'resultats.txt'
+        if (Test-Path -LiteralPath $chemin) { [IO.File]::ReadAllLines($chemin) }
+    }
+    $accent = New-Object Text.UTF8Encoding $true
+    [IO.File]::WriteAllText((Join-Path $entreeBac 'essai-bac-appli.ps1'), "function Scenario-Appli { `$null = Aller 'Réglages'; Verifier `$true 'geste propre à l''appli' }", $accent)
+    $blancBac = @(& $jouerBlanc 'blanc' @('-Montrer'))
+    $jugeBlanc = Juger-Passage $blancBac -ABlanc
+    Verifier $jugeBlanc.Reussi "l'essai à blanc va au bout, mise à jour comprise ($($jugeBlanc.Joues) contrôles prévus) $($jugeBlanc.Manques -join ' ; ')"
+    Verifier (@($blancBac | Where-Object { $_ -match "geste propre à l'appli" }).Count -eq 1) "le scénario de l'appli est joué, accents compris"
+    Verifier (@($blancBac | Where-Object { $_ -match ' OK ' }).Count -eq 0) "à blanc, aucun contrôle ne se dit réussi"
+    # « (à blanc) lancerait » : chaque exe visé est celui du faux poste.
+    $lancements = @($blancBac | Where-Object { $_ -match 'lancerait' })
+    Verifier ($lancements.Count -gt 5 -and @($lancements | Where-Object { $_ -notmatch 'faux-poste' }).Count -eq 0) "à blanc, aucun chemin du vrai poste n'est visé ($($lancements.Count) lancements)"
+
+    [IO.File]::WriteAllText((Join-Path $entreeBac 'essai-bac-appli.ps1'), 'function Scenario-Appli { Geste-Absent }', $accent)
+    $fauteBac = Juger-Passage @(& $jouerBlanc 'faute' @('-Montrer')) -ABlanc
+    Verifier (-not $fauteBac.Reussi -and "$($fauteBac.Manques)" -match 'Geste-Absent.*essai-bac-appli\.ps1, ligne 1') "une faute du scénario se voit à blanc, avec son fichier et sa ligne"
+    Verifier $fauteBac.Fini "une étape ratée n'empêche pas les autres"
+    $refuse = @(& $jouerBlanc 'refus' @())
+    Verifier ($refuse.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $jetableBac 'refus'))) 'hors du bac, sans -Montrer, il refuse de partir'
 }
 finally {
     foreach ($copie in $copies) {
