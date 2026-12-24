@@ -30,8 +30,8 @@ rustup toolchain install
 
 `.\tools\essai-bac.ps1 -Zip <zip> -Ancien <zip de la version d'avant>` joue la version dans Windows Sandbox, sans
 toucher à ton poste : installation refusée puis acceptée, chaque page photographiée, réglage gardé, mise à jour,
-désinstallation, traces laissées. Il rend les contrôles manqués et garde ses preuves dans `.work\bac\` ; les photos restent à regarder.
-`-Montrer` joue tout à blanc, sans ouvrir le bac.
+désinstallation, traces laissées. Il rend les contrôles manqués et garde ses preuves dans `.work\bac\` ; les photos
+restent à regarder. `-Montrer` joue tout à blanc, sans ouvrir le bac.
 
 Un parcours propre à l'appli s'écrit dans `tools\essai-bac-appli.ps1`, que l'appli garde pour elle, avec les gestes de
 `essai-bac-outils.ps1` :
@@ -44,6 +44,9 @@ function Scenario-Appli {
     Capturer 'analyse'
 }
 ```
+
+L'essai à blanc joue ce parcours sur ton poste. Les gestes communs n'y touchent à rien ; un geste écrit par toi (créer
+un fichier, changer le registre) se met derrière `if (-not $Montrer) { … }`.
 
 ## Dépanner l'exe
 

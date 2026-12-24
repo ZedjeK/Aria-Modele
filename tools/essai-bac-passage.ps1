@@ -27,6 +27,9 @@ définir, au choix :
     function Scenario-MiseAJour { … }    après la mise à jour : les retrouver
     $boutonAssistant = '^Plus tard$'     si l'assistant de l'appli ne se ferme pas par « Passer »
     $tracesAdmises = 'expression'        ce que l'appli annonce laisser hors de son dossier
+
+À blanc, ce fichier tourne sur le poste : tout geste qui n'est pas de essai-bac-outils.ps1 y passe derrière
+« if (-not $Montrer) { … } ».
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
