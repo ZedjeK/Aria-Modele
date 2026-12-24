@@ -6,6 +6,84 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.21.0
+
+Une version qui montre en grand une opération que l'utilisateur attend, garde les noms de ses fichiers hors du journal
+et les boutons d'un dialogue en vue. La PR « Monter le socle » suffit, fichiers du socle commun compris : aucune
+fonction publique n'est retirée, aucune permission n'est à ajouter. Seule Aria-Cockpit a des tests à compléter, dits
+plus bas.
+
+**Dans toutes les applis, sans rien changer :**
+
+- **Journal** (#492, signalé par Aria-Atrium) : un fichier réécrit ou restauré n'y laisse plus son nom ni son dossier,
+  et le diagnostic exporté masque ceux des anciennes lignes. La copie se retrouve par sa date, dans la page « Journal ».
+- **Dialogues** (#498, signalé par Aria-Atrium) : dans une petite fenêtre, seul le contenu défile ; le titre et les
+  boutons restent en vue.
+- **Tâches longues** (#503) : une fenêtre qui s'ouvre montre les tâches déjà lancées, et une annulation arrivée trop
+  tard ne reste plus affichée comme demandée.
+
+**Au choix de l'appli**, avec leur mode d'emploi dans `socle/LISEZ-MOI.md` :
+
+- **Écran « en cours »** (#503, d'après Aria-Cockpit) : une opération que l'utilisateur attend couvre toute l'appli
+  derrière une carte, qui dit ce qui se fait, où ça en est et si le PC est modifié. La barre de titre reste active, et
+  l'opération continue en arrière-plan sur demande. L'appli dit aussi si une tâche s'annule ou ne fait que lire.
+- **Titre d'une sauvegarde** (#499, demandé par Aria-Atrium) : l'appli peut nommer chaque sauvegarde de la page
+  « Journal », quand ses fichiers ne portent qu'un numéro.
+- **Corbeille** (#500, demandé par Aria-Cockpit) : le module `corbeille` envoie des fichiers à la corbeille de Windows,
+  et refuse, en disant pourquoi, ceux qu'elle ne garderait pas.
+- **Zip à plat** (#494, demandé par Aria-Vault) : une appli dont une ancienne version ne lit qu'un zip sans dossier le
+  déclare, et `publier.ps1` contrôle cette forme.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #492 | Journal : un fichier réécrit ou restauré n'y laisse plus son nom |
+| #494 | Publication : une appli peut déclarer un zip à plat |
+| #498 | Dialogue : garde le titre et les boutons en vue quand le contenu dépasse |
+| #499 | Sauvegardes : l'appli peut donner un titre à chacune |
+| #500 | Corbeille : un module y envoie des fichiers sans jamais les effacer |
+| #502 | Socle commun : nomme la décision 0023, qu'une montée laissait de côté |
+| #503 | Tâches longues : un écran « en cours » en option, sur toute l'appli |
+
+### À reporter dans les applis
+
+**Socle et socle commun** : la PR « Monter le socle » porte tout. Le workflow passe chaque mardi ; pour ne pas
+l'attendre, lance `gh workflow run "Monter le socle" --ref main` dans l'appli. Si la PR reste `blocked` alors que ses
+checks lancés par le workflow sont verts, `.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et la
+rouvre sous ton nom.
+
+**Fichiers à marqueurs, à reporter à la main** : aucun workflow ne change depuis la 2.20.0. Deux textes changent :
+
+- README : « des noms de fichiers que tu as choisis peuvent y figurer » devient la phrase du modèle, une fois le socle
+  monté. Aria-Atrium, Aria-Etabli, Aria-Portail et Aria-Vault l'ont encore.
+- `docs/FICHE.md` : la ligne « Écritures hors du dossier de données » cite le module `corbeille`, pour une appli qui
+  l'active.
+
+**Gestes à la main** : une appli dont une ancienne version ne lit qu'un zip à plat crée `tools\zip-a-plat.txt`, qui dit
+laquelle et pourquoi, et reprend du modèle la fin de `tools\empaqueter.ps1`. Aria-Vault fait déjà ce zip : la
+déclaration lui suffit.
+
+**Code de l'appli** : rien d'obligatoire. À reprendre quand l'appli s'y prête :
+
+- **Écran « en cours »** : `tache.en_grand()` au lancement de chaque opération que l'utilisateur attend, avec
+  `lecture_seule()` ou `sans_annulation()` si c'est le cas. Jamais pour un téléchargement, une sauvegarde quotidienne ou
+  un démarrage ordinaire. Un dialogue qui lance l'opération se ferme en la lançant.
+  - Aria-Cockpit remplace son propre écran : `EcranEnCours.svelte`, `en-cours*.ts`, `appli/src/suivi.rs` et ses listes
+    d'opérations annulables ou en lecture.
+  - Aria-Vault : certificat, restauration, import, reprise des données, sauvegarde demandée, démarrage après un
+    changement de Vaultwarden.
+  - Aria-Shield : ses opérations passent d'abord par une tâche du socle.
+- **Tests qui fabriquent un `Avancement`** : ils lui ajoutent `debut`, `annulable`, `lectureSeule` et `enGrand`. Sans
+  `annulable`, « Annuler » ne se montre pas. Seule Aria-Cockpit en a.
+- **Journal** : les lignes écrites par l'appli suivent la même règle, sans nom de fichier choisi par l'utilisateur. Une
+  appli qui évitait `fichiers::reecrire` pour cette raison (Aria-Atrium) peut y revenir.
+- **Corbeille** : une appli qui y envoie des fichiers de l'utilisateur active le module et retire son propre code ; le
+  contrat ne reconnaît la corbeille que par lui. Aria-Atrium est concernée (`suppression.rs`).
+- **Titre d'une sauvegarde** : `.titre_de_sauvegarde(…)`, pour une appli dont les fichiers portent un numéro.
+
+**Recette** : `docs/RECETTE.md` a deux cas de plus, la corbeille et l'écran « en cours », pour une appli qui s'en sert.
+
 ## v2.20.0
 
 Une version qui protège mieux les données de l'utilisateur, laisse suivre et annuler une mise à jour, et apporte des
