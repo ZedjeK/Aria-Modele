@@ -398,12 +398,17 @@ function Photographier {
     $dessin.Dispose()
     return $image
 }
+# Au centre seulement : le fond d'écran qui dépasse au bord et la barre de titre feraient passer une fenêtre noire pour
+# une fenêtre pleine.
 function Mesurer-Image([Drawing.Bitmap]$image) {
-    $zone = New-Object Drawing.Rectangle 0, 0, $image.Width, $image.Height
-    $verrou = $image.LockBits($zone, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $octets = New-Object byte[] ($verrou.Stride * $image.Height)
+    $zone = New-Object Drawing.Rectangle ([int]($image.Width * 0.1)), ([int]($image.Height * 0.1)), ([int]($image.Width * 0.8)), ([int]($image.Height * 0.8))
+    $centre = $image.Clone($zone, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $tout = New-Object Drawing.Rectangle 0, 0, $zone.Width, $zone.Height
+    $verrou = $centre.LockBits($tout, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $octets = New-Object byte[] ($verrou.Stride * $zone.Height)
     [Runtime.InteropServices.Marshal]::Copy($verrou.Scan0, $octets, 0, $octets.Length)
-    $image.UnlockBits($verrou)
+    $centre.UnlockBits($verrou)
+    $centre.Dispose()
     return [AriaBac.Win]::Traits($octets)
 }
 # Photographie la fenêtre, et recommence toutes les 3 s tant qu'elle est vide : dans le bac, l'image peut arriver plus

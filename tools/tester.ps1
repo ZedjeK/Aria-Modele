@@ -2190,6 +2190,28 @@ try {
     $attente = @(Lire-File $fileBac | ForEach-Object { ($_ -split ' \| ')[1] })
     Verifier (($attente -join ' ') -ceq 'Aria-Un Aria-Deux') "la file : l'urgent d'abord, ni ligne morte ni numéro de processus repris ($($attente -join ' '))"
 
+    # Une fenêtre restée noire ne passe pas pour une photo, même avec le fond d'écran qui dépasse au bord.
+    $arbreOutils = [Management.Automation.Language.Parser]::ParseFile((Join-Path $racine 'tools\essai-bac-outils.ps1'), [ref]$null, [ref]$null)
+    $compteur = $arbreOutils.Find({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Type' -and $n.Extent.Text -match 'int Traits' }, $true)
+    $mesure = $arbreOutils.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Mesurer-Image' }, $true)
+    Verifier ($null -ne $compteur -and $null -ne $mesure) 'essai-bac-outils.ps1 mesure ses photos'
+    Add-Type -AssemblyName System.Drawing
+    . ([scriptblock]::Create($compteur.Extent.Text))
+    . ([scriptblock]::Create($mesure.Extent.Text))
+    # Des rayures blanches sur du noir, toute la largeur ou les deux bords seulement.
+    function Nouvelle-Photo([int]$bord) {
+        $image = New-Object Drawing.Bitmap 400, 300
+        $dessin = [Drawing.Graphics]::FromImage($image)
+        $dessin.Clear([Drawing.Color]::Black)
+        for ($x = 0; $x -lt 400; $x += 4) { if ($x -lt $bord -or $x -ge 400 - $bord) { $dessin.FillRectangle([Drawing.Brushes]::White, $x, 0, 2, 300) } }
+        $dessin.Dispose()
+        return $image
+    }
+    $noire = Nouvelle-Photo 30; $pleine = Nouvelle-Photo 200
+    Verifier ((Mesurer-Image $noire) -eq 0) "une fenêtre noire se voit, malgré ce qui dépasse au bord ($(Mesurer-Image $noire) trait)"
+    Verifier ((Mesurer-Image $pleine) -gt 1500) "une page pleine compte assez de traits ($(Mesurer-Image $pleine))"
+    $noire.Dispose(); $pleine.Dispose()
+
     # Un faux zip et un faux moteur : à blanc, rien n'est lancé.
     foreach ($nom in 'essai-bac-outils.ps1', 'essai-bac-passage.ps1') { Copy-Item -LiteralPath (Join-Path $racine "tools\$nom") -Destination $entreeBac }
     [IO.File]::WriteAllText((Join-Path $jetableBac 'moteur\msedgewebview2.exe'), 'faux')
