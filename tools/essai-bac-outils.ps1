@@ -542,7 +542,7 @@ function Desinstaller([string]$nom, [switch]$AvecDonnees) {
     # La page derrière donne aussi ce chemin : il ne compte que lu avec le dialogue.
     $dit = Attendre { $t = Lire-Texte; $t.Contains('Supprimer aussi mes données') -and $t.Contains($donnees) } 20
     Verifier $dit 'le dialogue dit où sont les données' ('lu en {0:0.0} s' -f ((Get-Date) - $debut).TotalSeconds)
-    $null = Garder-Texte "$nom-dialogue"
+    $texte = Garder-Texte "$nom-dialogue"
     Capturer "$nom-dialogue"
     $null = Cliquer '^Désinstaller$'
     Exiger (Attendre { @(Chercher-Actif '^Fermer l.appli$').Count -gt 0 } 120) 'la désinstallation rend son bilan'

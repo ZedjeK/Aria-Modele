@@ -2207,10 +2207,9 @@ try {
     $jouerBlanc = {
         param([string]$dossier, [string[]]$options)
         $resultatsBlanc = Join-Path $jetableBac $dossier
-        & {
-            $ErrorActionPreference = 'Continue'
-            & "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $entreeBac 'essai-bac-passage.ps1') -Resultats $resultatsBlanc -Moteur (Join-Path $jetableBac 'moteur') @options 2>&1 | Out-Null
-        }
+        # Vaut pour ce bloc seul : en 5.1, une ligne d'erreur redirigée arrêterait tout.
+        $ErrorActionPreference = 'Continue'
+        & "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $entreeBac 'essai-bac-passage.ps1') -Resultats $resultatsBlanc -Moteur (Join-Path $jetableBac 'moteur') @options 2>&1 | Out-Null
         $chemin = Join-Path $resultatsBlanc 'resultats.txt'
         if (Test-Path -LiteralPath $chemin) { [IO.File]::ReadAllLines($chemin) }
     }
