@@ -1127,6 +1127,17 @@ motif.decor = ({ contexte, largeur, hauteur, ratio, couleurs }) => {
 };
 ```
 
+Le socle ne tire que du cyan et du bleu. Une autre couleur de l'appli (l'orange d'un élément qui se verrouille) se prend
+dans `PALETTE`, jamais recopiée en dur : ce sont les couleurs de `theme.css`, sous le même nom (`--texte-2` devient
+`texte2`), et un test du socle refuse le moindre écart. Elle sert à tout ce qui se dessine dans un canvas ; dans une page,
+`var(--orange)` suffit.
+
+```ts
+import { PALETTE } from 'aria-interface';
+
+contexte.strokeStyle = PALETTE.orange;
+```
+
 Les règles restent celles du socle (`src/fond.ts`), pour tous les motifs et leur décor : coupé si `fond.actif` est faux, une
 image fixe (décor et éléments immobiles, sans boucle) si Windows demande moins d'animations, en pause fenêtre cachée, réduite ou rangée (le cœur l'annonce par l'événement
 `visibilite` et la commande `socle_fenetre_affichee`, car WebView2 laisse `document.hidden` à faux), 30 images par seconde
