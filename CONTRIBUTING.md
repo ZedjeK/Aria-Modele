@@ -13,7 +13,8 @@ Français et tutoiement partout : interface, README, messages d'erreur, commenta
 ## Compiler et tester
 
 Il faut Rust, installé par [rustup](https://rustup.rs) (la version est dans `rust-toolchain.toml`), et Node.js (la
-version exacte est dans `.node-version`). Puis, dans le dossier du dépôt :
+version exacte est dans `.node-version`, ou à défaut dans `.github/workflows/tests.yml`, `node-version`). Puis, dans
+le dossier du dépôt :
 
 ```powershell
 rustup toolchain install
@@ -37,18 +38,21 @@ ancienne, ou pour la trace complète, lance l'exe en gardant sa sortie d'erreur 
 
 ```powershell
 $env:RUST_BACKTRACE = '1'
-$exe = "$env:USERPROFILE\.Aria-Nom\programme\Aria-Nom.exe"
+$nom = (git remote get-url origin) -replace '^.*/|\.git$'   # le nom du dépôt est celui de l'appli
+$exe = "$env:USERPROFILE\.$nom\programme\$nom.exe"
 Start-Process -FilePath $exe -RedirectStandardError "$env:TEMP\aria-panique.txt"
 ```
 
-Refais le geste qui ferme l'appli, puis lis `$env:TEMP\aria-panique.txt`.
+Refais le geste qui ferme l'appli, puis lis `$env:TEMP\aria-panique.txt`. Une appli élevée en permanence s'installe dans
+`$env:ProgramFiles\$nom\` : donne à `$exe` ce dossier-là.
 
 **Rejouer une commande sans cliquer.** Un exe compilé en débogage a les outils de développement de WebView2, que l'exe
 livré n'a pas. Une fois l'interface compilée (`.\build.ps1` le fait), lance-le dans un profil jetable :
 
 ```powershell
 cargo build --locked -p aria-appli --features custom-protocol
-.\tools\essai-profil.ps1 -Exe .\target\debug\aria-appli.exe -Nom Aria-Nom -Secrets @() -Secondes 0
+$nom = (git remote get-url origin) -replace '^.*/|\.git$'
+.\tools\essai-profil.ps1 -Exe .\target\debug\aria-appli.exe -Nom $nom -Secrets @() -Secondes 0
 ```
 
 Dans la fenêtre principale, Ctrl+Maj+I ouvre la console, où une commande se lance par
