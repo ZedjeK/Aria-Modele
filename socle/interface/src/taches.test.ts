@@ -1,6 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Avancement } from './api';
 import { annonceTache, tachesEnCours } from './taches.svelte';
+
+/** Le faux cœur : ce qui reçoit l'événement « tache », et les tâches qu'il dit déjà lancées. */
+const coeur = vi.hoisted(() => ({
+  emettre: (_tache: Avancement): void => undefined,
+  enCours: (): Promise<Avancement[]> => Promise.resolve([]),
+}));
+
+vi.mock('./api', () => ({
+  ecouter: (_nom: string, rappel: (tache: Avancement) => void) => {
+    coeur.emettre = rappel;
+    return Promise.resolve(() => undefined);
+  },
+  lireTaches: () => coeur.enCours(),
+}));
 
 const tache = (id: number, etape: Avancement['etape']): Avancement => ({
   id,
@@ -8,6 +22,32 @@ const tache = (id: number, etape: Avancement['etape']): Avancement => ({
   progression: null,
   detail: '',
   etape,
+  debut: 0,
+  annulable: true,
+  lectureSeule: false,
+  enGrand: false,
+});
+
+describe('suivreTaches', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('montre une tâche déjà lancée quand la fenêtre s’ouvre', async () => {
+    coeur.enCours = () => Promise.resolve([tache(4, 'en-cours')]);
+    const { suivreTaches, taches } = await import('./taches.svelte');
+    await suivreTaches();
+    expect(taches[4]?.etape).toBe('en-cours');
+  });
+
+  it('garde un événement plus récent que la réponse du cœur', async () => {
+    coeur.enCours = () => {
+      // Finie pendant que la réponse voyage.
+      coeur.emettre({ ...tache(4, 'finie'), detail: '3 fichiers' });
+      return Promise.resolve([tache(4, 'en-cours')]);
+    };
+    const { suivreTaches, taches } = await import('./taches.svelte');
+    await suivreTaches();
+    expect(taches[4]).toMatchObject({ etape: 'finie', detail: '3 fichiers' });
+  });
 });
 
 describe('tachesEnCours', () => {

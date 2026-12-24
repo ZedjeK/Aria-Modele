@@ -18,7 +18,7 @@
 //   du menu déroulant ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
-// - les gestes qui échouent dans un dialogue, et les noms en double (gestes.mjs) ;
+// - les gestes qui échouent dans un dialogue, l'écran « en cours » et les noms en double (gestes.mjs) ;
 // - le menu de l'icône et la proposition d'installation, à leur taille réelle : rien n'y est coupé, et ce que le cœur
 //   refuse s'y lit (petites.mjs) ;
 // - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
@@ -36,7 +36,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
-import { boutonsCaches, essayerGestes } from './gestes.mjs';
+import { boutonsCaches, essayerGestes, tacheDuCoeur } from './gestes.mjs';
 import { essayerPetitesFenetres } from './petites.mjs';
 
 const ici = import.meta.dirname;
@@ -331,7 +331,7 @@ async function mesurerContours(page) {
 
 /** Une tâche longue avance puis finit : ce que sa zone annoncée dit à chaque fois. */
 async function mesurerAnnonces(page) {
-  const tache = { id: 1, libelle: 'Chargement du modèle', detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf' };
+  const tache = { ...tacheDuCoeur(1), libelle: 'Chargement du modèle', detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf' };
   const dire = async (progression, etape, detail = tache.detail) => {
     await page.evaluate(
       (payload) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'tache', payload }),

@@ -30,6 +30,7 @@
     "allow-socle-ranger-ancienne-version",
     "allow-socle-ancienne-version-proposee",
     "allow-socle-annuler-tache",
+    "allow-socle-lire-taches",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-start-dragging",

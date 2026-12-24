@@ -1,7 +1,7 @@
 <!--
   Une tâche longue dans le panneau qui l'a lancée : son nom, ce qui se fait, une barre de progression (indéterminée
-  tant que la durée est inconnue) et « Annuler » en contour discret. Finie, elle montre son bilan. Un lecteur d'écran
-  en annonce le début et la fin, pas chaque pas.
+  tant que la durée est inconnue) et « Annuler » en contour discret, si l'opération sait s'arrêter. Finie, elle montre
+  son bilan. Un lecteur d'écran en annonce le début et la fin, pas chaque pas.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -27,7 +27,8 @@
   async function annuler() {
     demandee = true;
     try {
-      await annulerTache(tache.id);
+      // Trop tard : l'opération vient de finir, ou de passer le pas où elle ne s'arrête plus.
+      if (!(await annulerTache(tache.id))) demandee = false;
     } catch (e) {
       demandee = false;
       signaler?.(messageErreur(e), true);
@@ -62,7 +63,7 @@
   >
     <i style:width={pourcent === null ? undefined : `${pourcent}%`}></i>
   </div>
-  {#if tache.etape === 'en-cours'}
+  {#if tache.etape === 'en-cours' && tache.annulable}
     <div class="actions">
       <Bouton genre="discret" petit desactive={demandee} onclick={() => void annuler()}>Annuler</Bouton>
     </div>

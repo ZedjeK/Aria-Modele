@@ -1163,6 +1163,7 @@ fn commandes_du_socle() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static 
         commandes::ranger_ancienne_version,
         commandes::ancienne_version_proposee,
         taches::annuler_tache,
+        taches::lire_taches,
     ]
 }
 

@@ -84,6 +84,10 @@
       detail: 'Ternary-Bonsai-2-27B-PQ2_0-instruct.gguf',
       progression: 0.24,
       etape: 'en-cours',
+      debut: Date.now(),
+      annulable: true,
+      lectureSeule: false,
+      enGrand: false,
     });
   });
 </script>

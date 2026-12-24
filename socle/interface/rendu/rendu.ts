@@ -34,6 +34,23 @@ const reponses: Record<string, unknown> = {
     modules: ['fichiers', 'notifications', 'raccourcis', 'droits', 'echanges'],
     garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }],
   },
+  socle_annuler_tache: true,
+  // « ?encours » : une opération lancée avant que la fenêtre s'ouvre, montrée en grand.
+  socle_lire_taches: adresse.has('encours')
+    ? [
+        {
+          id: 7,
+          libelle: "Reprise des données de l'ancienne version",
+          progression: null,
+          detail: 'copie du dossier',
+          etape: 'en-cours',
+          debut: Date.now() - 75_000,
+          annulable: false,
+          lectureSeule: false,
+          enGrand: true,
+        },
+      ]
+    : [],
   socle_retraits: ['La règle du pare-feu'],
   socle_gardes: { garder: [{ nom: 'models', pourquoi: 'les modèles de la version 0.27, 26 Go' }], refus: null },
   socle_lire_reglages: reglages,

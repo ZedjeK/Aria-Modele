@@ -1,6 +1,7 @@
 // Les tâches longues de l'appli, suivies par l'événement « tache » : une seule écoute pour toute la fenêtre. Une
 // tâche finie reste visible quelques secondes, le temps de lire son bilan.
-import { ecouter, type Avancement } from './api';
+import { ecouter, lireTaches, type Avancement } from './api';
+import { ecran } from './en-cours.svelte';
 
 /** Les tâches connues, par identifiant. */
 export const taches = $state<Record<number, Avancement>>({});
@@ -8,18 +9,30 @@ export const taches = $state<Record<number, Avancement>>({});
 /** Le temps pendant lequel une tâche terminée reste affichée. */
 const AFFICHAGE_APRES_FIN = 6000;
 
-let ecoute: Promise<() => void> | null = null;
+let suivi: Promise<void> | null = null;
 
-/** Commence à suivre les tâches (une seule fois par fenêtre). */
-export function suivreTaches(): void {
-  ecoute ??= ecouter<Avancement>('tache', (avancement) => {
-    taches[avancement.id] = avancement;
-    if (avancement.etape !== 'en-cours') {
-      setTimeout(() => {
-        if (taches[avancement.id]?.etape !== 'en-cours') delete taches[avancement.id];
-      }, AFFICHAGE_APRES_FIN);
-    }
-  });
+function recevoir(avancement: Avancement): void {
+  taches[avancement.id] = avancement;
+  ecran.recevoir(avancement);
+  if (avancement.etape !== 'en-cours') {
+    setTimeout(() => {
+      if (taches[avancement.id]?.etape !== 'en-cours') delete taches[avancement.id];
+    }, AFFICHAGE_APRES_FIN);
+  }
+}
+
+async function suivre(): Promise<void> {
+  // L'écoute avant la question : aucune tâche ne se perd entre les deux.
+  await ecouter<Avancement>('tache', recevoir);
+  for (const tache of await lireTaches()) {
+    // Un événement déjà reçu est plus récent que cette réponse.
+    if (!(tache.id in taches)) recevoir(tache);
+  }
+}
+
+/** Commence à suivre les tâches, celles déjà lancées comprises (une seule fois par fenêtre). */
+export function suivreTaches(): Promise<void> {
+  return (suivi ??= suivre());
 }
 
 /** Ce qu'un lecteur d'écran entend d'une tâche : son début, puis sa fin avec son bilan. Ses pas n'y changent rien. */

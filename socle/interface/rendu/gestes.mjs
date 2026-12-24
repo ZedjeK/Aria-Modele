@@ -1,8 +1,9 @@
 // Les gestes du banc de rendu, joués après les mesures de verifier.mjs dans la plus petite fenêtre : ce qui se lit
 // quand le cœur refuse une commande lancée depuis un dialogue, quand une réponse a changé depuis l'ouverture de la page,
-// quand un contenu dépasse la fenêtre, quand une mise à jour se suit et s'annule, et quand deux éléments portent le même
-// nom. Chaque essai change les réponses simulées (`window.banc`, posé par rendu.ts), fait le geste comme l'utilisateur,
-// puis regarde l'écran ; sur chaque photo, les boutons d'un dialogue ouvert se voient en entier.
+// quand un contenu dépasse la fenêtre, quand une mise à jour se suit et s'annule, quand une opération couvre l'appli, et
+// quand deux éléments portent le même nom. Chaque essai change les réponses simulées (`window.banc`, posé par rendu.ts),
+// fait le geste comme l'utilisateur, puis regarde l'écran ; sur chaque photo, les boutons d'un dialogue ou de l'écran
+// « en cours » se voient en entier.
 import { join } from 'node:path';
 
 const FENETRE = { width: 900, height: 600 };
@@ -40,8 +41,48 @@ const fairePatienter = (page, commande) =>
 const demander = (page, numero, description) =>
   emettre(page, 'echange-a-accepter', { numero, appelant: 'aria-essai', description, details: '{\n  "titre": "Essai"\n}' });
 
+/** Une tâche telle que le cœur l'annonce, en cours depuis cinq secondes. */
+export const tacheDuCoeur = (id, champs = {}) => ({
+  id,
+  libelle: 'Téléchargement',
+  detail: '',
+  progression: null,
+  etape: 'en-cours',
+  debut: Date.now() - 5000,
+  annulable: true,
+  lectureSeule: false,
+  enGrand: false,
+  ...champs,
+});
+
 const bouton = (lieu, nom) => lieu.getByRole('button', { name: nom, exact: true }).first();
 const dialogue = (page) => page.locator('dialog[open]');
+const carte = (page) => page.locator('.ecran .carte');
+
+/** Dans la page : ce que l'écran « en cours » laisse passer. Il couvre tout, sauf la barre de titre. */
+function couverture() {
+  const problemes = [];
+  const viser = (element) => {
+    const r = element.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  };
+  for (const cible of document.querySelectorAll('.menu button, .page button, .bandeau button')) {
+    if (cible.contains(viser(cible))) problemes.push(`« ${cible.textContent.trim()} » se clique encore sous l'écran`);
+    cible.focus();
+    if (document.activeElement === cible) problemes.push(`« ${cible.textContent.trim()} » prend encore le focus`);
+  }
+  for (const cible of document.querySelectorAll('.barre .boutons button')) {
+    if (!cible.contains(viser(cible))) problemes.push(`« ${cible.title} » ne se clique plus : l'écran le couvre`);
+  }
+  const place = document.querySelector('.ecran .carte').getBoundingClientRect();
+  if (place.top < 44 || place.bottom > innerHeight || place.left < 0 || place.right > innerWidth) problemes.push('la carte sort de la fenêtre');
+  for (const e of document.querySelectorAll('.ecran .carte *')) {
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow !== 'ellipsis' && e.clientWidth > 0)
+      problemes.push(`${e.tagName.toLowerCase()} de la carte déborde sur le côté`);
+    if (e.getBoundingClientRect().right > place.right + 1) problemes.push(`${e.tagName.toLowerCase()} sort de la carte par la droite`);
+  }
+  return problemes;
+}
 
 async function cliquer(page, cible) {
   await cible.click();
@@ -63,7 +104,7 @@ function erreurLue(page, attendue) {
 
 /** Dans la page : les boutons du bas de chaque dialogue ouvert qui ne se voient pas en entier sans défiler. */
 export function boutonsCaches() {
-  return [...document.querySelectorAll('dialog[open] .cadre')].flatMap((cadre) => {
+  return [...document.querySelectorAll('dialog[open] .cadre, .ecran .carte')].flatMap((cadre) => {
     const bord = cadre.getBoundingClientRect();
     const bas = Math.min(bord.bottom, innerHeight);
     return [...cadre.querySelectorAll('.dedans > .pied button')].flatMap((bouton) => {
@@ -226,7 +267,7 @@ const ESSAIS = [
     photo: 'mise-a-jour',
     async jouer({ page, noter, photographier }) {
       const tache = async (id, libelle, etape, progression, detail) => {
-        await emettre(page, 'tache', { id, libelle, detail, progression, etape });
+        await emettre(page, 'tache', tacheDuCoeur(id, { libelle, detail, progression, etape }));
         await page.waitForTimeout(REPOS);
       };
       // Le libellé que donne le cœur (`libelle`, fenetre/mise_a_jour.rs).
@@ -386,9 +427,8 @@ const ESSAIS = [
     nom: 'deux tâches du même libellé',
     photo: 'taches-jumelles',
     async jouer({ page, noter, photographier }) {
-      const tache = (id, progression) => ({ id, libelle: 'Téléchargement', detail: '', progression, etape: 'en-cours' });
-      await emettre(page, 'tache', tache(1, 0.24));
-      await emettre(page, 'tache', tache(2, 0.71));
+      await emettre(page, 'tache', tacheDuCoeur(1, { progression: 0.24 }));
+      await emettre(page, 'tache', tacheDuCoeur(2, { progression: 0.71 }));
       await page.waitForTimeout(REPOS);
       await photographier();
       noter(si((await page.locator('.etat-direct li', { hasText: 'Téléchargement' }).count()) !== 2, 'les deux tâches ne se montrent pas'));
@@ -398,7 +438,7 @@ const ESSAIS = [
     nom: 'annulation d’une tâche refusée',
     photo: 'annulation-refusee',
     async jouer({ page, noter, photographier }) {
-      await emettre(page, 'tache', { id: 1, libelle: 'Analyse', detail: 'fichier 3', progression: 0.24, etape: 'en-cours' });
+      await emettre(page, 'tache', tacheDuCoeur(1, { libelle: 'Analyse', detail: 'fichier 3', progression: 0.24 }));
       await refuser(page, 'socle_annuler_tache', ANNULATION_REFUSEE);
       const annuler = bouton(page.locator('.tache'), 'Annuler');
       await cliquer(page, annuler);
@@ -406,6 +446,189 @@ const ESSAIS = [
       noter(si((await page.getByText(ANNULATION_REFUSEE).count()) === 0, "l'erreur ne se lit pas"));
       noter(si(!(await annuler.isEnabled()), '« Annuler » reste grisé après un refus'));
       noter(si((await page.getByText('Annulation demandée…').count()) > 0, "l'annulation refusée est annoncée comme demandée"));
+      await repondre(page, 'socle_annuler_tache', false);
+      await cliquer(page, annuler);
+      noter(si((await page.getByText('Annulation demandée…').count()) > 0, "l'annulation arrivée trop tard reste annoncée comme demandée"));
+    },
+  },
+  {
+    nom: 'tâche qui ne sait pas s’arrêter',
+    photo: 'tache-sans-annulation',
+    async jouer({ page, noter, photographier }) {
+      await emettre(page, 'tache', tacheDuCoeur(1, { libelle: 'Restauration', annulable: false }));
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(si((await page.locator('.tache').count()) !== 1, 'la tâche ne se montre pas'));
+      noter(si((await bouton(page.locator('.tache'), 'Annuler').count()) > 0, '« Annuler » se propose alors que rien ne s’arrête'));
+    },
+  },
+  {
+    nom: 'écran « en cours », puis arrière-plan',
+    photo: 'en-cours',
+    async jouer({ page, noter, photographier }) {
+      const analyse = tacheDuCoeur(1, {
+        libelle: "Analyse de l'espace disque",
+        detail: `${DOSSIER}\\conversations\\un dossier au nom assez long pour être coupé`,
+        progression: 0.42,
+        lectureSeule: true,
+        enGrand: true,
+      });
+      const depart = bouton(page.locator('.page'), 'Mesurer le disque');
+      await depart.focus();
+      await emettre(page, 'tache', analyse);
+      await carte(page).waitFor();
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(si(!(await carte(page).evaluate((e) => document.activeElement === e)), "la carte n'a pas le focus"));
+      noter(si((await carte(page).getByText('Lecture seule').count()) !== 1, "la carte ne dit pas que rien n'est modifié"));
+      noter(si((await carte(page).getByText(/^· depuis \d+ s$/).count()) !== 1, 'la durée ne se lit pas à côté du détail'));
+      noter(await page.evaluate(couverture));
+      // Un raccourci de l'appli, posé sur la fenêtre, n'agit pas sur une page qu'on ne voit plus.
+      await page.evaluate(() => window.addEventListener('keydown', (e) => (window.touches = (window.touches ?? '') + e.key)));
+      await page.keyboard.press('Delete');
+      const recues = await page.evaluate(() => window.touches);
+      noter(si(recues !== undefined, `la page couverte reçoit encore le clavier : ${recues}`));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(REPOS);
+      noter(si((await carte(page).count()) > 0, "Échap ne rend pas l'appli"));
+      noter(si(!(await depart.evaluate((e) => document.activeElement === e)), "le focus ne revient pas au bouton qui l'avait"));
+      noter(si((await page.evaluate(() => window.banc.appels('socle_annuler_tache').length)) > 0, "Échap arrête l'opération"));
+      await emettre(page, 'tache', { ...analyse, progression: 0.6 });
+      await page.waitForTimeout(REPOS);
+      noter(si((await carte(page).count()) > 0, "l'opération laissée en arrière-plan revient couvrir l'appli"));
+      noter(si((await page.locator('.etat-direct li', { hasText: 'Analyse' }).count()) !== 1, 'sa pastille ne se montre plus'));
+    },
+  },
+  {
+    nom: 'écran « en cours » : annulation demandée, refusée, puis faite',
+    photo: 'en-cours-annulation',
+    async jouer({ page, noter, photographier }) {
+      const nettoyage = tacheDuCoeur(1, { libelle: 'Nettoyage', detail: 'fichiers temporaires', enGrand: true });
+      await emettre(page, 'tache', nettoyage);
+      await refuser(page, 'socle_annuler_tache', ANNULATION_REFUSEE);
+      const annuler = bouton(carte(page), 'Annuler');
+      await cliquer(page, annuler);
+      await photographier();
+      noter(si((await carte(page).getByRole('alert').getByText(ANNULATION_REFUSEE).count()) !== 1, 'le refus ne se lit pas dans la carte'));
+      noter(si(!(await annuler.isEnabled()), '« Annuler » reste grisé après un refus'));
+      await repondre(page, 'socle_annuler_tache', false);
+      await cliquer(page, annuler);
+      noter(si((await carte(page).getByText('Annulation demandée…').count()) > 0, 'une demande arrivée trop tard reste annoncée'));
+      await repondre(page, 'socle_annuler_tache', true);
+      await cliquer(page, annuler);
+      noter(si((await carte(page).getByText('Annulation demandée…').count()) !== 1, "l'annulation demandée ne se dit pas"));
+      noter(si((await carte(page).getByRole('alert').count()) > 0, "l'ancien refus reste affiché"));
+      await emettre(page, 'tache', { ...nettoyage, etape: 'annulee' });
+      await page.waitForTimeout(REPOS);
+      noter(si((await carte(page).count()) > 0, "annulée, l'opération couvre encore l'appli"));
+    },
+  },
+  {
+    nom: 'écran « en cours » : un échec se lit, puis se ferme',
+    photo: 'en-cours-echec',
+    async jouer({ page, noter, photographier }) {
+      const restauration = tacheDuCoeur(1, {
+        libelle: "Restauration du coffre depuis une sauvegarde faite par l'ancienne version",
+        annulable: false,
+        enGrand: true,
+      });
+      await emettre(page, 'tache', restauration);
+      const fermer = bouton(carte(page), 'Continuer en arrière-plan');
+      await fermer.focus();
+      noter(si((await bouton(carte(page), 'Annuler').count()) > 0, '« Annuler » se propose alors que rien ne s’arrête'));
+      await emettre(page, 'tache', { ...restauration, etape: 'echec', detail: `${RESTAURATION_REFUSEE} `.repeat(6) });
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(await page.evaluate(couverture));
+      noter(si((await carte(page).getByRole('progressbar').count()) > 0, "l'échec se montre comme une opération en cours"));
+      noter(si((await carte(page).getByText(RESTAURATION_REFUSEE).count()) !== 1, "la raison de l'échec ne se lit pas"));
+      const annonces = await page.locator('[role="status"]').allTextContents();
+      noter(si(!annonces.some((a) => a.includes('échec') && a.includes(RESTAURATION_REFUSEE)), "un lecteur d'écran n'apprend pas l'échec"));
+      // La tâche finie a quitté le panneau : la carte, elle, attend d'être lue.
+      await page.waitForTimeout(6200);
+      noter(si((await carte(page).count()) !== 1, "l'échec disparaît avant d'être lu"));
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(REPOS);
+      noter(si((await carte(page).count()) > 0, '« Fermer » ne rend pas l’appli'));
+    },
+  },
+  {
+    nom: 'écran « en cours » : opération lancée avant l’ouverture, sous un dialogue',
+    photo: 'en-cours-ouverture',
+    suffixe: '?encours',
+    async jouer({ page, noter, photographier }) {
+      await carte(page).waitFor();
+      await photographier();
+      noter(si((await carte(page).getByText(/^1 min \d\d s$/).count()) !== 1, 'la durée ne compte pas depuis le début'));
+      await demander(page, 1, 'Ajouter une note');
+      await bouton(dialogue(page), 'Refuser').click({ trial: true });
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(REPOS);
+      noter(si((await dialogue(page).count()) > 0, 'Échap ne ferme pas le dialogue de devant'));
+      noter(si((await carte(page).count()) !== 1, "Échap ferme aussi l'écran resté derrière"));
+    },
+  },
+  {
+    nom: 'écran « en cours » derrière un dialogue de la page',
+    photo: 'en-cours-dialogue',
+    async jouer({ page, noter, photographier }) {
+      await cliquer(page, bouton(page, 'Journal'));
+      await cliquer(page, bouton(page, 'Restaurer'));
+      await emettre(page, 'tache', tacheDuCoeur(1, { libelle: 'Analyse', enGrand: true }));
+      await carte(page).waitFor();
+      await photographier();
+      // Le dialogue vit dans la page, devenue inerte : modal, il y échappe. Playwright le croit inerte lui aussi et ne
+      // cliquerait pas : c'est la souris qui dit vrai.
+      const annuler = await bouton(dialogue(page), 'Annuler').boundingBox();
+      await page.mouse.click(annuler.x + annuler.width / 2, annuler.y + annuler.height / 2);
+      await page.waitForTimeout(REPOS);
+      noter(si((await dialogue(page).count()) > 0, "le dialogue de la page ne répond plus dès que l'opération la couvre"));
+      noter(await page.evaluate(couverture));
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(REPOS);
+      noter(si((await carte(page).count()) > 0, "Échap ne rend pas l'appli une fois le dialogue fermé"));
+    },
+  },
+  {
+    nom: 'écran « en cours » : le bouton encore grisé reprend le focus une fois actif',
+    photo: 'en-cours-focus',
+    async jouer({ page, noter, photographier }) {
+      const depart = bouton(page.locator('.page'), 'Mesurer le disque');
+      const griser = (oui) => depart.evaluate((e, o) => void (e.disabled = o), oui);
+      const aLeFocus = () => depart.evaluate((e) => document.activeElement === e);
+      const jusquAuBout = async (id) => {
+        await depart.focus();
+        await emettre(page, 'tache', tacheDuCoeur(id, { enGrand: true }));
+        await carte(page).waitFor();
+        // La commande qui a lancé l'opération n'a pas encore répondu quand la carte s'en va.
+        await griser(true);
+        await emettre(page, 'tache', tacheDuCoeur(id, { enGrand: true, etape: 'finie' }));
+        await page.waitForTimeout(REPOS);
+      };
+      await jusquAuBout(1);
+      noter(si(await aLeFocus(), 'un bouton grisé a le focus : ce geste ne prouve rien'));
+      await griser(false);
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      noter(si(!(await aLeFocus()), 'le bouton de départ ne reprend pas le focus une fois actif'));
+      await jusquAuBout(2);
+      await bouton(page.locator('.menu'), 'Journal').focus();
+      await griser(false);
+      await page.waitForTimeout(REPOS);
+      noter(si(await aLeFocus(), "le focus est repris à l'utilisateur, déjà allé ailleurs"));
+    },
+  },
+  {
+    nom: 'opération plus courte qu’une seconde',
+    photo: 'en-cours-courte',
+    async jouer({ page, noter, photographier }) {
+      const lecture = { libelle: 'Lecture des réglages', enGrand: true };
+      await emettre(page, 'tache', await page.evaluate((t) => ({ ...t, debut: Date.now() }), tacheDuCoeur(1, lecture)));
+      await page.waitForTimeout(500);
+      noter(si((await carte(page).count()) > 0, "l'appli s'assombrit pour une demi-seconde"));
+      await page.waitForTimeout(900);
+      await photographier();
+      noter(si((await carte(page).count()) !== 1, "l'écran ne paraît pas après une seconde"));
     },
   },
   {

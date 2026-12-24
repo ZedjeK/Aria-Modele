@@ -142,7 +142,8 @@ Tout ce qui suit est fourni par le socle : l'appli l'active ou le règle, elle n
   l'appli et règle l'essentiel. Il se rouvre depuis les Paramètres. Une appli qui a besoin d'un assistant à elle (installer un
   moteur, par exemple) le remplace : un seul s'ouvre au premier lancement.
 - **Tâches longues** : une opération qui peut durer montre sa progression, s'annule, et ne fige jamais la fenêtre.
-  Son état apparaît dans les pastilles du haut de la page, et dans l'icône de notification si l'appli en a une.
+  Celle qui ne sait pas s'arrêter en route ne propose pas « Annuler ». Son état apparaît dans les pastilles du haut de
+  la page, et dans l'icône de notification si l'appli en a une.
 
 ### Sobriété
 
@@ -395,7 +396,12 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
   Le bouton orange va à l'action à faire maintenant (« Installer » tant qu'un élément obligatoire manque), puis
   revient sur « Suivant » ; jamais deux à la fois.
 - **Tâche en cours** : une barre de progression dans le panneau de la tâche, avec le bouton « Annuler » en contour
-  discret ; la pastille de la tâche reste cyan tant qu'elle tourne.
+  discret si l'opération sait s'arrêter ; la pastille de la tâche reste cyan tant qu'elle tourne.
+- **Écran « en cours »** : en option, à chaque lancement, pour une opération que l'utilisateur attend (décision 0024).
+  Au bout d'une seconde, l'appli s'assombrit derrière une carte qui dit ce qui se fait, où ça en est et si le PC est
+  modifié ; la barre de titre reste active. « Continuer en arrière-plan », ou Échap, rend l'appli sans rien arrêter.
+  Un échec reste avec sa raison jusqu'à « Fermer ». Jamais pour un travail qui tourne pendant que l'utilisateur fait
+  autre chose.
 - **Mesure pas encore faite** : jauge vide et « à tester », jamais un chiffre supposé.
 
 ### Icône et menu
