@@ -1533,6 +1533,18 @@ try {
       }
     }
 
+    # Le workflow de montée : ce qui lance cargo, npm et les scripts du dépôt ne peut rien écrire, et ce qui écrit n'en
+    # lance aucun.
+    $montee = (Texte $racine '.github\workflows\monter-socle.yml').Replace("`r`n", "`n")
+    $preparer = [regex]::Match($montee, '(?s)\n  preparer:\n.*?(?=\n  proposer:\n)').Value
+    $proposer = [regex]::Match($montee, '(?s)\n  proposer:\n.*\z').Value
+    Verifier ($preparer -and $preparer -notmatch '(?m)^\s+[a-z-]+: write\b') 'monter-socle.yml : le job qui prépare la montée n''a aucun droit d''écriture'
+    Verifier ($proposer -and $proposer -notmatch '(?m)^\s*(run: )?(\./tools/|cargo |npm |rustup )') 'monter-socle.yml : le job qui pousse ne lance ni cargo, ni npm, ni script du dépôt'
+    Verifier ($preparer -match 'run: \./tools/licences-rust\.ps1') 'monter-socle.yml : la montée régénère la liste des crates'
+    $stackLicences = Texte $racine 'stacks\rust-tauri\tools\licences-rust.ps1'
+    $aboutVoulu = [regex]::Match($stackLicences, "versionAttendue = '([\d.]+)'").Groups[1].Value
+    Verifier ($aboutVoulu -and $preparer.Contains("tool: cargo-about@$aboutVoulu`n")) "monter-socle.yml : cargo-about est à la version que demande licences-rust.ps1 ($aboutVoulu)"
+
     Write-Host "`n17. debloquer-montees.ps1 reconnaît une PR de montée retenue par les runs du bot"
     $scriptDebloquer = Join-Path $racine 'tools\debloquer-montees.ps1'
     $arbreDebloquer = [Management.Automation.Language.Parser]::ParseFile($scriptDebloquer, [ref]$null, [ref]$null)

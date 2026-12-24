@@ -446,7 +446,8 @@ Ce que le socle ne fournit pas, et que l'appli fait elle-même :
 - **À tenir à jour** : `README.md`, `docs/FICHE.md`, `LICENCES-TIERS.txt`, `CHANGELOG.md`, `docs/releases/<tag>.md`.
 - **Dépendances Rust** : `cargo deny` (`deny.toml`) passe à chaque test : licences d'une liste explicite, aucune
   faille connue, crates.io et le dépôt modèle pour seules origines. La liste des crates de `LICENCES-TIERS.txt` est
-  générée par `.\tools\licences-rust.ps1` (cargo-about) ; `verifier-release.ps1` refuse une liste qui ne correspond
+  générée par `.\tools\licences-rust.ps1` (cargo-about), que « Monter le socle » lance aussi à chaque montée ; une autre
+  dépendance montée la demande à la main. `verifier-release.ps1` refuse une liste qui ne correspond
   plus à `Cargo.lock`. Il refuse de même une version citée qui n'est plus celle de l'interface ou de Rust ;
   `.\tools\licences-versions.ps1 -Corriger` la corrige, et la préparation d'une version le fait.
 - **Licences des composants embarqués** : tout ce que l'exe embarque (crates, paquets npm, polices, données) est sous
