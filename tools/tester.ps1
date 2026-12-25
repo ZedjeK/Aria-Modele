@@ -2242,6 +2242,7 @@ try {
     Verifier $jugeBlanc.Reussi "l'essai à blanc va au bout, mise à jour comprise ($($jugeBlanc.Joues) contrôles prévus) $($jugeBlanc.Manques -join ' ; ')"
     Verifier (@($blancBac | Where-Object { $_ -match "geste propre à l'appli" }).Count -eq 1) "le scénario de l'appli est joué, accents compris"
     Verifier (@($blancBac | Where-Object { $_ -match ' OK ' }).Count -eq 0) "à blanc, aucun contrôle ne se dit réussi"
+    Verifier (@($blancBac | Where-Object { $_ -match 'INFO  clavier-tab, (avant|après) : ' }).Count -eq 2) "un contrôle de Tab manqué note où allaient les touches, avant et après"
     # « (à blanc) lancerait » : chaque exe visé est celui du faux poste.
     $lancements = @($blancBac | Where-Object { $_ -match 'lancerait' })
     Verifier ($lancements.Count -gt 5 -and @($lancements | Where-Object { $_ -notmatch 'faux-poste' }).Count -eq 0) "à blanc, aucun chemin du vrai poste n'est visé ($($lancements.Count) lancements)"
