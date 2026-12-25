@@ -9,7 +9,7 @@ mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les 
 ## v2.23.0
 
 Une version qui montre à l'utilisateur ce qui se taisait jusque-là : une page en panne se dit et se recharge, le journal
-garde toutes ses lignes pendant une mise à jour, et un moteur local s'arrête avec l'appli. La PR « Monter le socle »
+garde ses lignes pendant une mise à jour, et un moteur local s'arrête avec l'appli. La PR « Monter le socle »
 suffit : aucune fonction publique n'est retirée, aucune permission n'est à ajouter, aucun fichier n'est à reporter à la
 main.
 
@@ -19,7 +19,8 @@ main.
   nomme, avec « Recharger la page ». Le menu et les autres pages marchent toujours, et l'erreur va au journal. Avant, la
   page se vidait sans un mot.
 - **Journal** (#530, signalé par Aria-Studio) : quand une mise à jour relance l'appli, l'ancienne et la nouvelle version
-  attendent leur tour pour y écrire. Aucune ligne ne se perd, dès que les deux versions ont ce correctif.
+  attendent leur tour pour y écrire, dès que les deux versions ont ce correctif. L'attente s'arrête à une seconde, pour
+  ne pas figer l'appli : sur un PC très ralenti, une ligne peut encore se perdre. La release publiée ne le dit pas.
 - **Dossier des données** (#528, d'après Aria-JDR) : les Paramètres montrent son chemin et l'ouvrent dans l'Explorateur.
 - **Champ de nombre** (#529, signalé par Aria-JDR) : celui qui a un texte d'aide est assez large pour le montrer, jusqu'à
   28 caractères. Les autres ne changent pas.

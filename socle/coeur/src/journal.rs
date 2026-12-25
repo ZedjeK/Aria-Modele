@@ -112,6 +112,17 @@ pub(crate) fn ecrire_si_libre(verrou: &Mutex<()>, dossier: &Dossier, genre: &str
 
 /// Ajoute une opération au journal ; le verrou est déjà pris.
 fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
+    ajouter_en_attendant(dossier, genre, bilan, quand, ATTENTE);
+}
+
+/// [`ajouter`], avec l'attente la plus longue donnée : un test en prend une que même un poste très lent n'atteint pas.
+fn ajouter_en_attendant(
+    dossier: &Dossier,
+    genre: &str,
+    bilan: &str,
+    quand: OffsetDateTime,
+    attente: Duration,
+) {
     let journal = dossier.journal();
     // L'appli doit encore convertir ce journal : tant qu'il n'est pas au format du socle, rien ne s'y écrit, et il ne va
     // pas de côté.
@@ -119,8 +130,9 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
         return;
     }
     // L'ancienne et la nouvelle version de l'appli se croisent pendant une relance : sans ce tour, de la lecture à
-    // l'écriture, l'une efface la ligne de l'autre. Pas rendu à temps, la ligne s'écrit quand même.
-    let _tour = verrou::prendre(&verrou::nom("journal", dossier.racine()), ATTENTE);
+    // l'écriture, l'une efface la ligne de l'autre. Pas rendu à temps, la ligne s'écrit quand même, au risque d'en
+    // effacer une autre : mieux vaut cela qu'une appli figée.
+    let _tour = verrou::prendre(&verrou::nom("journal", dossier.racine()), attente);
     // Un journal qui existe mais ne se lit pas n'est pas réécrit : cette ligne se perd, pas les autres.
     let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&journal, Some(ILLISIBLE)) else {
         return;
@@ -270,10 +282,14 @@ mod tests {
         const RELANCE: &str = "ARIA_ESSAI_JOURNAL_PARTAGE";
         const PROCESSUS: usize = 3;
         const LIGNES: usize = 40;
+        // Avec [`ATTENTE`], une machine assez lente dépasse la limite : la ligne s'écrit alors sans son tour, comme prévu,
+        // et peut en effacer une autre. Ce test juge le tour, pas la vitesse de la machine.
+        const LARGE: Duration = Duration::from_secs(120);
         if let Some(racine) = std::env::var_os(RELANCE) {
             let dossier = Dossier::a(racine);
             for n in 0..LIGNES {
-                consigner(&dossier, "essai", &format!("{} {n}", std::process::id()));
+                let bilan = format!("{} {n}", std::process::id());
+                ajouter_en_attendant(&dossier, "essai", &bilan, crate::maintenant(), LARGE);
             }
             return;
         }
