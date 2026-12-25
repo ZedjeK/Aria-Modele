@@ -766,6 +766,11 @@ lancement). Ce que la politique de sécurité de la fenêtre (CSP) refuse ne lè
 image ou une police venue d'Internet manque à l'écran sans un mot. Le journal le dit aussi, deux refus différents au plus
 par lancement : la règle, l'hôte seul, et le fichier de l'appli en cause.
 
+Une page dont l'affichage échoue (deux éléments de même clé dans un `{#each}`, une valeur absente lue dans le gabarit) est
+remplacée par un message qui la nomme, avec « Recharger la page » ; le menu et les autres pages marchent toujours, et
+l'erreur va au journal comme les autres. L'appli n'a rien à écrire. Une erreur dans un gestionnaire de clic ou une promesse
+n'arrête pas la page : elle va seulement au journal.
+
 Piège connu : `freezePrototype` (gardé à `true` dans `tauri.conf.json`) gèle les prototypes de JavaScript ; une
 bibliothèque qui y écrit (`o.toString = …`, cas de `@xterm/xterm` 6 dans Aria Pilote) échoue au chargement. On ne
 retire pas la protection : l'appli corrige côté interface, avant le chargement de la bibliothèque.

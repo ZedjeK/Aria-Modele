@@ -656,6 +656,35 @@ const ESSAIS = [
       noter(si((await dialogue(page).locator('tbody tr').count()) !== 2, 'les deux différences ne se montrent pas'));
     },
   },
+  {
+    nom: 'page qui ne peut pas s’afficher',
+    photo: 'page-en-erreur',
+    async jouer({ page, noter, photographier }) {
+      const message = page.locator('.page [role="alert"]');
+      const lignes = () => page.evaluate(() => window.banc.appels('socle_erreur_interface').map((a) => String(a.message)));
+      await repondre(page, 'essai_noms', ['Alix', 'Alix']);
+      await cliquer(page, bouton(page, 'Atelier'));
+      await photographier();
+      noter(si((await message.count()) !== 1, "rien ne dit que la page n'a pas pu s'afficher"));
+      noter(si(!(await message.innerText()).includes('Atelier'), 'le message ne nomme pas la page'));
+      const notees = await lignes();
+      noter(si(notees.length !== 1 || !notees[0].includes('Atelier'), `au journal : ${JSON.stringify(notees)}`));
+      // Le reste de l'appli marche, et une page saine ne garde rien de l'erreur de la précédente.
+      await cliquer(page, bouton(page, 'Accueil'));
+      noter(si((await bouton(page, 'Mesurer le disque').count()) !== 1, "l'Accueil ne s'affiche plus"));
+      noter(si((await message.count()) > 0, "l'erreur de l'Atelier reste sur l'Accueil"));
+      await cliquer(page, bouton(page, 'Journal'));
+      noter(si((await page.locator('tbody tr').count()) === 0, "le Journal ne s'affiche plus"));
+      // Rechargée sans rien changer, elle échoue encore ; la cause partie, elle s'affiche.
+      await cliquer(page, bouton(page, 'Atelier'));
+      await cliquer(page, bouton(message, 'Recharger la page'));
+      noter(si((await message.count()) !== 1, 'une page encore cassée ne le dit plus'));
+      await repondre(page, 'essai_noms', ['Alix', 'Camille']);
+      await cliquer(page, bouton(message, 'Recharger la page'));
+      noter(si((await message.count()) > 0, "l'erreur reste après un rechargement réussi"));
+      noter(si((await page.locator('.page li', { hasText: 'Camille' }).count()) !== 1, 'la page rechargée ne se montre pas'));
+    },
+  },
 ];
 
 /** L'assistant rouvert depuis les Paramètres, sur l'étape des réglages. */

@@ -18,7 +18,8 @@
 //   du menu déroulant ;
 // - un lecteur d'écran entend le début et la fin d'une tâche longue, pas chacun de ses pas ;
 // - une page s'ouvre en haut, même quand la précédente avait défilé ;
-// - les gestes qui échouent dans un dialogue, l'écran « en cours » et les noms en double (gestes.mjs) ;
+// - les gestes qui échouent dans un dialogue, l'écran « en cours », les noms en double et une page qui ne peut pas
+//   s'afficher (gestes.mjs) ;
 // - le menu de l'icône et la proposition d'installation, à leur taille réelle : rien n'y est coupé, et ce que le cœur
 //   refuse s'y lit (petites.mjs) ;
 // - pendant la capture d'un raccourci, un appui sans Ctrl, Alt ni Win dit ce qui manque ;
