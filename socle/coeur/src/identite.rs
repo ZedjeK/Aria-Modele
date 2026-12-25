@@ -13,7 +13,8 @@ pub struct Identite {
     /// La version de l'appli, X.Y.Z (ou X.Y.Z-essai.N pour une version d'essai) : `env!("CARGO_PKG_VERSION")` dans
     /// l'appli, jamais celle du socle.
     pub version: &'static str,
-    /// L'appli sert-elle en arrière-plan (icône de notification, démarrage avec Windows) ?
+    /// L'appli sert-elle en arrière-plan (icône de notification, démarrage avec Windows, recherche quotidienne
+    /// d'une mise à jour) ?
     pub en_fond: bool,
 }
 

@@ -13,6 +13,7 @@
     type Reglages,
   } from '../api';
   import { demarrage, reglerDemarrage, relireDemarrage } from '../demarrage.svelte';
+  import { texteRecherche } from '../fenetre';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
   import Dialogue from '../composants/Dialogue.svelte';
@@ -133,7 +134,7 @@
     <Panneau titre="L'essentiel" accentue>
       <label class="ligne">
         <input type="checkbox" bind:checked={reglages.chercherMisesAJour} onchange={() => void enregistrerIci()} />
-        Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)
+        {texteRecherche(identite.enFond)}
       </label>
       {#if identite.enFond}
         <label class="ligne">

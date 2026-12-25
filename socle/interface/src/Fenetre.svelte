@@ -275,7 +275,7 @@
         })
         .catch(direErreur);
     });
-    // Une version plus récente trouvée au lancement (la recherche ne bloque pas l'appli).
+    // Une version plus récente trouvée, au lancement ou plus tard (la recherche ne bloque pas l'appli).
     const arretMiseAJour = ecouter<string>('mise-a-jour', () => {
       // Une version annoncée remontre le bandeau, même rangé par « Plus tard » : c'est lui qui mène à l'installation.
       bandeauRange = false;

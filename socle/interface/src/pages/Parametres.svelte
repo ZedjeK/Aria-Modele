@@ -29,6 +29,7 @@
   } from '../api';
   import { placeRestes } from '../ancienne';
   import { demarrage, reglerDemarrage, relireDemarrage } from '../demarrage.svelte';
+  import { texteRecherche } from '../fenetre';
   import { combinaisonDe, refusAppui } from '../raccourcis';
   import { nombresProposes } from '../recents';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
@@ -397,7 +398,7 @@
 
 <Panneau titre="Mises à jour">
   <Case bind:cochee={reglages.chercherMisesAJour} onchange={enregistrer}>
-    Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)
+    {texteRecherche(identite.enFond)}
   </Case>
   <div class="ligne sous-case">
     <Bouton petit desactive={enRecherche} onclick={() => void verifierMaintenant()}>Vérifier maintenant</Bouton>

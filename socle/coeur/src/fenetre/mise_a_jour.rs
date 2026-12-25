@@ -1,6 +1,7 @@
-//! Mise à jour intégrée, côté appli : une requête vers GitHub au lancement (si le réglage le permet), la pastille
-//! bleue, le bandeau et « Voir la mise à jour » quand une version plus récente existe, puis le dialogue de la
-//! fenêtre de l'appli (`dialogues/MiseAJour.svelte`), qui télécharge, vérifie et installe seulement sur demande.
+//! Mise à jour intégrée, côté appli : une requête vers GitHub au lancement, puis une par jour pour une appli en fond (si
+//! le réglage le permet), la pastille bleue, le bandeau et « Voir la mise à jour » quand une version plus récente existe,
+//! puis le dialogue de la fenêtre de l'appli (`dialogues/MiseAJour.svelte`), qui télécharge, vérifie et installe seulement
+//! sur demande.
 //!
 //! Le téléchargement est une tâche du socle ([`taches`](super::taches)) : il montre sa progression et s'annule jusqu'au
 //! remplacement des fichiers. Une mise à jour demandée qui n'aboutit pas ne laisse rien et se note au journal. L'appli
@@ -16,7 +17,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::mises_a_jour::{self, MiseAJour};
 use crate::{Dossier, Reglages, identite, journal};
@@ -29,15 +30,21 @@ use super::fermeture::{Arret, Remplacement};
 #[cfg(feature = "droits")]
 use super::suivi_mise_a_jour::Muet;
 use super::suivi_mise_a_jour::{ANNULEE, Flux, ParTache, Source, Suivi};
+use super::veille::{PAUSE, Veille};
 use super::{Etat, FENETRE, icone, installation};
 
-/// La mise à jour trouvée au lancement, s'il y en a une.
+/// La mise à jour trouvée, s'il y en a une.
 #[derive(Default)]
 pub struct Disponible(Mutex<Option<MiseAJour>>);
 
 impl Disponible {
     fn lire(&self) -> Option<MiseAJour> {
         self.0.lock().ok().and_then(|m| m.clone())
+    }
+
+    /// Faux pour la version déjà annoncée : redite chaque jour, elle rouvrirait le bandeau rangé par « Plus tard ».
+    fn est_nouvelle(&self, maj: &MiseAJour) -> bool {
+        self.lire().is_none_or(|connue| connue.version != maj.version)
     }
 }
 
@@ -205,7 +212,7 @@ fn demander() -> Result<Option<String>, String> {
     lire_reponse(reponse)
 }
 
-/// Une recherche qui échoue se note au journal, au lancement comme à la demande.
+/// Une recherche qui échoue se note au journal, d'elle-même comme à la demande.
 fn noter_echec(dossier: &Dossier, raison: &str) {
     journal::consigner(
         dossier,
@@ -284,13 +291,11 @@ fn annoncer(app: &AppHandle, maj: MiseAJour) {
 }
 
 /// Au lancement : vide le dossier de travail, puis, si le réglage le permet, cherche une mise à jour sans bloquer
-/// l'appli. Une seule requête vers GitHub ; rien n'est téléchargé. Une recherche qui échoue se note au journal,
-/// sans rien montrer : ouvrir l'appli hors ligne n'est pas une erreur.
-pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
+/// l'appli. Une appli en fond cherche ensuite une fois par jour ([`Veille`]). Une seule requête vers GitHub à chaque
+/// fois ; rien n'est téléchargé. Une recherche qui échoue se note au journal, sans rien montrer : être hors ligne n'est
+/// pas une erreur.
+pub fn veiller(app: &AppHandle, dossier: &Dossier) {
     mises_a_jour::nettoyer(&mises_a_jour::dossier_travail(dossier));
-    if !Reglages::charger(dossier).chercher_mises_a_jour {
-        return;
-    }
     // X.Y.Z, ou X.Y.Z-essai.N : une version d'essai se voit proposer la version publiée qu'elle prépare.
     let Some(actuelle) = mises_a_jour::lire_actuelle(identite::version()) else {
         return;
@@ -298,22 +303,29 @@ pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
     let app = app.clone();
     let dossier = dossier.clone();
     std::thread::spawn(move || {
-        let json = match demander() {
-            Ok(Some(json)) => json,
-            Ok(None) => return,
-            Err(raison) => {
-                noter_echec(&dossier, &raison);
+        let mut veille = Veille::default();
+        loop {
+            let reponse = veille.tour(
+                SystemTime::now(),
+                || Reglages::charger(&dossier).chercher_mises_a_jour,
+                demander,
+                |raison| noter_echec(&dossier, raison),
+            );
+            if let Some(maj) = reponse.and_then(|json| mises_a_jour::analyser(&json, actuelle))
+                && app.state::<Disponible>().est_nouvelle(&maj)
+            {
+                annoncer(&app, maj);
+            }
+            if !identite::en_fond() {
                 return;
             }
-        };
-        if let Some(maj) = mises_a_jour::analyser(&json, actuelle) {
-            annoncer(&app, maj);
+            std::thread::sleep(PAUSE);
         }
     });
 }
 
-/// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage du lancement soit coché
-/// ou non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
+/// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage soit coché ou
+/// non. Rend la version trouvée, ou rien quand l'appli est à jour ; rien n'est téléchargé.
 #[tauri::command(rename = "socle_chercher_mise_a_jour")]
 pub async fn chercher_mise_a_jour(
     app: AppHandle,
@@ -1012,6 +1024,20 @@ mod tests {
             journal.contains("recherche impossible : réseau coupé"),
             "{journal}"
         );
+    }
+
+    #[test]
+    fn une_version_deja_annoncee_ne_se_redit_pas() {
+        let maj = Essai::new().maj;
+        let disponible = Disponible::default();
+        assert!(disponible.est_nouvelle(&maj));
+        *disponible.0.lock().unwrap() = Some(maj.clone());
+        assert!(!disponible.est_nouvelle(&maj));
+        let suivante = MiseAJour {
+            version: (10, 0, 0),
+            ..maj
+        };
+        assert!(disponible.est_nouvelle(&suivante));
     }
 
     #[test]
