@@ -213,6 +213,28 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'dossier des données ouvert depuis les Paramètres',
+    photo: 'ouvrir-donnees',
+    async jouer({ page, noter, photographier }) {
+      const refus = "le dossier des données n'a pas pu être ouvert : Accès refusé. (os error 5)";
+      const etat = page.locator('.page > .etat');
+      await cliquer(page, bouton(page, 'Paramètres'));
+      const ouvrir = bouton(page, 'Ouvrir le dossier des données');
+      await cliquer(page, ouvrir);
+      await photographier();
+      const appels = await page.evaluate(() => window.banc.appels('socle_ouvrir_donnees'));
+      noter(si(appels.length !== 1, `${appels.length} demande(s) au cœur pour un clic`));
+      noter(si(Object.keys(appels[0] ?? {}).length > 0, "l'interface donne un chemin au cœur"));
+      noter(si((await page.locator('.page').getByText(DOSSIER, { exact: true }).count()) !== 1, 'le chemin des données ne se lit pas'));
+      await refuser(page, 'socle_ouvrir_donnees', refus);
+      await cliquer(page, ouvrir);
+      noter(si((await etat.innerText()) !== refus, "un refus ne se dit pas sur la ligne d'état"));
+      await repondre(page, 'socle_ouvrir_donnees', null);
+      await cliquer(page, ouvrir);
+      noter(si((await etat.innerText()) !== '', "l'erreur d'avant reste après une ouverture réussie"));
+    },
+  },
+  {
     nom: 'un bouton qui se grise garde le focus',
     photo: 'focus-garde',
     async jouer({ page, noter, photographier }) {

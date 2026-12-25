@@ -7,6 +7,8 @@ use crate::journal::Operation;
 use crate::sauvegardes::{self, Sauvegarde};
 use crate::{Reglages, ancienne_version, diagnostic, donnees, identite, installation, journal, reprise};
 use serde::Serialize;
+use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -148,6 +150,39 @@ pub fn lire_journal(etat: State<'_, Etat>) -> Vec<Operation> {
     let mut operations = journal::lire(&etat.dossier);
     operations.reverse();
     operations
+}
+
+/// Ouvre le dossier de données dans l'Explorateur. Son chemin est celui que le cœur connaît : l'interface n'en donne
+/// aucun, et cette commande n'ouvre donc rien d'autre.
+///
+/// # Errors
+/// Le dossier n'est plus là (l'Explorateur ouvrirait « Documents » à sa place), ou l'Explorateur ne se lance pas.
+#[tauri::command(rename = "socle_ouvrir_donnees")]
+pub fn ouvrir_donnees(etat: State<'_, Etat>) -> Result<(), String> {
+    let dossier = etat.dossier.racine();
+    if !dossier.is_dir() {
+        return Err(format!(
+            "le dossier des données est introuvable : {}",
+            donnees::chemin_lisible(dossier)
+        ));
+    }
+    // L'Explorateur rend un code d'erreur même quand il réussit : seul son lancement se juge.
+    commande_d_ouverture(dossier)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("le dossier des données n'a pas pu être ouvert : {e}"))
+}
+
+/// L'Explorateur, prêt à ouvrir `dossier`. Le chemin est toujours entre guillemets : sans eux, l'Explorateur le coupe à
+/// la première virgule et ouvre « Documents ». `Command::arg` n'en met qu'autour d'un chemin qui a une espace.
+fn commande_d_ouverture(dossier: &Path) -> Command {
+    let mut commande = Command::new(super::explorateur());
+    let chemin = donnees::chemin_lisible(dossier);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(&mut commande, format!("\"{chemin}\""));
+    #[cfg(not(windows))]
+    commande.arg(chemin);
+    commande
 }
 
 /// Quitte l'appli, icône de notification comprise.
@@ -330,6 +365,21 @@ fn modules() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::ligne_erreur_interface;
+
+    #[cfg(windows)]
+    #[test]
+    fn l_explorateur_recoit_un_chemin_a_virgule_entre_guillemets() {
+        let commande =
+            super::commande_d_ouverture(std::path::Path::new(r"\\?\C:\Users\Alix,Camille\.Aria-Essai"));
+        let arguments: Vec<_> = commande.get_args().collect();
+        assert_eq!(arguments, [r#""C:\Users\Alix,Camille\.Aria-Essai""#]);
+        assert!(
+            commande
+                .get_program()
+                .to_string_lossy()
+                .ends_with(r"\explorer.exe")
+        );
+    }
 
     #[test]
     fn une_erreur_de_l_interface_tient_sur_une_ligne_courte() {

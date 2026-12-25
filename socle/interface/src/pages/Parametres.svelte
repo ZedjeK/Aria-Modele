@@ -12,6 +12,7 @@
     lireRaccourcis,
     lireRecents,
     messageErreur,
+    ouvrirDonnees,
     reglerAssociation,
     reglerRaccourci,
     viderRecents,
@@ -70,6 +71,17 @@
       enRecherche = false;
     }
   }
+
+  async function montrerDonnees() {
+    // L'erreur d'un essai précédent ne reste pas après une ouverture réussie.
+    signaler('');
+    try {
+      await ouvrirDonnees();
+    } catch (e) {
+      signaler(messageErreur(e), true);
+    }
+  }
+
   let dialogueDesinstallation = $state(false);
   const avecFichiers = $derived(identite.modules.includes('fichiers'));
   let associations = $state<EtatAssociation[]>([]);
@@ -307,6 +319,10 @@
 
 <Panneau titre="Installation">
   <p class="code discret">{identite.programme}</p>
+  <div class="ligne">
+    <Bouton onclick={() => void montrerDonnees()}>Ouvrir le dossier des données</Bouton>
+    <span class="aide code">{identite.dossier}</span>
+  </div>
   <div class="ligne desinstaller">
     <Bouton onclick={() => (dialogueDesinstallation = true)}>Désinstaller</Bouton>
     <span class="aide">

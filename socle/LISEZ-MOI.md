@@ -1065,6 +1065,17 @@ Le dialogue écrit alors « campagnes, personnages, réglages, journal, sauvegar
 chose par texte, sans virgule ni point final ; un texte refusé arrête le lancement avec son explication. Un dossier que
 l'effacement garde n'a pas sa place ici : il se déclare comme ci-dessous.
 
+### Ouvrir le dossier de données
+
+Le panneau « Installation » des Paramètres a son bouton « Ouvrir le dossier des données ». Une appli qui le propose aussi
+ailleurs (une page qui liste des fichiers de l'utilisateur) appelle la même fonction du paquet, sans écrire de commande :
+
+```svelte
+<Bouton onclick={() => ouvrirDonnees().catch((e) => outils.signaler(messageErreur(e), true))}>Ouvrir le dossier</Bouton>
+```
+
+Elle n'ouvre que ce dossier : elle ne prend aucun chemin.
+
 ### Garder des dossiers à l'effacement des données
 
 « Désinstaller » avec « Supprimer aussi mes données » efface tout le dossier de données. Une appli qui y garde ce
