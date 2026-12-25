@@ -41,6 +41,8 @@ pub mod raccourci;
 pub mod raccourcis;
 mod suivi_mise_a_jour;
 pub mod taches;
+#[cfg(windows)]
+mod touches;
 mod veille;
 #[cfg(windows)]
 mod webview2;
@@ -1043,7 +1045,8 @@ fn demarrer(appli: Appli) -> Result<(), String> {
     {
         constructeur = constructeur.manage(droits::ProcessusEleve::default());
     }
-    // Chaque fenêtre, du socle ou de l'appli, reçoit les réglages de WebView2 du socle (SmartScreen coupé).
+    // Chaque fenêtre, du socle ou de l'appli, reçoit les réglages de WebView2 du socle (SmartScreen coupé, touches
+    // rendues à la page).
     #[cfg(windows)]
     {
         constructeur = constructeur.plugin(webview2::greffon());

@@ -2261,6 +2261,31 @@ try {
         Verifier ($obtenu -ceq $cas[2]) "Échap obéi : $($cas[0]), bouton qui marche : $($cas[1]) : $obtenu"
     }
 
+    # Les touches retenues par la fenêtre interne de WebView2 : rendues avant l'appui, et toujours dites au bilan.
+    $gestesTouches = foreach ($nom in 'Rendre-Clavier', 'Appuyer') {
+        $arbreOutils.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nom }, $true)
+    }
+    Verifier (@($gestesTouches | Where-Object { $_ }).Count -eq 2) 'essai-bac-outils.ps1 rend les touches à la page'
+    Add-Type -AssemblyName System.Windows.Forms
+    $jouerTouches = {
+        param([string]$classe, [string]$ensuite)
+        Set-Variable -Name Montrer -Value $false
+        $faux = @{ Classe = $classe; Ensuite = $ensuite; Suite = New-Object Collections.Generic.List[string] }
+        function Lire-Clavier { [pscustomobject]@{ Poignee = [IntPtr]7; Classe = $faux.Classe } }
+        function Donner-ALaMere([IntPtr]$poignee) { $faux.Suite.Add("mère de $poignee"); $faux.Classe = $faux.Ensuite }
+        function Noter([string]$message) { $faux.Suite.Add(($message -split ' : ')[-1]) }
+        foreach ($geste in $gestesTouches) { . ([scriptblock]::Create($geste.Extent.Text)) }
+        # Aucune touche : rien ne part vers la fenêtre ouverte sur ce poste.
+        Appuyer '' 0
+        $faux.Suite -join ' > '
+    }
+    foreach ($cas in @('Chrome_WidgetWin_1', '', ''),
+        @('Chrome_RenderWidgetHostHWND', 'Chrome_WidgetWin_1', "mère de 7 > rendues à la page avant l'appui"),
+        @('Chrome_RenderWidgetHostHWND', 'Chrome_RenderWidgetHostHWND', "mère de 7 > pas rendues, l'appui risque de se perdre")) {
+        $obtenu = & $jouerTouches $cas[0] $cas[1]
+        Verifier ($obtenu -ceq $cas[2]) "touches servies à $($cas[0]) : $(if ($obtenu) { $obtenu } else { 'rien à rendre' })"
+    }
+
     # Un faux zip et un faux moteur : à blanc, rien n'est lancé.
     foreach ($nom in 'essai-bac-outils.ps1', 'essai-bac-passage.ps1') { Copy-Item -LiteralPath (Join-Path $racine "tools\$nom") -Destination $entreeBac }
     [IO.File]::WriteAllText((Join-Path $jetableBac 'moteur\msedgewebview2.exe'), 'faux')

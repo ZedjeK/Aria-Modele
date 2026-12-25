@@ -5,6 +5,8 @@
 //! vérification des sites par Microsoft n'y protège rien et contacte ses serveurs. Microsoft déconseille les
 //! arguments du navigateur en production : le socle n'en ajoute aucun.
 //!
+//! Les touches qu'une fenêtre interne de WebView2 retiendrait reviennent à la page ([`touches`](super::touches)).
+//!
 //! Ce module ne coupe pas ce que l'appli ne peut pas régler : les données de diagnostic que Windows autorise, le
 //! service de configuration d'Edge, les rapports de plantage (docs/CONTRAT.md, « Limites à connaître »).
 
@@ -13,7 +15,7 @@ use tauri::{Manager, Webview, Wry};
 
 use crate::journal;
 
-use super::Etat;
+use super::{Etat, touches};
 
 /// Le greffon qui pose les réglages sur chaque fenêtre, dès qu'elle est créée.
 pub(super) fn greffon() -> TauriPlugin<Wry> {
@@ -22,19 +24,25 @@ pub(super) fn greffon() -> TauriPlugin<Wry> {
         .build()
 }
 
-/// Coupe SmartScreen dans la fenêtre ; un échec est noté au journal, la fenêtre s'ouvre quand même.
+/// Coupe SmartScreen dans la fenêtre et suit où vont ses touches ; un échec est noté au journal, la fenêtre s'ouvre
+/// quand même.
 fn regler(webview: &Webview<Wry>) {
     let dossier = webview.try_state::<Etat>().map(|etat| etat.dossier.clone());
     let etiquette = webview.label().to_owned();
     let resultat = webview.with_webview(move |plateforme| {
-        if let Err(e) = sans_smartscreen(&plateforme.controller())
-            && let Some(dossier) = &dossier
-        {
-            journal::consigner(
-                dossier,
-                "webview2",
-                &format!("{etiquette} : SmartScreen non coupé ({e})"),
-            );
+        let controleur = plateforme.controller();
+        for (reglage, resultat) in [
+            ("SmartScreen non coupé", sans_smartscreen(&controleur)),
+            (
+                "touches non suivies",
+                processus(&controleur).and_then(touches::suivre),
+            ),
+        ] {
+            if let Err(e) = resultat
+                && let Some(dossier) = &dossier
+            {
+                journal::consigner(dossier, "webview2", &format!("{etiquette} : {reglage} ({e})"));
+            }
         }
     });
     if let Err(e) = resultat
@@ -42,6 +50,20 @@ fn regler(webview: &Webview<Wry>) {
     {
         journal::consigner(&etat.dossier, "webview2", &format!("réglages non posés : {e}"));
     }
+}
+
+/// Le processus de WebView2 qui tient cette fenêtre.
+fn processus(
+    controleur: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+) -> windows::core::Result<u32> {
+    let mut processus = 0;
+    // SAFETY : le contrôleur vient de Tauri et reste valide pendant les deux appels, faits sur le fil de la fenêtre ;
+    // `processus` est à nous.
+    #[allow(unsafe_code)]
+    unsafe {
+        controleur.CoreWebView2()?.BrowserProcessId(&raw mut processus)?;
+    }
+    Ok(processus)
 }
 
 /// Demande à WebView2 de ne plus vérifier la réputation des pages et des téléchargements (SmartScreen).

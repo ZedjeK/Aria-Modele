@@ -14,7 +14,9 @@ L'appli se pilote par l'accessibilité de Windows (UI Automation). Chaque détou
 - une case se coche par le focus puis Espace : son motif d'accessibilité change l'image sans prévenir l'appli ;
 - l'image arrive parfois longtemps après le contenu : une photo se reprend tant que la fenêtre est vide ;
 - un élément absent est un échec, jamais un contrôle réussi ;
-- la page se vide un instant quand la fenêtre se redessine : une lecture unique y verrait tout absent.
+- la page se vide un instant quand la fenêtre se redessine : une lecture unique y verrait tout absent ;
+- un geste d'accessibilité laisse parfois les touches à une fenêtre interne de WebView2 : elles se rendent à la page avant
+  chaque appui, et le bilan le dit.
 
 À blanc ($Montrer), aucun geste ne sort du dossier de résultats, et un contrôle se note sans verdict.
 #>
@@ -79,6 +81,12 @@ Add-Type -Namespace AriaBac -Name Win -MemberDefinition @'
 [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
 [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
 [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint fil, ref Saisie s);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder nom, int taille);
+[DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr processus);
+[DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+[DllImport("user32.dll")] static extern bool AttachThreadInput(uint moi, uint sien, bool lier);
+[DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr h);
 public struct Rect { public int Gauche, Haut, Droite, Bas; }
 public struct Saisie { public int Taille, Etat; public IntPtr Active, Clavier, Souris, Menu, Deplacee, Curseur; public Rect Zone; }
 // Ce que Windows dit de la fenêtre au premier plan : celle qui reçoit les touches, et si un menu les retient.
@@ -86,6 +94,13 @@ public static Saisie LireSaisie() {
     Saisie s = new Saisie(); s.Taille = Marshal.SizeOf(typeof(Saisie));
     GetGUIThreadInfo(0, ref s);
     return s;
+}
+public static string Classe(IntPtr h) { System.Text.StringBuilder nom = new System.Text.StringBuilder(256); GetClassName(h, nom, 256); return nom.ToString(); }
+// Donne les touches à cette fenêtre. Windows ne le permet qu'au fil qui la possède : le nôtre s'y lie le temps du geste.
+public static void DonnerTouches(IntPtr h) {
+    uint moi = GetCurrentThreadId(), sien = GetWindowThreadProcessId(h, IntPtr.Zero);
+    if (!AttachThreadInput(moi, sien, true)) return;
+    try { SetFocus(h); } finally { AttachThreadInput(moi, sien, false); }
 }
 // Met un processus en pause et le relance seul après ce délai, quoi que fasse le script entre-temps.
 public static string Suspendre(int id, int ms) {
@@ -326,8 +341,25 @@ function Dimensionner([int]$largeur, [int]$hauteur) {
     $null = [AriaBac.Win]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, [int]($largeur * $echelle), [int]($hauteur * $echelle), 0x44)
     Start-Sleep -Milliseconds 1200
 }
+# La fenêtre que Windows sert au clavier, et sa classe.
+function Lire-Clavier { $h = [AriaBac.Win]::LireSaisie().Clavier; return [pscustomobject]@{ Poignee = $h; Classe = [AriaBac.Win]::Classe($h) } }
+function Donner-ALaMere([IntPtr]$poignee) { [AriaBac.Win]::DonnerTouches([AriaBac.Win]::GetParent($poignee)); Start-Sleep -Milliseconds 150 }
+# Après un geste d'accessibilité, Windows sert parfois une fenêtre interne de WebView2, et la page n'entend plus rien. Les
+# touches reviennent à sa fenêtre mère, sans clic : le foyer de la page ne bouge pas. Toujours noté, jamais caché.
+function Rendre-Clavier {
+    $sert = Lire-Clavier
+    if ($sert.Classe -ne 'Chrome_RenderWidgetHostHWND') { return }
+    Donner-ALaMere $sert.Poignee
+    $issue = if ((Lire-Clavier).Classe -ne $sert.Classe) { 'rendues à la page avant l''appui' } else { 'pas rendues, l''appui risque de se perdre' }
+    Noter "les touches allaient à $($sert.Classe), fenêtre interne de WebView2 : $issue"
+}
 # Des touches, à la façon de SendKeys : '{TAB}', '{ESC}', ' '.
-function Appuyer([string]$touches, [int]$ms = 200) { if (-not $Montrer) { [Windows.Forms.SendKeys]::SendWait($touches); Start-Sleep -Milliseconds $ms } }
+function Appuyer([string]$touches, [int]$ms = 200) {
+    if ($Montrer) { return }
+    Rendre-Clavier
+    [Windows.Forms.SendKeys]::SendWait($touches)
+    Start-Sleep -Milliseconds $ms
+}
 function Actionner($element) {
     $motif = $null
     if ($element.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$motif)) { $motif.Invoke(); return }
