@@ -246,6 +246,33 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'champ de nombre et son texte d’aide',
+    photo: 'champ-de-nombre',
+    async jouer({ page, noter, photographier }) {
+      await cliquer(page, bouton(page, 'Atelier'));
+      await photographier();
+      const champs = await page.evaluate(() =>
+        [...document.querySelectorAll('.page input[type="number"]')].map((champ) => {
+          const dessin = getComputedStyle(champ);
+          const regle = document.createElement('canvas').getContext('2d');
+          regle.font = dessin.font;
+          return {
+            largeur: champ.getBoundingClientRect().width,
+            place: champ.clientWidth - parseFloat(dessin.paddingLeft) - parseFloat(dessin.paddingRight),
+            aide: regle.measureText(champ.placeholder).width,
+            parent: champ.parentElement.getBoundingClientRect().width,
+          };
+        }),
+      );
+      const [court, enLigne, enColonne] = champs;
+      noter(si(court.largeur > 80, `un champ sans aide fait ${Math.round(court.largeur)} px`));
+      for (const [ou, champ] of [['en ligne', enLigne], ['en colonne', enColonne]]) {
+        noter(si(champ.place < champ.aide, `aide coupée ${ou} : ${Math.round(champ.aide)} px dans ${Math.round(champ.place)}`));
+      }
+      noter(si(enColonne.largeur < enColonne.parent - 1, "en colonne, le champ ne suit pas la largeur du formulaire"));
+    },
+  },
+  {
     nom: 'réglages refusés dans l’assistant',
     photo: 'assistant-reglages',
     async jouer({ page, noter, photographier }) {
@@ -654,33 +681,6 @@ const ESSAIS = [
       await cliquer(page, bouton(page, 'Restaurer'));
       await photographier();
       noter(si((await dialogue(page).locator('tbody tr').count()) !== 2, 'les deux différences ne se montrent pas'));
-    },
-  },
-  {
-    nom: 'champ de nombre et son texte d’aide',
-    photo: 'champ-de-nombre',
-    async jouer({ page, noter, photographier }) {
-      await cliquer(page, bouton(page, 'Atelier'));
-      await photographier();
-      const champs = await page.evaluate(() =>
-        [...document.querySelectorAll('.page input[type="number"]')].map((champ) => {
-          const dessin = getComputedStyle(champ);
-          const regle = document.createElement('canvas').getContext('2d');
-          regle.font = dessin.font;
-          return {
-            largeur: champ.getBoundingClientRect().width,
-            place: champ.clientWidth - parseFloat(dessin.paddingLeft) - parseFloat(dessin.paddingRight),
-            aide: regle.measureText(champ.placeholder).width,
-            parent: champ.parentElement.getBoundingClientRect().width,
-          };
-        }),
-      );
-      const [court, enLigne, enColonne] = champs;
-      noter(si(court.largeur > 80, `un champ sans aide fait ${Math.round(court.largeur)} px`));
-      for (const [ou, champ] of [['en ligne', enLigne], ['en colonne', enColonne]]) {
-        noter(si(champ.place < champ.aide, `aide coupée ${ou} : ${Math.round(champ.aide)} px dans ${Math.round(champ.place)}`));
-      }
-      noter(si(enColonne.largeur < enColonne.parent - 1, "en colonne, le champ ne suit pas la largeur du formulaire"));
     },
   },
 ];
