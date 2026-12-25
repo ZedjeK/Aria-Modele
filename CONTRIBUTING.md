@@ -53,6 +53,9 @@ bouton referme pour que la suite se joue :
 Fermer-ParEchap 'Échap ferme le dialogue de renommage' { @(Chercher '^Renommer$').Count -eq 0 } '^Annuler$'
 ```
 
+Envoie les touches par `Appuyer`. Dans une appli au socle v2.23.0 ou plus ancien, un geste d'accessibilité les laisse
+parfois à une fenêtre interne de WebView2 : `Appuyer` les rend d'abord à la page, et le bilan le note.
+
 L'essai à blanc joue ce parcours sur ton poste. Les gestes communs n'y touchent à rien ; un geste écrit par toi (créer
 un fichier, changer le registre) se met derrière `if (-not $Montrer) { … }`.
 

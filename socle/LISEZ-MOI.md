@@ -845,6 +845,13 @@ Restent hors de portée de l'appli : les données de diagnostic que Windows auto
 d'Edge, les rapports de plantage. `tools\connexions.ps1` relève les connexions de l'exe et de ses processus WebView2 sur
 un profil jetable, pour le vérifier avant une release.
 
+### Touches retenues par WebView2
+
+Quand un lecteur d'écran actionne un bouton, Windows donne parfois les touches à une fenêtre interne de WebView2 : la
+page n'entend plus ni Échap, ni Entrée, ni Tab, jusqu'au prochain clic. Le socle s'en aperçoit et rend les touches à la
+page, dans chaque fenêtre, sans changer l'élément choisi (`src/fenetre/touches.rs`). L'appli n'a rien à faire ; un
+abonnement refusé par Windows se note au journal (genre « webview2 »).
+
 ### Les commandes du socle
 
 `src/fenetre/liste.rs` les liste. `build.rs` les publie à l'appli (`DEP_ARIA_COEUR_COMMANDES`), qui les autorise avec
