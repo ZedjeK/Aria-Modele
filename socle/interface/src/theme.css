@@ -71,6 +71,13 @@ input[type='number'] {
   font-family: var(--police-code);
 }
 
+/* Un texte d'aide ne tient pas dans 5em : le champ lui laisse 28 caractères, et suit la largeur d'un formulaire en
+   colonne. `:where` garde le poids de la règle d'avant : une appli qui fixe sa largeur l'emporte toujours. */
+input[type='number']:where([placeholder]) {
+  width: auto;
+  min-width: min(28ch, 100%);
+}
+
 input[type='checkbox'] {
   accent-color: var(--cyan);
 }
