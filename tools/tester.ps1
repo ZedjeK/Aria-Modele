@@ -2270,9 +2270,9 @@ try {
     $jouerTouches = {
         param([string]$classe, [string]$ensuite)
         Set-Variable -Name Montrer -Value $false
-        $faux = @{ Classe = $classe; Suite = New-Object Collections.Generic.List[string] }
+        $faux = @{ Classe = $classe; Ensuite = $ensuite; Suite = New-Object Collections.Generic.List[string] }
         function Lire-Clavier { [pscustomobject]@{ Poignee = [IntPtr]7; Classe = $faux.Classe } }
-        function Donner-ALaMere([IntPtr]$poignee) { $faux.Suite.Add("mère de $poignee"); $faux.Classe = $ensuite }
+        function Donner-ALaMere([IntPtr]$poignee) { $faux.Suite.Add("mère de $poignee"); $faux.Classe = $faux.Ensuite }
         function Noter([string]$message) { $faux.Suite.Add(($message -split ' : ')[-1]) }
         foreach ($geste in $gestesTouches) { . ([scriptblock]::Create($geste.Extent.Text)) }
         # Aucune touche : rien ne part vers la fenêtre ouverte sur ce poste.
