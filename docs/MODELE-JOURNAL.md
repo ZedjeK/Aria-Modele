@@ -6,6 +6,64 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.23.0
+
+Une version qui montre à l'utilisateur ce qui se taisait jusque-là : une page en panne se dit et se recharge, le journal
+garde toutes ses lignes pendant une mise à jour, et un moteur local s'arrête avec l'appli. La PR « Monter le socle »
+suffit : aucune fonction publique n'est retirée, aucune permission n'est à ajouter, aucun fichier n'est à reporter à la
+main.
+
+**Dans toutes les applis, sans rien changer :**
+
+- **Page en panne** (#527, signalé par Aria-JDR) : une page dont l'affichage échoue est remplacée par un message qui la
+  nomme, avec « Recharger la page ». Le menu et les autres pages marchent toujours, et l'erreur va au journal. Avant, la
+  page se vidait sans un mot.
+- **Journal** (#530, signalé par Aria-Studio) : quand une mise à jour relance l'appli, l'ancienne et la nouvelle version
+  attendent leur tour pour y écrire. Aucune ligne ne se perd, dès que les deux versions ont ce correctif.
+- **Dossier des données** (#528, d'après Aria-JDR) : les Paramètres montrent son chemin et l'ouvrent dans l'Explorateur.
+- **Champ de nombre** (#529, signalé par Aria-JDR) : celui qui a un texte d'aide est assez large pour le montrer, jusqu'à
+  28 caractères. Les autres ne changent pas.
+
+**Au choix de l'appli**, avec leur mode d'emploi dans `socle/LISEZ-MOI.md` :
+
+- **Moteur local** (#526, d'après Aria-JDR) : `aria_coeur::enfants::attacher` lie un programme à la vie de l'appli. Il
+  s'arrête avec elle, même après un plantage ou un arrêt par le Gestionnaire des tâches.
+- **Dossier des données ailleurs que dans les Paramètres** (#528) : `ouvrirDonnees()`, du paquet, l'ouvre depuis une page
+  de l'appli.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #526 | Moteur local : un programme attaché s'arrête avec l'appli |
+| #527 | Fenêtre : une page qui ne peut pas s'afficher le dit et se recharge |
+| #528 | Paramètres : un bouton ouvre le dossier des données |
+| #529 | Thème : un champ de nombre laisse la place à son texte d'aide |
+| #530 | Journal : deux versions qui se croisent ne perdent plus de ligne |
+
+### À reporter dans les applis
+
+**Socle et socle commun** : la PR « Monter le socle » porte tout, dont `docs/RECETTE.md`. Le workflow passe chaque mardi ;
+pour ne pas l'attendre, lance `gh workflow run "Monter le socle" --ref main` dans l'appli. Si la PR reste `blocked` alors
+que ses checks lancés par le workflow sont verts, `.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme
+et la rouvre sous ton nom. Une appli plus ancienne lit aussi les reports des versions qu'elle saute : au 25 décembre 2026,
+Aria-Cockpit est en 2.21.0, Aria-Shield et Aria-Studio en 2.20.0.
+
+**Code de l'appli** : rien d'obligatoire. À reprendre quand l'appli s'y prête :
+
+- **Moteur attaché** : `enfants::attacher(&enfant)`, juste après `spawn`, remplace la copie que porte l'appli dans
+  `appli/src/attache.rs` (Aria-JDR), `appli/src/moteur/processus.rs` (Aria-Vault), `appli/src/resolveur/mod.rs`
+  (Aria-Shield) et `rattacher` d'`appli/src/chargement.rs` (Aria-Atrium, qui garde `rattacher_poignee` pour ce qu'elle
+  lance sans la bibliothèque standard). La fonction `Win32_System_JobObjects` quitte `Cargo.toml` si rien d'autre ne s'en
+  sert. Deux applis s'y prennent autrement, à regarder avant de remplacer : Aria-Studio attache par numéro de processus,
+  et le job d'Aria-Etabli se ferme avec l'objet qui le tient, pas seulement avec l'appli.
+- **Dossier des données** : dans Aria-JDR, `ouvrirDonnees` du paquet remplace la commande `ouvrir_donnees`, à retirer
+  d'`appli/build.rs`, de `main.rs`, de la capacité et d'`api.ts`.
+- **Champ de nombre** : dans Aria-JDR, la largeur posée sur celui de `NouvelleCampagne.svelte` peut partir.
+
+**Recette** : la case « Moteur local » de `docs/RECETTE.md` demande aussi de fermer l'appli pendant que le moteur tourne,
+puis de l'arrêter par le Gestionnaire des tâches : aucun processus ne reste.
+
 ## v2.22.0
 
 Une version qui dit à l'utilisateur ce qu'il efface en désinstallant, tient la liste des licences à jour à chaque montée
