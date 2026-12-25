@@ -52,6 +52,8 @@
     (titre) => ({ id: titre, titre }),
   );
   let onglet = $state('Modèles');
+  // Une liste que gestes.mjs change : deux mêmes noms y sont deux mêmes clés, et la page ne peut plus s'afficher.
+  const lireNoms = (): string[] => (window.banc.lire('essai_noms') as string[] | undefined) ?? ['Alix', 'Camille'];
   // Six autres dans un volet de 360 px, comme à côté d'une conversation : la variante serrée.
   const ongletsVolet = ['Environnement', 'Plan', 'Modifs', 'Artefact', 'Terminal', 'Arrière-plan'].map((titre) => ({
     id: titre,
@@ -179,6 +181,9 @@
       <div class="actions">
         <Bouton onclick={() => (recentsOuverts = true)}>Fichiers récents</Bouton>
       </div>
+      <ul>
+        {#each lireNoms() as nom (nom)}<li>{nom}</li>{/each}
+      </ul>
       {#if dernierOuvert}<p>Ouvert : <span class="code">{dernierOuvert}</span></p>{/if}
     {/if}
   {/snippet}

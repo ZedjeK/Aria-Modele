@@ -49,6 +49,7 @@
   import EtatDirect from './composants/EtatDirect.svelte';
   import FondAnime from './composants/FondAnime.svelte';
   import MenuLateral from './composants/MenuLateral.svelte';
+  import PageEnErreur from './composants/PageEnErreur.svelte';
   import DialogueAssistant from './dialogues/Assistant.svelte';
   import DemandeEchange from './dialogues/DemandeEchange.svelte';
   import DialogueMiseAJour from './dialogues/MiseAJour.svelte';
@@ -170,10 +171,29 @@
   /** Une lecture refusée : l'erreur se dit sur la ligne d'état. */
   const direErreur = (e: unknown) => signaler(messageErreur(e), true);
 
+  /** Relance la page dont l'affichage a échoué ; null tant qu'aucune n'a échoué. */
+  let relancer: (() => void) | null = null;
+
+  /** L'affichage de la page a échoué : le journal le note, et PageEnErreur la remplace. */
+  function pageCassee(e: unknown, relance: () => void) {
+    relancer = relance;
+    // Une erreur attrapée ici n'arrive plus à l'écouteur « error » de la fenêtre.
+    void erreurInterface(`page « ${titrePage} » : ${messageErreur(e)}`).catch(() => {});
+  }
+
+  function rechargerPage() {
+    const relance = relancer;
+    // Vidé d'abord : la page peut échouer de nouveau pendant sa relance, et en donner une autre.
+    relancer = null;
+    relance?.();
+  }
+
   /** Change de page : elle s'ouvre en haut, et le message de la ligne d'état reste à celle où il a été donné. */
   function changerPage(id: string) {
     if (id === page) return;
     page = id;
+    // L'erreur d'une page ne reste pas sur la suivante.
+    rechargerPage();
     zonePage?.scrollTo(0, 0);
     signaler('');
   }
@@ -361,22 +381,27 @@
             <Bouton genre="discret" petit onclick={() => ouvrir(cachee.id)}>{retour}</Bouton>
           </div>
         {/if}
-        {#if page === 'journal'}
-          <Journal {signaler} />
-        {:else if page === 'parametres'}
-          {#if identite && reglages}
-            <Parametres
-              {identite}
-              bind:reglages
-              {enregistrer}
-              {signaler}
-              ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
-              appli={parametres ? panneauxAppli : undefined}
-            />
+        <svelte:boundary onerror={pageCassee}>
+          {#if page === 'journal'}
+            <Journal {signaler} />
+          {:else if page === 'parametres'}
+            {#if identite && reglages}
+              <Parametres
+                {identite}
+                bind:reglages
+                {enregistrer}
+                {signaler}
+                ouvrirAssistant={ouvrirAssistant ?? (() => (assistant = true))}
+                appli={parametres ? panneauxAppli : undefined}
+              />
+            {/if}
+          {:else}
+            {@render contenu(page, outils)}
           {/if}
-        {:else}
-          {@render contenu(page, outils)}
-        {/if}
+          {#snippet failed(erreurDePage)}
+            <PageEnErreur titre={titrePage} erreur={erreurDePage} recharger={rechargerPage} />
+          {/snippet}
+        </svelte:boundary>
 
         <p class="etat" class:erreur class:message={etat !== ''} role="status">{etat}</p>
       </div>
