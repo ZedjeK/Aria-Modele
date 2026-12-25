@@ -6,6 +6,77 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.22.0
+
+Une version qui dit à l'utilisateur ce qu'il efface en désinstallant, tient la liste des licences à jour à chaque montée
+et donne à toutes les applis le même essai dans Windows Sandbox. La PR « Monter le socle » suffit pour la crate, le
+paquet et les fichiers du socle commun : aucune fonction publique n'est retirée, aucune permission n'est à ajouter. Un
+workflow est à reporter à la main, dit plus bas.
+
+**Dans toutes les applis, sans rien changer :**
+
+- **Kit d'essais** (#513) : `.\tools\essai-bac.ps1 -Zip <zip> -Ancien <zip d'avant>` joue une version dans Windows
+  Sandbox, de l'installation à la désinstallation, mise à jour comprise, et rend la liste des contrôles manqués. Il
+  attend son tour quand une autre appli occupe le bac. Il a été essayé sur Aria-Atrium 1.1.0 et sur Aria-Cockpit 0.33.0,
+  élevée en permanence.
+- **Contribution et recette** (#510, signalé par Aria-Studio) : `CONTRIBUTING.md` et `docs/RECETTE.md` ne parlent plus
+  de l'appli vide créée par `init.ps1` ; les commandes de dépannage trouvent seules le nom de l'appli.
+
+**Une fois le workflow reporté :**
+
+- **Licences** (#512) : « Monter le socle » régénère la liste des crates de `LICENCES-TIERS.txt` dans la même PR. Si
+  elle ne peut pas l'être, la PR s'ouvre quand même et dit quoi faire. Le job qui lance cargo, npm et les scripts du
+  dépôt n'a plus aucun droit d'écriture.
+
+**Au choix de l'appli**, avec leur mode d'emploi dans `socle/LISEZ-MOI.md` :
+
+- **Désinstallation** (#509, d'après Aria-JDR) : l'appli déclare ce qu'elle range dans son dossier de données, et le
+  dialogue « Désinstaller » le nomme avant d'effacer.
+- **Couleurs du thème** (#511, d'après Aria-Atrium, Aria-Cockpit, Aria-Shield et Aria-Vault) : `PALETTE` donne les
+  couleurs de `theme.css` à ce qui se dessine dans un canvas, au lieu de les recopier.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #509 | Désinstallation : l'appli dit ce que contient son dossier de données |
+| #510 | Textes communs : la contribution et la recette ne supposent plus l'appli vide |
+| #511 | Fond animé : une appli prend les couleurs du thème au lieu de les recopier |
+| #512 | Monter le socle : la liste des licences suit chaque montée |
+| #513 | Essais : un kit commun joue une version dans Windows Sandbox |
+
+### À reporter dans les applis
+
+**Socle et socle commun** : la PR « Monter le socle » porte tout. Le workflow passe chaque mardi ; pour ne pas
+l'attendre, lance `gh workflow run "Monter le socle" --ref main` dans l'appli. Si la PR reste `blocked` alors que ses
+checks lancés par le workflow sont verts, `.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et la
+rouvre sous ton nom. Une appli encore en 2.20.0 (Aria-Shield et Aria-Studio, au 25 décembre 2026) lit aussi les reports
+de la 2.21.0.
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+- `.github/workflows/monter-socle.yml`, sans ses blocs `MODELE`. Reporté avant la montée, il régénère déjà la liste des
+  licences dans la PR de la 2.22.0. Reporté après, lance `.\tools\licences-rust.ps1` sur la branche de la montée.
+- Aria-Studio n'a pas `tools/licences-rust.ps1` : dans les deux étapes de licences du workflow, conditions comprises,
+  elle met son propre script, `.\tools\licences-tierces.ps1 -Ecrire`.
+
+**Code de l'appli** : rien d'obligatoire. À reprendre quand l'appli s'y prête :
+
+- **Contenu du dossier de données** : `.contenu_des_donnees(&["campagnes", "personnages"])` dans Aria-JDR. Les autres
+  déclarent ce que leur fiche range dans ce dossier, dans les mots de l'utilisateur ; une appli qui n'y a que les
+  fichiers du socle ne déclare rien.
+- **Tests qui fabriquent une `Identite`** : ils lui ajoutent `contenu: []`.
+- **Couleurs recopiées** : `PALETTE` les remplace, sans rien changer à l'écran, dans `interface/src/lib/caps.ts`
+  (Aria-Atrium), `interface/src/App.svelte` (Aria-Cockpit), `interface/src/lib/motif.ts` (Aria-Vault) et
+  `interface/src/couloirs.ts` (Aria-Shield, le rouge seulement).
+- **Parcours d'essai** : `tools\essai-bac-appli.ps1` joue ce qui est propre à l'appli (« Essayer une version » de
+  `CONTRIBUTING.md`). Une appli dont l'assistant ne se ferme pas par « Passer » y pose `$boutonAssistant` ; pour
+  Aria-Studio, `'^Plus tard$'`.
+
+**Recette** : le kit joue les cases qui se prouvent seules, une fois ses photos regardées. Restent à la main la mise à
+jour que propose l'appli, la demande de droits de Windows et un PC où le contrôle intelligent des applications est
+actif.
+
 ## v2.21.0
 
 Une version qui montre en grand une opération que l'utilisateur attend, garde les noms de ses fichiers hors du journal
