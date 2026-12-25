@@ -251,9 +251,7 @@ try {
         if ($vus.Count -lt 5) { Garder-Clavier 'clavier-tab' $avantTab }
         $null = Cliquer '^Désinstaller$'
         Verifier (Attendre { @(Chercher '^Supprimer aussi mes données').Count -gt 0 }) 'le dialogue de désinstallation s''ouvre'
-        Activer-Fenetre
-        Appuyer '{ESC}'
-        Verifier (Attendre { @(Chercher-Actif '^Paramètres$').Count -gt 0 -and @(Chercher '^Supprimer aussi mes données').Count -eq 0 } 10) 'Échap le ferme'
+        Fermer-ParEchap 'Échap le ferme' { @(Chercher-Actif '^Paramètres$').Count -gt 0 -and @(Chercher '^Supprimer aussi mes données').Count -eq 0 } '^Annuler$'
     }
 
     Etape 'Appli' { Jouer-Scenario 'Scenario-Appli' }

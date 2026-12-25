@@ -53,7 +53,8 @@ Vingt-trois scénarios, les six premiers, le neuvième et le onzième chacun dan
   24. essayer-appli.ps1 : l'appli passe ses contrôles avec le socle d'ici, dans une copie, et son dossier ne change
       pas ; un contrôle qui échouait déjà avec le socle qu'elle épingle ne compte pas ;
   25. essai-bac.ps1 : un passage sans fin ou sans contrôle joué ne vaut pas un succès, le bac ne peut écrire que ses
-      résultats, la file d'attente reste celle des autres applis, et l'essai à blanc va au bout sans toucher au poste.
+      résultats, la file d'attente reste celle des autres applis, un dialogue qui ignore Échap compte un échec et se
+      referme, et l'essai à blanc va au bout sans toucher au poste.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -2234,6 +2235,32 @@ try {
         Verifier ($obtenu -ceq $cas[1]) "assistant, $($cas[0]) clic(s) perdu(s) par la page : $obtenu"
     }
 
+    # Échap face à un dialogue qui l'ignore : preuves gardées avant de refermer, échec compté, touche jamais rejouée.
+    $echap = $arbreOutils.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Fermer-ParEchap' }, $true)
+    Verifier ($null -ne $echap) 'essai-bac-outils.ps1 ferme un dialogue par Échap'
+    $jouerEchap = {
+        param([bool]$obeit, [bool]$boutonMarche)
+        Set-Variable -Name Montrer -Value $false
+        $faux = @{ Ouvert = $true; Obeit = $obeit; Marche = $boutonMarche; Suite = New-Object Collections.Generic.List[string] }
+        function Activer-Fenetre { $null = $faux }
+        function Dire-Clavier { 'lu avant' }
+        function Appuyer([string]$touches) { $faux.Suite.Add($touches); if ($faux.Obeit) { $faux.Ouvert = $false } }
+        function Attendre([scriptblock]$condition) { return [bool](& $condition) }
+        function Verifier([bool]$condition) { $faux.Suite.Add($(if ($condition) { 'OK' } else { 'ECHEC' })) }
+        function Garder-Clavier([string]$nom, [string]$avant) { $faux.Suite.Add("$nom $avant, ouvert : $($faux.Ouvert)") }
+        function Chercher-Actif { [pscustomobject]@{ Current = [pscustomobject]@{ BoundingRectangle = [pscustomobject]@{ X = 100; Y = 40; Top = 40; Width = 80; Height = 20 } } } }
+        function Cliquer-Point([int]$x, [int]$y) { $faux.Suite.Add("clic $x,$y"); if ($faux.Marche) { $faux.Ouvert = $false } }
+        . ([scriptblock]::Create($echap.Extent.Text))
+        Fermer-ParEchap 'Échap le ferme' { -not $faux.Ouvert } '^Annuler$'
+        $faux.Suite -join ' > '
+    }
+    foreach ($cas in @($true, $true, '{ESC} > OK'),
+        @($false, $true, '{ESC} > ECHEC > clavier-echap lu avant, ouvert : True > clic 140,50 > OK'),
+        @($false, $false, '{ESC} > ECHEC > clavier-echap lu avant, ouvert : True > clic 140,50 > ECHEC')) {
+        $obtenu = & $jouerEchap $cas[0] $cas[1]
+        Verifier ($obtenu -ceq $cas[2]) "Échap obéi : $($cas[0]), bouton qui marche : $($cas[1]) : $obtenu"
+    }
+
     # Un faux zip et un faux moteur : à blanc, rien n'est lancé.
     foreach ($nom in 'essai-bac-outils.ps1', 'essai-bac-passage.ps1') { Copy-Item -LiteralPath (Join-Path $racine "tools\$nom") -Destination $entreeBac }
     [IO.File]::WriteAllText((Join-Path $jetableBac 'moteur\msedgewebview2.exe'), 'faux')
@@ -2265,6 +2292,7 @@ try {
     Verifier (@($blancBac | Where-Object { $_ -match "geste propre à l'appli" }).Count -eq 1) "le scénario de l'appli est joué, accents compris"
     Verifier (@($blancBac | Where-Object { $_ -match ' OK ' }).Count -eq 0) "à blanc, aucun contrôle ne se dit réussi"
     Verifier (@($blancBac | Where-Object { $_ -match 'INFO  clavier-tab, (avant|après) : ' }).Count -eq 2) "un contrôle de Tab manqué note où allaient les touches, avant et après"
+    Verifier (@($blancBac | Where-Object { $_ -match 'INFO  clavier-echap, (avant|après) : ' }).Count -eq 2) "un contrôle d'Échap manqué le note aussi"
     # « (à blanc) lancerait » : chaque exe visé est celui du faux poste.
     $lancements = @($blancBac | Where-Object { $_ -match 'lancerait' })
     Verifier ($lancements.Count -gt 5 -and @($lancements | Where-Object { $_ -notmatch 'faux-poste' }).Count -eq 0) "à blanc, aucun chemin du vrai poste n'est visé ($($lancements.Count) lancements)"
