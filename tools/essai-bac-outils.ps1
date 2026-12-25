@@ -20,7 +20,7 @@ L'appli se pilote par l'accessibilité de Windows (UI Automation). Chaque détou
 #>
 #Requires -Version 5.1
 # Le script qui charge ce fichier pose : $Montrer, $Resultats, $bilan, $nomExe, $programme, $donnees, $exeInstalle,
-# $profilUtilisateur, $bureau, $elevee, $etapesVoulues et $boutonAssistant.
+# $profilUtilisateur, $bureau, $elevee, $etapesVoulues, $boutonAssistant et $assistantRevient.
 
 $utf8 = New-Object Text.UTF8Encoding $false
 
@@ -557,19 +557,31 @@ function Quitter-Appli {
     if (@(Lire-Processus).Count -gt 0) { Lancer $exeInstalle '--quitter' }
     Verifier (Sans-Processus) "l'appli se ferme par --quitter"
 }
-# Ouvre l'appli installée et rend le délai jusqu'à « interface montée », en secondes.
+# Ouvre l'appli installée et rend le délai jusqu'à « interface montée », en secondes. Un assistant qui revient est refermé.
 function Ouvrir-Appli([int]$secondes = 90) {
     $avant = Compter-Montee
     $chrono = [Diagnostics.Stopwatch]::StartNew()
     Lancer $exeInstalle
-    if ($Montrer) { return 0.0 }
-    while ((Compter-Montee) -le $avant -and $chrono.Elapsed.TotalSeconds -lt $secondes) { Start-Sleep -Milliseconds 50 }
-    return [Math]::Round($chrono.Elapsed.TotalSeconds, 2)
+    while (-not $Montrer -and (Compter-Montee) -le $avant -and $chrono.Elapsed.TotalSeconds -lt $secondes) { Start-Sleep -Milliseconds 50 }
+    $delai = if ($Montrer) { 0.0 } else { [Math]::Round($chrono.Elapsed.TotalSeconds, 2) }
+    if ($assistantRevient) { Passer-Assistant 30 }
+    return $delai
 }
 # L'assistant de premier lancement cache le menu : fermé, puis le menu relu. Sans ce menu, un contrôle d'absence
 # réussirait sans rien prouver.
 function Passer-Assistant([int]$secondes = 90) {
-    if (Attendre { @(Chercher-Actif $boutonAssistant).Count -gt 0 } $secondes) { $null = Cliquer $boutonAssistant }
+    if (Attendre { @(Chercher-Actif $boutonAssistant).Count -gt 0 } $secondes) {
+        $null = Cliquer $boutonAssistant
+        # Juste après le montage, la page peut perdre ce clic. Un seul autre, et noté : un bouton qui n'obéit qu'au
+        # second doit se voir.
+        if (-not (Attendre { @(Chercher-Actif '^Paramètres$').Count -gt 0 } 10)) {
+            $reste = @(Chercher-Actif $boutonAssistant)
+            if ($reste.Count -gt 0) {
+                Noter "clic sans effet sur $boutonAssistant, l'assistant est encore là : second clic"
+                try { Actionner $reste[-1] } catch { Noter "second clic impossible : $($_.Exception.Message)" }
+            }
+        }
+    }
     Exiger (Attendre { @(Chercher-Actif '^Paramètres$').Count -gt 0 } 30) "le menu se lit, assistant fermé"
 }
 # De l'exe du zip à l'appli relancée depuis son dossier. $raccourci : coche aussi la case du raccourci du Bureau.

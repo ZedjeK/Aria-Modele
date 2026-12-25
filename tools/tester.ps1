@@ -2212,6 +2212,28 @@ try {
     Verifier ((Mesurer-Image $pleine) -gt 1500) "une page pleine compte assez de traits ($(Mesurer-Image $pleine))"
     $noire.Dispose(); $pleine.Dispose()
 
+    # L'assistant face à une page qui perd des clics. Les gestes sont imités, dans une portée à part.
+    $fermeture = $arbreOutils.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Passer-Assistant' }, $true)
+    Verifier ($null -ne $fermeture) 'essai-bac-outils.ps1 ferme l''assistant'
+    $jouerAssistant = {
+        param([int]$perdus)
+        $boutonAssistant = '^Passer$'
+        $faux = @{ Bouton = $boutonAssistant; Perdus = $perdus; Clics = 0; Notes = 0; Menu = $false }
+        function Chercher-Actif([string]$nom) { if (($nom -eq $faux.Bouton) -ne $faux.Menu) { 'élément' } }
+        function Actionner { $faux.Clics++; $faux.Menu = $faux.Clics -gt $faux.Perdus }
+        function Cliquer { Actionner; return $true }
+        function Attendre([scriptblock]$condition) { return [bool](& $condition) }
+        function Noter { $faux.Notes++ }
+        function Exiger([bool]$condition) { $faux.Lu = $condition }
+        . ([scriptblock]::Create($fermeture.Extent.Text))
+        Passer-Assistant
+        "$($faux.Clics) clic(s), $($faux.Notes) note(s), menu lu : $($faux.Lu)"
+    }
+    foreach ($cas in @(0, '1 clic(s), 0 note(s), menu lu : True'), @(1, '2 clic(s), 1 note(s), menu lu : True'), @(9, '2 clic(s), 1 note(s), menu lu : False')) {
+        $obtenu = & $jouerAssistant $cas[0]
+        Verifier ($obtenu -ceq $cas[1]) "assistant, $($cas[0]) clic(s) perdu(s) par la page : $obtenu"
+    }
+
     # Un faux zip et un faux moteur : à blanc, rien n'est lancé.
     foreach ($nom in 'essai-bac-outils.ps1', 'essai-bac-passage.ps1') { Copy-Item -LiteralPath (Join-Path $racine "tools\$nom") -Destination $entreeBac }
     [IO.File]::WriteAllText((Join-Path $jetableBac 'moteur\msedgewebview2.exe'), 'faux')
@@ -2246,6 +2268,15 @@ try {
     # « (à blanc) lancerait » : chaque exe visé est celui du faux poste.
     $lancements = @($blancBac | Where-Object { $_ -match 'lancerait' })
     Verifier ($lancements.Count -gt 5 -and @($lancements | Where-Object { $_ -notmatch 'faux-poste' }).Count -eq 0) "à blanc, aucun chemin du vrai poste n'est visé ($($lancements.Count) lancements)"
+
+    # Deux installations ferment l'assistant dans tous les cas ; la réouverture et la mise à jour, seulement s'il revient.
+    $compterFermetures = { param($lignes) @($lignes | Where-Object { $_ -match 'le menu se lit, assistant fermé' }).Count }
+    [IO.File]::WriteAllText((Join-Path $entreeBac 'essai-bac-appli.ps1'), '$assistantRevient = $true', $accent)
+    $revient = @(& $jouerBlanc 'revient' @('-Montrer'))
+    $jugeRevient = Juger-Passage $revient -ABlanc
+    Verifier ($jugeRevient.Reussi -and (& $compterFermetures $revient) -gt (& $compterFermetures $blancBac) + 1) "un assistant qui revient est refermé à chaque ouverture ($(& $compterFermetures $blancBac) fermetures sans lui, $(& $compterFermetures $revient) avec)"
+    $jugesRetour = "l'assistant ne revient pas|sans repasser par l'assistant"
+    Verifier (@($blancBac | Where-Object { $_ -match $jugesRetour }).Count -eq 2 -and @($revient | Where-Object { $_ -match $jugesRetour }).Count -eq 0) "son retour n'est un échec que pour une appli qui ne l'annonce pas"
 
     [IO.File]::WriteAllText((Join-Path $entreeBac 'essai-bac-appli.ps1'), 'function Scenario-Appli { Geste-Absent }', $accent)
     $fauteBac = Juger-Passage @(& $jouerBlanc 'faute' @('-Montrer')) -ABlanc
