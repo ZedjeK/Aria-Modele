@@ -21,6 +21,7 @@ pub mod donnees;
 pub mod droits;
 #[cfg(feature = "echanges")]
 pub mod echanges;
+pub mod enfants;
 #[cfg(feature = "fenetre")]
 pub mod fenetre;
 #[cfg(feature = "fichiers")]

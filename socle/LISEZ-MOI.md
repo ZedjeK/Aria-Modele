@@ -16,8 +16,9 @@ publiée, le workflow « Monter le socle » de chaque appli ouvre la PR qui la m
 
 Toujours là : identité, dossier de données, réglages (format versionné, lecture champ par champ), journal,
 sauvegardes et restauration, secrets (DPAPI), diagnostic, démarrage avec Windows, installation, désinstallation,
-mises à jour, reprise des données d'une ancienne version, dossier commun (`%USERPROFILE%\.Aria`), plantage noté
-(une panique va au journal, puis une boîte de Windows la dit avant l'arrêt de l'exe ; posé par `fenetre::lancer`).
+mises à jour, reprise des données d'une ancienne version, dossier commun (`%USERPROFILE%\.Aria`), programmes attachés
+à la vie de l'appli (`enfants::attacher`), plantage noté (une panique va au journal, puis une boîte de Windows la dit
+avant l'arrêt de l'exe ; posé par `fenetre::lancer`).
 
 Fonctions (`features`) à activer dans `appli/Cargo.toml` :
 
@@ -803,6 +804,25 @@ Appli::new(…).avant_de_quitter(|app| app.state::<Ventilation>().rendre_au_pilo
   fil de l'appli qui finit sa tâche (`taches`) ou change l'icône (`icone::changer`). Il supporte d'être rejoué, si la
   relance d'une mise à jour échoue. Un plantage, un arrêt forcé ou une coupure de courant ne le jouent pas : ce qui doit
   être défait l'est aussi au lancement suivant, comme les [réglages de Windows à rendre](#réglages-de-windows-à-rendre).
+
+### Arrêter un moteur avec l'appli
+
+Toujours là, sans fonction à activer. Sous Windows, un programme survit à celui qui l'a lancé : un moteur local resterait
+seul, avec sa mémoire et son port, après la fermeture de l'appli. Attache-le juste après l'avoir lancé :
+
+```rust
+let moteur = std::process::Command::new(exe).args(arguments).spawn()?;
+if let Err(raison) = aria_coeur::enfants::attacher(&moteur) {
+    journal::consigner(&dossier, "moteur", &raison);
+}
+```
+
+- **Quand** : il s'arrête avec l'appli, quelle que soit sa fin : la croix, « Quitter », une mise à jour, un plantage ou le
+  Gestionnaire des tâches. Les programmes qu'il lance après avoir été attaché s'arrêtent avec lui.
+- **Net** : Windows l'arrête sans le prévenir. Un moteur qui doit ranger avant de finir se ferme d'abord dans
+  [`avant_de_quitter`](#remettre-les-choses-en-place-avant-de-quitter), et l'attache sert de filet.
+- **Rien d'office** : n'attache que ce qui doit finir avec l'appli. La nouvelle version d'une mise à jour, la copie qui
+  finit une désinstallation et l'Explorateur lui survivent, comme avant.
 
 ### Connexions de WebView2
 
