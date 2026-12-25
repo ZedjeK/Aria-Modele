@@ -427,6 +427,25 @@ function Cocher([string]$nom) {
     if ((Lire-Case $nom) -match '^(On|True)') { return $true }
     return ((Basculer $nom) -and ($Montrer -or (Lire-Case $nom) -match '^(On|True)'))
 }
+# Échap doit fermer ce qui est ouvert : $ferme dit si c'est fait. Raté, l'échec compte et garde ses preuves, puis $bouton
+# referme : resté ouvert, le dialogue ferait tomber les contrôles suivants. La touche n'est jamais rejouée.
+function Fermer-ParEchap([string]$message, [scriptblock]$ferme, [string]$bouton, [string]$repere = 'clavier-echap') {
+    Activer-Fenetre
+    $avant = Dire-Clavier
+    Appuyer '{ESC}'
+    $obei = Attendre $ferme 10
+    Verifier $obei $message
+    if ($obei -and -not $Montrer) { return }
+    Garder-Clavier $repere $avant
+    # Un vrai clic : il rend aussi les touches à la page, si une fenêtre interne de WebView2 les retenait.
+    # Le plus bas de ce nom : la croix de la fenêtre s'appelle « Fermer » aussi.
+    $tous = @(Chercher-Actif $bouton | Sort-Object { $_.Current.BoundingRectangle.Top })
+    if ($tous.Count -gt 0 -and -not (& $ferme)) {
+        $c = $tous[-1].Current.BoundingRectangle
+        Cliquer-Point ([int]($c.X + $c.Width / 2)) ([int]($c.Y + $c.Height / 2))
+    }
+    Verifier (Attendre $ferme 10) "le bouton $bouton le referme, pour la suite"
+}
 function Aller([string]$page) { $ok = Cliquer "^$([regex]::Escape($page))`$" -Premier; Patienter 1; return $ok }
 # Met en pause un processus ou un service de Windows, repris seul après ce délai. L'écran « en cours » ne paraît qu'au
 # bout d'une seconde : pour le voir finir en échec, il faut une opération qui bloque, pas une qui refuse aussitôt.
