@@ -5,13 +5,14 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::BorrowedFormatItem;
 use time::macros::format_description;
 
-use crate::{Dossier, donnees};
+use crate::{Dossier, donnees, verrou};
 
 /// La forme d'une date du journal : `2026-11-21T19:05:00+01:00` (RFC 3339 à la seconde, décalage toujours chiffré,
 /// `+00:00` en UTC).
@@ -42,8 +43,12 @@ pub struct Operation {
     pub autres: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Deux écritures du journal en même temps n'en perdent aucune.
+/// Deux écritures du journal en même temps n'en perdent aucune. Vaut entre les fils de ce processus ; entre deux
+/// processus, c'est le tour que prend [`ajouter`].
 static VERROU: Mutex<()> = Mutex::new(());
+
+/// L'attente la plus longue quand un autre processus de l'appli écrit : une ligne lui prend quelques millisecondes.
+const ATTENTE: Duration = Duration::from_secs(1);
 
 /// Les journaux d'une ancienne version que l'appli convertit elle-même (`Appli::avant_ecriture`), tant qu'elle ne l'a
 /// pas fait. Par chemin : chaque test a le sien.
@@ -85,9 +90,10 @@ pub fn consigner_a(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDat
     ajouter(dossier, genre, bilan, quand);
 }
 
-/// [`consigner`], sans attendre : rien si le journal est déjà en cours d'écriture. Pour le crochet de panique
-/// (`plantage`), qui peut partir au milieu d'une écriture du journal, sur le même fil : attendre le verrou le
-/// bloquerait pour toujours. Rend `true` si l'opération est écrite (ou du moins tentée).
+/// [`consigner`], sans attendre ce processus : rien si le journal y est déjà en cours d'écriture. Pour le crochet de
+/// panique (`plantage`), qui peut partir au milieu d'une écriture du journal, sur le même fil : attendre le verrou le
+/// bloquerait pour toujours. Un autre processus, lui, s'attend au plus [`ATTENTE`]. Rend `true` si l'opération est
+/// écrite (ou du moins tentée).
 pub(crate) fn consigner_si_libre(dossier: &Dossier, genre: &str, bilan: &str) -> bool {
     ecrire_si_libre(&VERROU, dossier, genre, bilan)
 }
@@ -112,6 +118,9 @@ fn ajouter(dossier: &Dossier, genre: &str, bilan: &str, quand: OffsetDateTime) {
     if attend_sa_conversion(&journal) && !au_format(&journal) {
         return;
     }
+    // L'ancienne et la nouvelle version de l'appli se croisent pendant une relance : sans ce tour, de la lecture à
+    // l'écriture, l'une efface la ligne de l'autre. Pas rendu à temps, la ligne s'écrit quand même.
+    let _tour = verrou::prendre(&verrou::nom("journal", dossier.racine()), ATTENTE);
     // Un journal qui existe mais ne se lit pas n'est pas réécrit : cette ligne se perd, pas les autres.
     let Ok(mut operations) = donnees::lire_registre::<Vec<Operation>>(&journal, Some(ILLISIBLE)) else {
         return;
@@ -251,6 +260,58 @@ mod tests {
         drop(tenu);
         let bilans: Vec<String> = lire(&dossier).into_iter().map(|o| o.bilan).collect();
         assert_eq!(bilans, ["premier", "second"]);
+    }
+
+    /// L'ancienne et la nouvelle version de l'appli se croisent pendant une relance : ce test se relance lui-même dans
+    /// d'autres processus, qui écrivent tous dans le même journal.
+    #[cfg(windows)]
+    #[test]
+    fn des_processus_qui_ecrivent_en_meme_temps_ne_perdent_aucune_ligne() {
+        const RELANCE: &str = "ARIA_ESSAI_JOURNAL_PARTAGE";
+        const PROCESSUS: usize = 3;
+        const LIGNES: usize = 40;
+        if let Some(racine) = std::env::var_os(RELANCE) {
+            let dossier = Dossier::a(racine);
+            for n in 0..LIGNES {
+                consigner(&dossier, "essai", &format!("{} {n}", std::process::id()));
+            }
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let moi = std::env::current_exe().unwrap();
+        let nom = "journal::tests::des_processus_qui_ecrivent_en_meme_temps_ne_perdent_aucune_ligne";
+        let enfants: Vec<_> = (0..PROCESSUS)
+            .map(|_| {
+                std::process::Command::new(&moi)
+                    .args(["--exact", nom])
+                    .env(RELANCE, temp.path())
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut enfant in enfants {
+            assert!(enfant.wait().unwrap().success());
+        }
+        assert_eq!(lire(&Dossier::a(temp.path())).len(), PROCESSUS * LIGNES);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn un_tour_jamais_rendu_retarde_la_ligne_sans_la_perdre() {
+        let temp = tempfile::tempdir().unwrap();
+        let dossier = Dossier::a(temp.path());
+        // Un autre programme garde le verrou : ce fil le tient, l'écriture part d'un autre.
+        let garde = verrou::prendre(&verrou::nom("journal", dossier.racine()), ATTENTE).unwrap();
+        let debut = std::time::Instant::now();
+        std::thread::scope(|fils| {
+            fils.spawn(|| consigner(&dossier, "essai", "quand même"))
+                .join()
+                .unwrap();
+        });
+        assert!(debut.elapsed() >= ATTENTE);
+        drop(garde);
+        assert_eq!(lire(&dossier).len(), 1);
     }
 
     #[test]

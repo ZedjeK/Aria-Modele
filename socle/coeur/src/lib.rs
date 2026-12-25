@@ -54,6 +54,7 @@ pub mod sauvegardes;
 pub mod secrets;
 #[cfg(feature = "telechargement")]
 pub mod telechargement;
+mod verrou;
 
 pub use donnees::Dossier;
 pub use reglages::{Reglages, ReglagesFond, Vitesse};
