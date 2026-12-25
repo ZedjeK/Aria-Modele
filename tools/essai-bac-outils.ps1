@@ -272,7 +272,8 @@ function Dire-Element($element) {
     if ($null -eq $element) { return 'aucun' }
     try {
         $e = $element.Current
-        $processus = (Get-Process -Id $e.ProcessId -ErrorAction SilentlyContinue).Name
+        # WebView2 ne donne pas toujours le sien : 0, qui est l'inactivité du système, se lirait « Idle ».
+        $processus = if ($e.ProcessId) { (Get-Process -Id $e.ProcessId).Name } else { 'processus non dit' }
         return "« $("$($e.Name)".Trim()) » ($($e.ControlType.ProgrammaticName -replace '^ControlType\.', ''), $($e.ClassName), $processus)"
     }
     catch { return "illisible : $($_.Exception.Message)" }
