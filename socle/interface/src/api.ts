@@ -64,6 +64,9 @@ export interface Garde {
 
 export const identite = (): Promise<Identite> => invoke<Identite>('socle_identite');
 
+/** Ouvre le dossier de données dans l'Explorateur de Windows. Le cœur connaît son chemin : la page n'en donne aucun. */
+export const ouvrirDonnees = (): Promise<void> => invoke<void>('socle_ouvrir_donnees');
+
 export const lireReglages = (): Promise<Reglages> => invoke<Reglages>('socle_lire_reglages');
 
 /** Renvoie les réglages vraiment enregistrés : les bornes peuvent avoir été ramenées. */
