@@ -172,7 +172,12 @@
       <h1>Atelier</h1>
       <SousOnglets {onglets} bind:actif={onglet} />
       <div class="deux">
-        <Panneau titre="Texte"><p>Une page de travail déclarée large.</p></Panneau>
+        <Panneau titre="Texte">
+          <p>Une page de travail déclarée large.</p>
+          <label>Joueurs <input type="number" value="4" /></label>
+          <label>Âge <input type="number" placeholder="vide : le MJ la déduit" /></label>
+          <label class="colonne">Année <input type="number" placeholder="vide : le MJ la déduit" /></label>
+        </Panneau>
         <Panneau titre="Aperçu"><p>Ses deux panneaux tiennent côte à côte.</p></Panneau>
       </div>
       <aside class="volet" aria-label="Volet étroit">
@@ -247,6 +252,11 @@
     padding: 10px;
     border: 1px solid var(--ligne);
     background: var(--panneau);
+  }
+
+  .colonne {
+    display: flex;
+    flex-direction: column;
   }
 
   .deux {
