@@ -23,6 +23,8 @@ main.
 - **Dossier des données** (#528, d'après Aria-JDR) : les Paramètres montrent son chemin et l'ouvrent dans l'Explorateur.
 - **Champ de nombre** (#529, signalé par Aria-JDR) : celui qui a un texte d'aide est assez large pour le montrer, jusqu'à
   28 caractères. Les autres ne changent pas.
+- **Kit d'essais** (#532, signalé par Aria-Atrium) : quand le contrôle de la touche Tab échoue, le bilan garde une photo
+  et ce qui avait le focus, de quoi en trouver la cause.
 
 **Au choix de l'appli**, avec leur mode d'emploi dans `socle/LISEZ-MOI.md` :
 
@@ -40,6 +42,7 @@ main.
 | #528 | Paramètres : un bouton ouvre le dossier des données |
 | #529 | Thème : un champ de nombre laisse la place à son texte d'aide |
 | #530 | Journal : deux versions qui se croisent ne perdent plus de ligne |
+| #532 | Essais : un contrôle de Tab manqué garde ses preuves |
 
 ### À reporter dans les applis
 
