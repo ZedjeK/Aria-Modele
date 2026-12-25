@@ -41,6 +41,7 @@ pub mod raccourci;
 pub mod raccourcis;
 mod suivi_mise_a_jour;
 pub mod taches;
+mod veille;
 #[cfg(windows)]
 mod webview2;
 
@@ -1330,9 +1331,9 @@ pub fn ouvrir_principale(app: &AppHandle, visible: bool) -> tauri::Result<()> {
             }
         });
     }
-    // Une requête vers GitHub, seulement si le réglage le permet ; aucune installation sans accord.
+    // Une requête vers GitHub, puis une par jour en fond, si le réglage le permet ; aucune installation sans accord.
     let dossier = app.state::<Etat>().dossier.clone();
-    mise_a_jour::chercher_au_lancement(app, &dossier);
+    mise_a_jour::veiller(app, &dossier);
     if visible {
         ouverture::annoncer(app, FENETRE);
     }

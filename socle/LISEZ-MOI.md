@@ -77,8 +77,8 @@ l'installation suivante la retire et recommence.
 autres applis la nommeraient toujours. Avant de supprimer un modèle, montre `moteurs::utilisateurs_du_modele` : une
 erreur veut dire qu'on ne sait pas qui s'en sert, pas que personne ne s'en sert.
 
-Le démarrage avec Windows et l'icône de notification ne sont pas des fonctions : ils viennent de `en_fond` dans
-l'identité de l'appli.
+Le démarrage avec Windows, l'icône de notification et la recherche quotidienne d'une mise à jour (décision 0025) ne sont
+pas des fonctions : ils viennent de `en_fond` dans l'identité de l'appli.
 L'entrée de `Run` porte le nom de l'exe, et Windows ne distingue pas les majuscules : l'ancienne version d'une
 refonte a pu laisser la sienne sous le même nom (`aria-vault` pour `Aria-Vault`), vers son propre exe. La case n'est
 cochée que si l'entrée lance l'exe en cours (`demarrage::lance`), et l'exe installé la reprend à son lancement
@@ -1017,7 +1017,7 @@ L'appli ouvre elle-même son assistant au premier lancement et pose `assistantVu
 Une pastille d'état peut montrer une part de ce qu'elle suit : `remplissage`, de 0 à 1 (la mémoire d'une carte
 graphique), teinte son fond. Deux pastilles du même nom se montrent toutes les deux ; un `id` facultatif les distingue
 quand l'une peut partir avant l'autre (deux téléchargements), et chaque tâche longue a déjà le sien. Les Paramètres ont
-un bouton « Vérifier maintenant », qui cherche une version à la demande de l'utilisateur, que la recherche au lancement
+un bouton « Vérifier maintenant », qui cherche une version à la demande de l'utilisateur, que la recherche automatique
 soit cochée ou non.
 
 ### Appli à une seule page

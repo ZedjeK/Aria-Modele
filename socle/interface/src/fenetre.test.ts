@@ -6,7 +6,10 @@ import {
   pagePleineHauteur,
   pageSerree,
   pageSeule,
-  type Famille, pageDeDepart } from './fenetre';
+  pageDeDepart,
+  texteRecherche,
+  type Famille,
+} from './fenetre';
 
 const familles: Famille[] = [
   {
@@ -19,6 +22,15 @@ const familles: Famille[] = [
   },
   { titre: 'Appli', pages: [{ id: 'journal', titre: 'Journal' }] },
 ];
+
+describe('texteRecherche', () => {
+  it('annonce la recherche quotidienne aux seules applis en fond', () => {
+    expect(texteRecherche(true)).toContain('puis une fois par jour');
+    expect(texteRecherche(false)).toBe(
+      "Chercher une nouvelle version au lancement (une requête vers GitHub ; rien n'est installé sans ton accord)",
+    );
+  });
+});
 
 describe('pagePleine', () => {
   it('est vraie pour une page déclarée pleine seulement', () => {

@@ -174,7 +174,7 @@ export interface InfosMiseAJour {
   taille: number;
 }
 
-/** La mise à jour trouvée au lancement ; null s'il n'y en a pas (ou pas encore). */
+/** La mise à jour trouvée ; null s'il n'y en a pas (ou pas encore). */
 export const miseAJourDisponible = (): Promise<InfosMiseAJour | null> =>
   invoke<InfosMiseAJour | null>('socle_mise_a_jour_disponible');
 

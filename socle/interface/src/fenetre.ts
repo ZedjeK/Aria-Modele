@@ -71,6 +71,14 @@ export function pageExiste(familles: Famille[], id: string): boolean {
   return familles.some((famille) => famille.pages.some((page) => page.id === id));
 }
 
+/** Le texte de la case des mises à jour : une appli qui reste en fond ne cherche pas qu'à son lancement. */
+export function texteRecherche(enFond: boolean): string {
+  const quand = enFond
+    ? 'au lancement, puis une fois par jour (une requête vers GitHub à chaque fois'
+    : 'au lancement (une requête vers GitHub';
+  return `Chercher une nouvelle version ${quand} ; rien n'est installé sans ton accord)`;
+}
+
 /**
  * Ce que reçoivent les panneaux de réglages de l'appli dans la page Paramètres (`parametres` de Fenetre). Les valeurs
  * vivent sous la clé `appli` de `reglages.json`, à côté de celles du socle.
