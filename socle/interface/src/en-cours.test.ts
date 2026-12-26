@@ -20,6 +20,7 @@ const tache = (id: number, champs: Partial<Avancement> = {}): Avancement => ({
 class FauxElement {
   isConnected = true;
   focus = vi.fn();
+  blur = vi.fn();
   matches = () => false;
 }
 
@@ -31,6 +32,7 @@ beforeEach(() => {
   bouton = new FauxElement();
   vi.stubGlobal('HTMLElement', FauxElement);
   vi.stubGlobal('document', { activeElement: bouton });
+  vi.stubGlobal('requestAnimationFrame', (suite: () => void) => setTimeout(suite, 16));
   ecran = new EtatEcran();
 });
 
@@ -156,10 +158,11 @@ describe('le focus', () => {
     ecran.recevoir(premiere);
     ecran.recevoir(tache(2));
     attendre();
-    vi.stubGlobal('document', { activeElement: new FauxElement() });
+    vi.stubGlobal('document', { activeElement: null });
     ecran.recevoir({ ...premiere, etape: 'finie' });
     ecran.quitter();
     ecran.rendreLeFocus();
+    vi.advanceTimersByTime(20);
     expect(bouton.focus).toHaveBeenCalledOnce();
   });
 
@@ -168,6 +171,7 @@ describe('le focus', () => {
     attendre();
     bouton.isConnected = false;
     ecran.rendreLeFocus();
+    vi.advanceTimersByTime(20);
     expect(bouton.focus).not.toHaveBeenCalled();
   });
 });

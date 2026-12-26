@@ -1,6 +1,7 @@
 // L'écran « en cours » : une tâche que l'appli montre en grand (`Tache::en_grand`, côté cœur) couvre toute la page tant
 // qu'elle tourne. Ici, laquelle, quand l'écran paraît et quand il s'en va ; EcranEnCours.svelte le dessine.
 import type { Avancement } from './api';
+import { prendreLeFocus, rendreLeFocus } from './focus';
 
 /** Une opération plus courte ne montre rien : toute l'appli ne s'assombrit pas pour un instant. */
 const AVANT_DE_PARAITRE = 1000;
@@ -45,17 +46,7 @@ export class EtatEcran {
   rendreLeFocus(): void {
     const { origine } = this;
     this.origine = null;
-    if (!(origine instanceof HTMLElement) || !origine.isConnected) return;
-    origine.focus();
-    if (!origine.matches(':disabled')) return;
-    // Le bouton qui a lancé l'opération reste grisé, donc sans focus, jusqu'à la réponse de sa commande : il le reprend
-    // alors, si l'utilisateur n'est pas allé ailleurs.
-    const veille = new MutationObserver(() => {
-      if (origine.matches(':disabled')) return;
-      veille.disconnect();
-      if (document.activeElement === document.body) origine.focus();
-    });
-    veille.observe(origine, { attributes: true, attributeFilter: ['disabled'] });
+    rendreLeFocus(origine);
   }
 
   /** Montre la plus ancienne dès qu'elle a assez duré ; l'écran déjà là passe de l'une à l'autre sans disparaître. */
@@ -73,7 +64,7 @@ export class EtatEcran {
 
   private montrer(tache: Avancement): void {
     // Avant que la page devienne inerte et perde le focus.
-    if (!this.montree) this.origine = document.activeElement;
+    if (!this.montree) this.origine = prendreLeFocus();
     this.montree = tache;
     this.derniere = tache;
   }
