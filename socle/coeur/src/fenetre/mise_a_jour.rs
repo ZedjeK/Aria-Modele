@@ -294,7 +294,7 @@ fn annoncer(app: &AppHandle, maj: MiseAJour) {
 /// l'appli. Une appli en fond cherche ensuite une fois par jour ([`Veille`]). Une seule requête vers GitHub à chaque
 /// fois ; rien n'est téléchargé. Une recherche qui échoue se note au journal, sans rien montrer : être hors ligne n'est
 /// pas une erreur.
-pub fn veiller(app: &AppHandle, dossier: &Dossier) {
+pub(super) fn veiller(app: &AppHandle, dossier: &Dossier) {
     mises_a_jour::nettoyer(&mises_a_jour::dossier_travail(dossier));
     // X.Y.Z, ou X.Y.Z-essai.N : une version d'essai se voit proposer la version publiée qu'elle prépare.
     let Some(actuelle) = mises_a_jour::lire_actuelle(identite::version()) else {
@@ -322,6 +322,15 @@ pub fn veiller(app: &AppHandle, dossier: &Dossier) {
             std::thread::sleep(PAUSE);
         }
     });
+}
+
+/// L'ancien nom de la recherche automatique. Le socle la lance lui-même : une appli n'a pas à l'appeler.
+#[deprecated(
+    since = "2.24.0",
+    note = "le socle lance lui-même la recherche ; retire cet appel"
+)]
+pub fn chercher_au_lancement(app: &AppHandle, dossier: &Dossier) {
+    veiller(app, dossier);
 }
 
 /// « Vérifier maintenant » : la même recherche, à la demande de l'utilisateur, que le réglage soit coché ou
@@ -1025,6 +1034,12 @@ mod tests {
             "{journal}"
         );
     }
+
+    // Le contrat : une fonction publique se déprécie dans une mineure, et ne part qu'à la majeure suivante. Le nom et la
+    // signature se vérifient à la compilation : un test qui pointe vers elle ferait charger à l'exe de test des
+    // fonctions de Windows qui demandent le manifeste d'une appli, et aucun test ne partirait.
+    #[allow(deprecated)]
+    const _: fn(&AppHandle, &Dossier) = chercher_au_lancement;
 
     #[test]
     fn une_version_deja_annoncee_ne_se_redit_pas() {
