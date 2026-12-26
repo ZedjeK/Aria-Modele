@@ -512,6 +512,50 @@ const ESSAIS = [
     },
   },
   {
+    nom: 'dialogue fermé : le focus revient une image plus tard',
+    photo: 'focus-rendu',
+    async jouer({ page, noter, photographier }) {
+      await cliquer(page, bouton(page, 'Journal'));
+      const depart = bouton(page.locator('.page'), 'Restaurer');
+      const aLeFocus = () => depart.evaluate((e) => document.activeElement === e);
+      const contour = () => depart.evaluate((e) => e.matches(':focus-visible'));
+      // Rendu dans le même geste que la fermeture, il n'est pas annoncé aux lecteurs d'écran.
+      await page.evaluate(() => {
+        new MutationObserver((_, veille) => {
+          if (document.querySelector('dialog')) window.ouvert = true;
+          else if (window.ouvert) {
+            veille.disconnect();
+            window.aussitot = document.activeElement?.textContent.trim().slice(0, 30);
+            window.nullePart = document.activeElement === document.body;
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await depart.focus();
+      await page.keyboard.press('Enter');
+      await dialogue(page).waitFor();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(REPOS);
+      await photographier();
+      const [nullePart, aussitot] = await page.evaluate(() => [window.nullePart, window.aussitot]);
+      noter(si(nullePart !== true, `le focus revient trop tôt : « ${aussitot} »`));
+      noter(si(!(await aLeFocus()), 'le focus ne revient pas au bouton de départ'));
+      noter(si(!(await contour()), 'au clavier, le bouton de départ reprend le focus sans contour'));
+      // Sous le Narrateur, le relâchement d'Échap se perd parfois : l'appui suivant arrive marqué « répété ».
+      for (const tour of [1, 2]) {
+        await page.keyboard.press('Enter');
+        await dialogue(page).waitFor();
+        await page.keyboard.down('Escape');
+        await page.waitForTimeout(REPOS);
+        noter(si((await dialogue(page).count()) > 0, `Échap jamais relâché, tour ${tour} : le dialogue rouvert ne se ferme plus`));
+      }
+      await page.keyboard.up('Escape');
+      await cliquer(page, depart);
+      await cliquer(page, bouton(dialogue(page), 'Annuler'));
+      noter(si(!(await aLeFocus()), 'à la souris, le focus ne revient pas au bouton de départ'));
+      noter(si(await contour(), 'à la souris, le bouton de départ prend un contour de focus'));
+    },
+  },
+  {
     nom: 'écran « en cours », puis arrière-plan',
     photo: 'en-cours',
     async jouer({ page, noter, photographier }) {

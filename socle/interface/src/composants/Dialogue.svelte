@@ -13,6 +13,8 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { nouvelEchap } from '../echap';
+  import { prendreLeFocus, rendreLeFocus } from '../focus';
 
   interface Props {
     titre: string;
@@ -30,7 +32,7 @@
   $effect(() => {
     const dialogue = voile;
     if (!dialogue) return;
-    const origine = document.activeElement;
+    const origine = prendreLeFocus();
     // Modal : le navigateur rend inerte tout ce qui est derrière.
     dialogue.showModal();
     ouverts.push(dialogue);
@@ -41,14 +43,14 @@
       // Le navigateur ne doit pas fermer de lui-même : c'est `fermer` qui décide (une action en cours la retient).
       e.preventDefault();
       // Gardée enfoncée, la touche se répète : elle fermerait ensuite celui de derrière.
-      if (!e.repeat) fermer();
+      if (nouvelEchap(e)) fermer();
     };
     window.addEventListener('keydown', touche);
     return () => {
       window.removeEventListener('keydown', touche);
       ouverts.splice(ouverts.indexOf(dialogue), 1);
       dialogue.close();
-      if (origine instanceof HTMLElement && origine.isConnected) origine.focus();
+      rendreLeFocus(origine);
     };
   });
 </script>

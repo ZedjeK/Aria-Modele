@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
   import { annulerTache, messageErreur } from '../api';
+  import { nouvelEchap } from '../echap';
   import { dureeLisible, ecran } from '../en-cours.svelte';
   import { segmentsRemplis } from '../jauge';
   import { annonceTache } from '../taches.svelte';
@@ -67,7 +68,7 @@
     e.stopPropagation();
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    if (!e.repeat) ecran.quitter();
+    if (nouvelEchap(e)) ecran.quitter();
   }
 </script>
 

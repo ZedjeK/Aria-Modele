@@ -892,6 +892,13 @@ Il suit le menu de Windows au clavier (Entrée, Espace ou flèches pour ouvrir, 
 Échap pour fermer en rendant le focus au bouton). La liste passe dans la couche du dessus : le cadre d'un panneau ne
 la rogne pas ; un défilement ou un changement de taille de la fenêtre la ferme.
 
+### Focus après un dialogue
+
+À la fermeture d'un `Dialogue` ou de l'écran « en cours », le focus revient à l'élément qui l'avait, une image plus tard
+(`src/focus.ts`). Rendu tout de suite, il ne serait pas annoncé aux lecteurs d'écran : le Narrateur resterait sur le
+dialogue disparu, et Entrée n'agirait plus. Une appli qui place elle-même le focus au moment de la fermeture garde la
+main : le socle ne le reprend pas. Un test qui relit le focus juste après la fermeture attend donc un instant.
+
 ### Ce que reçoit une page
 
 Le snippet `contenu(page, outils)` de `Fenetre` donne à chaque page de l'appli ses `Outils` : `identite`,
