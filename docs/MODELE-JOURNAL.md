@@ -6,6 +6,77 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.24.0
+
+Une version qui rend le clavier à ceux qui se servent d'un lecteur d'écran, et qui prévient d'une mise à jour les applis
+qui restent en fond. Pour la crate, le paquet et les fichiers du socle commun, la PR « Monter le socle » suffit : aucune
+fonction publique n'est retirée, aucune permission n'est à ajouter. Aria-Cockpit, Aria-Shield, Aria-Studio et
+Aria-Vault, qui restent en fond, ont deux ou trois textes à reprendre à la main, dits plus bas.
+
+**Dans toutes les applis, sans rien changer :**
+
+- **Focus après un dialogue** (#544) : sous le Narrateur, une fois un dialogue ou l'écran « en cours » fermé, Entrée ne
+  faisait plus rien, car Windows n'annonçait pas le retour au bouton. Le focus revient maintenant une image plus tard,
+  et il est annoncé. Dans l'essai, rouvrir par Entrée après Échap passe de 0 fois sur 29 à 205 sur 205.
+- **Échap après une réouverture rapide** (#544) : un nouvel appui n'est plus pris pour une touche restée enfoncée. Une
+  touche vraiment tenue ne ferme toujours qu'une chose.
+- **Touches retenues par WebView2** (#543, d'après Aria-Cockpit et Aria-Studio) : quand un lecteur d'écran actionne un
+  bouton, une fenêtre interne de WebView2 garde parfois les touches, et la page n'entend plus Échap, Entrée ni Tab. Le
+  socle les rend à la page, sans changer l'élément choisi.
+- **Kit d'essais** (#535 et #538, signalé par Aria-Cockpit et Aria-Studio ; #543) : un clic perdu sur l'assistant se
+  rejoue une fois et se note ; un Échap sans effet compte comme un échec, dit où allaient les touches et n'arrête plus
+  la suite. `Appuyer` rend d'abord les touches à la page, ce qui sert aussi aux applis dont le socle est plus ancien.
+
+**Dans les applis qui restent en fond** (`en_fond` dans leur identité) :
+
+- **Mises à jour** (#541, demandé par Aria-Vault, décision 0025) : l'appli cherche une nouvelle version au lancement,
+  puis une fois par jour. Avant, une appli rangée dans son icône pouvait tourner des jours sans rien proposer. Une
+  recherche qui échoue se refait l'heure suivante. La même case coupe tout, son texte dit le rythme, et rien ne
+  s'installe sans accord. Les autres applis ne cherchent qu'au lancement, comme avant.
+
+**Ce qui n'a pas été essayé** : un autre lecteur d'écran que le Narrateur (NVDA, JAWS), et la recherche quotidienne sur
+une vraie journée (l'essai a raccourci les délais). Une limite reste : sous le Narrateur, Échap pressé moins d'une
+demi-seconde après l'arrivée de l'écran « en cours » se perd parfois (5 fois sur 102) ; un second appui le ferme.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #535 | Essais : un clic perdu ou un assistant qui revient n'arrête plus le passage |
+| #536 | Journal : le test entre processus ne dépend plus de la vitesse de la machine |
+| #538 | Essais : un Échap manqué garde ses preuves et n'arrête plus la suite |
+| #541 | Mises à jour : une appli en fond cherche une fois par jour |
+| #543 | Clavier : les touches retenues par WebView2 reviennent à la page |
+| #544 | Dialogue : sous le Narrateur, le focus rendu est annoncé et Entrée agit de nouveau |
+| #545 | Mises à jour : l'ancienne fonction de recherche reste, dépréciée |
+
+### À reporter dans les applis
+
+**Socle et socle commun** : la PR « Monter le socle » porte tout, dont le contrat, le guide, la recette et la décision
+0025. Le workflow passe chaque mardi ; pour ne pas l'attendre, lance `gh workflow run "Monter le socle" --ref main` dans
+l'appli. Si la PR reste `blocked` alors que ses checks lancés par le workflow sont verts,
+`.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et la rouvre sous ton nom. Au 26 décembre 2026,
+huit applis sont en 2.23.0. Aria-Shield est en 2.20.0 : elle lit aussi les reports des versions qu'elle saute, dont
+`monter-socle.yml` (2.22.0), et sa PR ne peut pas s'ouvrir tant qu'Actions n'a pas le droit d'en créer.
+
+**Fichiers à marqueurs, à reporter à la main**, dans les applis en fond seulement :
+
+- **README**, section des mises à jour, après la phrase sur le lancement : « Si elle reste dans son icône près de
+  l'horloge, elle regarde ensuite une fois par jour. » Celui d'Aria-Cockpit cite aussi le texte de la case, qui devient
+  « Chercher une nouvelle version au lancement, puis une fois par jour ». Celui d'Aria-Studio parle de la recherche à
+  deux endroits.
+- **`docs/POLITIQUE-SIGNATURE.md`**, « Vie privée » (Aria-Cockpit, Aria-Shield et Aria-Vault ; Aria-Studio n'a pas ce
+  fichier) : la requête part au lancement, puis une fois par jour ; même ajout dans le paragraphe anglais.
+- **`docs/FICHE.md`** d'Aria-Studio, ligne `api.github.com` : le rythme et le texte de la case.
+
+**Parcours d'essai** : Aria-Studio pose `$assistantRevient = $true` dans `tools\essai-bac-appli.ps1`, car son assistant
+revient tant qu'il manque de quoi générer. Une appli qui juge elle-même la touche Échap peut passer par
+`Fermer-ParEchap` (« Essayer une version » de `CONTRIBUTING.md`).
+
+**Code de l'appli** : rien d'obligatoire. `fenetre::mise_a_jour::chercher_au_lancement` est dépréciée (#545) : le socle
+lance lui-même la recherche, et aucune des neuf applis ne l'appelle. Un test qui relit le focus juste après la
+fermeture d'un dialogue doit attendre un instant ; aucune appli n'en a au 26 décembre 2026.
+
 ## v2.23.0
 
 Une version qui montre à l'utilisateur ce qui se taisait jusque-là : une page en panne se dit et se recharge, le journal
