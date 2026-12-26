@@ -1035,12 +1035,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn l_ancien_nom_de_la_recherche_reste_appelable() {
-        // Le contrat : une fonction publique se déprécie dans une mineure, et ne part qu'à la majeure suivante.
-        #[allow(deprecated)]
-        let _ancienne: fn(&AppHandle, &Dossier) = chercher_au_lancement;
-    }
+    // Le contrat : une fonction publique se déprécie dans une mineure, et ne part qu'à la majeure suivante. Le nom et la
+    // signature se vérifient à la compilation : un test qui pointe vers elle ferait charger à l'exe de test des
+    // fonctions de Windows qui demandent le manifeste d'une appli, et aucun test ne partirait.
+    #[allow(deprecated)]
+    const _: fn(&AppHandle, &Dossier) = chercher_au_lancement;
 
     #[test]
     fn une_version_deja_annoncee_ne_se_redit_pas() {
