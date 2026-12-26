@@ -5,7 +5,7 @@ Tests du dépôt modèle : rejoue init.ps1 sur une stack d'essai, dans un dossie
 .DESCRIPTION
 Ce fichier est celui du dépôt modèle. Dans une appli, init.ps1 le remplace par le tester.ps1 de la stack choisie.
 
-Vingt-trois scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
+Vingt-quatre scénarios, les six premiers, le neuvième et le onzième chacun dans sa propre copie du dépôt :
   1. init.ps1 réussit : marqueurs remplis, blocs de stack fusionnés, fichiers du modèle retirés ; la chaîne de
      release donne le zip, à plat si tools\zip-a-plat.txt le déclare, et les fichiers en plus que déclare
      tools\release-en-plus.txt ;
@@ -54,7 +54,9 @@ Vingt-trois scénarios, les six premiers, le neuvième et le onzième chacun dan
       pas ; un contrôle qui échouait déjà avec le socle qu'elle épingle ne compte pas ;
   25. essai-bac.ps1 : un passage sans fin ou sans contrôle joué ne vaut pas un succès, le bac ne peut écrire que ses
       résultats, la file d'attente reste celle des autres applis, un dialogue qui ignore Échap compte un échec et se
-      referme, et l'essai à blanc va au bout sans toucher au poste.
+      referme, et l'essai à blanc va au bout sans toucher au poste ;
+  26. essai-sourdine.ps1 : une fenêtre ouverte par l'essai ne se voit pas d'ici, son code de retour et ses accents
+      reviennent, et rien de ce qu'il a lancé ne lui survit, même arrêté faute de temps.
 
 Tous les scénarios tournent ; le code de retour est non nul si un seul contrôle est manqué.
 #>
@@ -2337,6 +2339,56 @@ try {
     Verifier $fauteBac.Fini "une étape ratée n'empêche pas les autres"
     $refuse = @(& $jouerBlanc 'refus' @())
     Verifier ($refuse.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $jetableBac 'refus'))) 'hors du bac, sans -Montrer, il refuse de partir'
+
+    Write-Host "`n26. essai-sourdine.ps1 ne montre rien et ne laisse rien"
+    $jetableSourd = Join-Path ([IO.Path]::GetTempPath()) "aria-modele-essai-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    [void](New-Item -ItemType Directory -Path $jetableSourd)
+    $copies += $jetableSourd
+    $titreSourd = "Aria en sourdine $PID"
+    $recherche = "[DllImport(`"user32.dll`", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string classe, string titre);"
+    if (-not ('Aria.Chercheur' -as [type])) { Add-Type -Namespace Aria -Name Chercheur -MemberDefinition $recherche }
+    # L'essai ouvre une fenêtre, dit s'il la voit, laisse un programme derrière lui et rend 7.
+    $essaiSourd = Join-Path $jetableSourd 'essai.ps1'
+    [IO.File]::WriteAllText($essaiSourd, @"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace Aria -Name Chercheur -MemberDefinition '$($recherche)'
+`$fenetre = New-Object Windows.Forms.Form -Property @{ Text = '$titreSourd' }
+`$fenetre.Show(); [Windows.Forms.Application]::DoEvents()
+"vue d'où elle est, prête : `$([Aria.Chercheur]::FindWindow([NullString]::Value, '$titreSourd') -ne [IntPtr]::Zero)"
+"empreinte : `$((Get-FileHash -LiteralPath '$jetableSourd\essai.ps1').Hash.Length)"
+[IO.File]::WriteAllText('$jetableSourd\reste.txt', (Start-Process ping -ArgumentList '-n', '120', '127.0.0.1' -PassThru).Id)
+`$fin = (Get-Date).AddSeconds(60)
+while (-not (Test-Path -LiteralPath '$jetableSourd\regarde.txt') -and (Get-Date) -lt `$fin) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+exit 7
+"@, (New-Object Text.UTF8Encoding $true))
+    $sortieSourd = Join-Path $jetableSourd 'neuf\sortie.txt'
+    $lancerSourd = {
+        param([string]$commande, [int]$secondes)
+        $arguments = '-NoProfile', '-File', "`"$(Join-Path $racine 'tools\essai-sourdine.ps1')`"", '-Commande', "`"$commande`"", '-Secondes', $secondes, '-Sortie', "`"$sortieSourd`""
+        $lance = Start-Process -FilePath $hote -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        # Sans cette lecture, le code de retour se perd à la fin du processus.
+        $null = $lance.Handle
+        $lance
+    }
+    $sourd = & $lancerSourd "powershell -NoProfile -File $essaiSourd" 90
+    $finSourd = (Get-Date).AddSeconds(60)
+    while (-not (Test-Path -LiteralPath (Join-Path $jetableSourd 'reste.txt')) -and (Get-Date) -lt $finSourd) { Start-Sleep -Milliseconds 100 }
+    $vueIci = [Aria.Chercheur]::FindWindow([NullString]::Value, $titreSourd) -ne [IntPtr]::Zero
+    [IO.File]::WriteAllText((Join-Path $jetableSourd 'regarde.txt'), 'vu')
+    $aFini = $sourd.WaitForExit(90000)
+    $ditSourd = if (Test-Path -LiteralPath $sortieSourd) { Texte $jetableSourd 'neuf\sortie.txt' } else { '' }
+    Verifier ($ditSourd -match "vue d'où elle est, prête : True") "l'essai voit sa fenêtre, et ses accents reviennent dans un dossier neuf"
+    Verifier ($ditSourd -match 'empreinte : 64') 'Windows PowerShell garde ses commandes, même lancé depuis PowerShell 7'
+    Verifier (-not $vueIci) "d'ici, elle ne se voit pas"
+    Verifier ($aFini -and $sourd.ExitCode -eq 7) "son code de retour est rendu ($($sourd.ExitCode))"
+    $resteSourd = [int][IO.File]::ReadAllText((Join-Path $jetableSourd 'reste.txt'))
+    Verifier ($null -eq (Get-Process -Id $resteSourd -ErrorAction SilentlyContinue)) 'le programme laissé derrière est fermé'
+    # Un nombre à lui : un autre passage de ces tests, à côté, a le sien.
+    $nombre = 200 + $PID
+    $sourd = & $lancerSourd "ping -n $nombre 127.0.0.1" 2
+    $aFini = $sourd.WaitForExit(60000)
+    Verifier ($aFini -and $sourd.ExitCode -ne 0) 'un essai trop long est arrêté, et compte un échec'
+    Verifier (@(Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Where-Object { "$($_.CommandLine)" -match "-n $nombre " }).Count -eq 0) 'avec ce qu''il avait lancé'
 }
 finally {
     foreach ($copie in $copies) {
