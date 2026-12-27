@@ -39,6 +39,8 @@ pub const COMMANDES: &[&str] = &[
     "socle_apercu_ancienne_version",
     "socle_ranger_ancienne_version",
     "socle_ancienne_version_proposee",
+    "socle_rangements_ancienne_version",
+    "socle_effacer_ancienne_version",
     "socle_annuler_tache",
     "socle_lire_taches",
 ];

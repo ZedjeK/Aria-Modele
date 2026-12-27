@@ -30,6 +30,8 @@
     "allow-socle-apercu-ancienne-version",
     "allow-socle-ranger-ancienne-version",
     "allow-socle-ancienne-version-proposee",
+    "allow-socle-rangements-ancienne-version",
+    "allow-socle-effacer-ancienne-version",
     "allow-socle-annuler-tache",
     "allow-socle-lire-taches",
     "core:event:allow-listen",

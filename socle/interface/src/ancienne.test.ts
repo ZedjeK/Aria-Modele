@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aProposer, ligneReste, placeRestes } from './ancienne';
+import { aProposer, ligneRangement, ligneReste, placeRestes } from './ancienne';
 import type { ResteAncien } from './api';
 
 const exe: ResteAncien = { genre: 'fichier', chemin: 'C:\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 1536 };
@@ -21,6 +21,13 @@ describe('placeRestes', () => {
   it('additionne les tailles', () => {
     expect(placeRestes([exe, dossier, entree])).toBe('3,5 Ko');
     expect(placeRestes([])).toBe('0 o');
+  });
+});
+
+describe('ligneRangement', () => {
+  it('dit le jour et la place', () => {
+    const midi = new Date(2026, 11, 27, 12).getTime() / 1000;
+    expect(ligneRangement({ quand: midi, taille: 2048 })).toBe('Rangée le 27 décembre 2026 (2 Ko)');
   });
 });
 

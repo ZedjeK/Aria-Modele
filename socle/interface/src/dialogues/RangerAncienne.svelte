@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { apercuAncienneVersion, messageErreur, rangerAncienneVersion } from '../api';
+  import { apercuAncienneVersion, messageErreur, rangementsAncienneVersion, rangerAncienneVersion } from '../api';
   import type { ApercuAncienneVersion, RangementAncienneVersion } from '../api';
   import { ligneReste, placeRestes } from '../ancienne';
   import ASavoir from '../composants/ASavoir.svelte';
@@ -24,6 +24,8 @@
   let apercu = $derived(dernier);
   let enCours = $state(false);
   let bilan = $state<RangementAncienneVersion | null>(null);
+  /** Le rangement s'efface depuis les Paramètres ; pas dans une appli élevée en permanence. */
+  let effacable = $state(false);
   let etat = $state('');
   let erreur = $state(false);
   const bloque = $derived(apercu.enCours.length > 0 || !apercu.repriseFaite);
@@ -62,6 +64,7 @@
       bilan = fait;
       if (fait.nonRanges.length > 0) signaler('Rangement incomplet : le détail est ci-dessus.', true);
       else signaler('Rangement fait.');
+      effacable = (await rangementsAncienneVersion().catch(() => [])).length > 0;
     } catch (e) {
       signaler(messageErreur(e), true);
     } finally {
@@ -105,6 +108,9 @@
     <ASavoir>
       {#if bilan.dossier}
         Tout ce qui a été rangé est dans <span class="code">{bilan.dossier}</span>.
+        {#if effacable}
+          La place n'est pas encore rendue : quand cette version te convient, efface l'ancienne depuis les Paramètres.
+        {/if}
       {:else}
         Il n'y avait plus rien à ranger.
       {/if}

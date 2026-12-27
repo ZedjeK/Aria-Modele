@@ -344,6 +344,20 @@ pub fn ranger_ancienne_version(
     range.map_err(|e| format!("rien n'a été rangé : {e}"))
 }
 
+/// Les rangements de l'ancienne version encore dans les sauvegardes, avec leur place ; même si l'appli ne déclare plus
+/// d'ancienne version, ce qu'elle avait rangé reste à effacer.
+#[tauri::command(async, rename = "socle_rangements_ancienne_version")]
+pub fn rangements_ancienne_version(etat: State<'_, Etat>) -> Vec<ancienne_version::Conserve> {
+    ancienne_version::conserves(&etat.dossier)
+}
+
+/// Efface pour de bon un rangement de l'ancienne version, à la demande de l'utilisateur ; rend la place libérée, en
+/// octets. Le cœur n'accepte que le nom d'un rangement qu'il a fait.
+#[tauri::command(async, rename = "socle_effacer_ancienne_version")]
+pub fn effacer_ancienne_version(etat: State<'_, Etat>, nom: String) -> Result<u64, String> {
+    ancienne_version::effacer(&etat.dossier, &nom)
+}
+
 /// Les modules en option activés, par leur nom.
 fn modules() -> Vec<&'static str> {
     vec![

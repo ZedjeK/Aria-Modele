@@ -23,6 +23,9 @@ const ANNULATION_REFUSEE = 'tâche introuvable : elle est peut-être finie';
 const MISE_A_JOUR_ANNULEE = "mise à jour annulée ; rien n'a changé";
 
 const ANCIENNE = 'socle_apercu_ancienne_version';
+const RANGEMENTS = 'socle_rangements_ancienne_version';
+const EFFACER = 'socle_effacer_ancienne_version';
+const EFFACEMENT_REFUSE = "rien n'a été effacé, un de ses fichiers est sans doute ouvert ailleurs : Accès refusé. (os error 5)";
 const EXE_ANCIEN = 'C:\\Users\\exemple\\AncienneEssai\\AncienneEssai.exe';
 
 const repondre = (page, commande, valeur) => page.evaluate(([c, v]) => window.banc.repondre(c, v), [commande, valeur]);
@@ -387,6 +390,40 @@ const ESSAIS = [
       await ancienneLancee(page, []);
       await cliquer(page, bouton(dialogue(page), 'Vérifier de nouveau'));
       noter(si(!(await bouton(dialogue(page), 'Ranger').isEnabled()), '« Vérifier de nouveau » laisse « Ranger » grisé'));
+    },
+  },
+  {
+    nom: "ancienne version effacée, après un refus",
+    photo: 'ancienne-effacer',
+    async jouer({ page, noter, photographier }) {
+      const effacements = () => page.evaluate((c) => window.banc.appels(c).map((a) => a.nom), EFFACER);
+      const rangerLance = (enCours) =>
+        page.evaluate(([c, exes]) => window.banc.repondre(c, window.banc.lire(c).map((r) => ({ ...r, enCours: exes }))), [RANGEMENTS, enCours]);
+      await rangerLance([EXE_ANCIEN, EXE_ANCIEN]);
+      await cliquer(page, bouton(page, 'Paramètres'));
+      await cliquer(page, bouton(page, "Effacer l'ancienne version"));
+      const effacer = bouton(dialogue(page), 'Effacer définitivement');
+      noter(si(await effacer.isEnabled(), "l'effacement est proposé alors que l'ancienne version tourne"));
+      await rangerLance([]);
+      await cliquer(page, bouton(dialogue(page), 'Vérifier de nouveau'));
+      await photographier();
+      noter(si((await dialogue(page).getByText("C'est définitif").count()) !== 1, 'le dialogue ne dit pas que c’est définitif'));
+      // Le dialogue s'ouvre sans bouton choisi : Entrée n'efface rien.
+      await cliquer(page, bouton(dialogue(page), 'Annuler'));
+      await cliquer(page, bouton(page, "Effacer l'ancienne version"));
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(REPOS);
+      noter(si((await effacements()).length > 0, "l'effacement part sans accord"));
+      await refuser(page, EFFACER, EFFACEMENT_REFUSE);
+      await cliquer(page, effacer);
+      noter(await erreurLue(page, EFFACEMENT_REFUSE));
+      await repondre(page, EFFACER, 498_073_600);
+      await repondre(page, RANGEMENTS, []);
+      await cliquer(page, effacer);
+      noter(si((await dialogue(page).getByText('475 Mo rendus').count()) !== 1, 'la place rendue ne se dit pas'));
+      noter(si((await effacements()).some((nom) => nom !== 'ancienne-version-1766800000'), "un autre dossier que celui montré part"));
+      await cliquer(page, bouton(dialogue(page), 'Fermer'));
+      noter(si((await bouton(page, "Effacer l'ancienne version").count()) > 0, 'le bouton reste après l’effacement'));
     },
   },
   {

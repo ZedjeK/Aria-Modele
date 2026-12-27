@@ -3,7 +3,8 @@
 //! `%LOCALAPPDATA%`), ses entrées de démarrage avec Windows sous un autre nom que celui de l'appli.
 //!
 //! L'appli déclare ces restes ([`Restes`]) ; le socle ne range rien de lui-même. Avec l'accord de l'utilisateur,
-//! tout est déplacé dans `sauvegardes\ancienne-version-<date>\` : rien n'est supprimé, tout se restaure à la main.
+//! tout est déplacé dans `sauvegardes\ancienne-version-<date>\` : rien n'est supprimé, tout se restaure à la main. Ce
+//! dossier s'efface ensuite pour de bon, par un second accord ([`effacer`]) : c'est là que la place est rendue.
 //! Les entrées de démarrage y sont notées (`demarrage.json`) avant d'être retirées. Celle qui lance déjà l'exe installé
 //! peut passer au nom de l'appli au lieu de partir, si l'appli le demande ([`ranger_en_reprenant`]).
 //!
@@ -16,6 +17,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,17 @@ use crate::donnees::{
     FICHIER_REGLAGES,
 };
 use crate::{Dossier, demarrage, identite, installation, journal, reprise};
+
+mod effacer;
+
+pub use effacer::{Conserve, EN_COURS, conserves, effacer};
+
+/// Un rangement et un effacement ne se croisent pas.
+static VERROU: Mutex<()> = Mutex::new(());
+
+fn verrou() -> MutexGuard<'static, ()> {
+    VERROU.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Le début du nom du dossier de rangement, dans `sauvegardes\`.
 pub const PREFIXE: &str = "ancienne-version-";
@@ -666,6 +679,7 @@ pub(crate) fn ranger_avec(
     processus: &[PathBuf],
     reprendre: bool,
 ) -> Result<Rangement, String> {
+    let _verrou = verrou();
     restes.verifier(dossier)?;
     let a_reprendre = reprendre
         .then(|| entrees_a_ranger(dossier, restes, registre))
