@@ -6,6 +6,57 @@ Une section par version du modèle, la plus récente en haut. Chaque section dit
 faut reporter dans les applis déjà créées** : `.\tools\verifier-socle.ps1` signale les fichiers du socle en retard,
 mais pas les fichiers à marqueurs (workflows, README, fiche, squelette) ni les gestes à faire à la main.
 
+## v2.25.0
+
+Une version qui rend la place que prenait l'ancienne version d'une appli, et qui permet d'essayer une appli sans rien
+afficher à l'écran. La PR « Monter le socle » suffit : aucune fonction publique n'est retirée, aucune permission n'est
+à ajouter.
+
+**Dans les applis qui ont rangé une ancienne version, sans rien changer :**
+
+- **Effacer l'ancienne version** (#548, demandé par Aria-Plume) : « Ranger » la déplace dans les sauvegardes, et sa
+  place n'était rendue qu'en supprimant le dossier à la main. Les Paramètres proposent maintenant de l'effacer, avec
+  sa date et sa place. Le dialogue liste ce qui part et dit que c'est définitif. Seul un dossier créé par « Ranger »
+  s'efface, jamais tant qu'un de ses programmes tourne ou qu'un de ses fichiers est ouvert. Dans l'essai d'Aria-Plume,
+  le dossier de données passe de 497 à 22 Mo. Une appli élevée en permanence (Aria-Shield) n'a pas ce bouton :
+  l'utilisateur supprime le dossier à la main, comme avant.
+
+**Pour essayer une appli :**
+
+- **Essai en sourdine** (#547, d'après Aria-Plume) : `tools\essai-sourdine.ps1` joue un essai sur un bureau de Windows
+  invisible. Il ne prend ni l'écran, ni la souris, ni le clavier de la personne qui travaille à côté. Son aide dit ce
+  qu'il ne prouve pas, dont le menu de l'icône de notification.
+
+**Ce qui n'a pas été essayé** : un effacement coupé en route et le refus d'une appli élevée ne l'ont été que par les
+tests, pas dans un exe. Le dialogue ne l'a pas été sous un lecteur d'écran. L'essai en sourdine ne l'a pas été avec
+une appli élevée, ni une appli qui se sert de la carte graphique.
+
+### Ce qui change
+
+| PR | Sujet |
+| --- | --- |
+| #547 | Essais : essai-sourdine.ps1 joue un essai sans rien afficher |
+| #548 | Ancienne version : s'efface pour de bon, sur un second accord |
+
+### À reporter dans les applis
+
+**Socle et socle commun** : la PR « Monter le socle » porte tout, dont le contrat, la recette et
+`tools\essai-sourdine.ps1`. Le workflow passe chaque mardi ; pour ne pas l'attendre, lance
+`gh workflow run "Monter le socle" --ref main` dans l'appli. Si la PR reste `blocked` alors que ses checks lancés par le workflow sont verts,
+`.\tools\debloquer-montees.ps1`, lancé depuis le dépôt modèle, la ferme et la rouvre sous ton nom. Une appli plus
+ancienne lit aussi les reports des versions qu'elle saute : au 27 décembre 2026, Aria-Atrium, Aria-Studio et
+Aria-Vault sont en 2.24.0, Aria-Shield en 2.20.0, les autres en 2.23.0. La PR d'Aria-Shield ne peut pas s'ouvrir tant
+qu'Actions n'a pas le droit d'en créer.
+
+**Fichiers à marqueurs, à reporter à la main** :
+
+- **README** d'une appli qui range une ancienne version : dire que les Paramètres l'effacent ensuite, sur un second
+  accord. Celui d'Aria-Atrium dit que rien n'est supprimé : cela reste vrai du rangement seul.
+
+**Code de l'appli** : rien d'obligatoire. Une phrase d'`avertir_ancienne_version` qui demande de supprimer le dossier
+à la main se change en même temps. Au 27 décembre 2026, c'est le cas de la refonte d'Aria-Plume, et d'aucune appli
+publiée.
+
 ## v2.24.0
 
 Une version qui rend le clavier à ceux qui se servent d'un lecteur d'écran, et qui prévient d'une mise à jour les applis
