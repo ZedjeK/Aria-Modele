@@ -319,6 +319,30 @@ export const ancienneVersionProposee = (): Promise<void> => invoke<void>('socle_
 export const rangerAncienneVersion = (): Promise<RangementAncienneVersion> =>
   invoke<RangementAncienneVersion>('socle_ranger_ancienne_version');
 
+/** Un rangement de l'ancienne version encore dans les sauvegardes. */
+export interface RangementConserve {
+  /** Le nom de son dossier : c'est lui que reçoit `effacerAncienneVersion`. */
+  nom: string;
+  /** Son chemin complet. */
+  dossier: string;
+  /** Quand il a été fait, en secondes depuis 1970. */
+  quand: number;
+  /** En octets. */
+  taille: number;
+  /** Ce qu'il contient, par son nom dans le dossier. */
+  contenu: ResteAncien[];
+  /** Les exes qui tournent depuis ce dossier : à fermer avant d'effacer. */
+  enCours: string[];
+}
+
+/** Les rangements encore sur le disque, le plus récent d'abord ; aucun pour une appli élevée en permanence. */
+export const rangementsAncienneVersion = async (): Promise<RangementConserve[]> =>
+  (await invoke<RangementConserve[] | null>('socle_rangements_ancienne_version')) ?? [];
+
+/** Efface pour de bon un rangement ; rend la place libérée, en octets. */
+export const effacerAncienneVersion = (nom: string): Promise<number> =>
+  invoke<number>('socle_effacer_ancienne_version', { nom });
+
 /** Une tâche longue, telle que l'appli la décrit (événement « tache »). */
 export interface Avancement {
   id: number;

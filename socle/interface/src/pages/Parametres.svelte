@@ -13,6 +13,7 @@
     lireRecents,
     messageErreur,
     ouvrirDonnees,
+    rangementsAncienneVersion,
     reglerAssociation,
     reglerRaccourci,
     viderRecents,
@@ -25,14 +26,16 @@
     FichierRecent,
     ListeRecents,
     Identite,
+    RangementConserve,
     Reglages,
   } from '../api';
-  import { placeRestes } from '../ancienne';
+  import { ligneRangement, placeRestes } from '../ancienne';
   import { demarrage, reglerDemarrage, relireDemarrage } from '../demarrage.svelte';
   import { texteRecherche } from '../fenetre';
   import { combinaisonDe, refusAppui } from '../raccourcis';
   import { nombresProposes } from '../recents';
   import DialogueDesinstallation from '../dialogues/Desinstallation.svelte';
+  import DialogueEffacerAncienne from '../dialogues/EffacerAncienne.svelte';
   import DialogueRangerAncienne from '../dialogues/RangerAncienne.svelte';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
@@ -129,10 +132,14 @@
   /** Ce qui reste de l'ancienne version ; rien si l'appli n'en déclare pas. */
   let ancienne = $state<ApercuAncienneVersion | null>(null);
   let dialogueAncienne = $state(false);
+  /** Ce qui en est déjà rangé dans les sauvegardes, et que l'utilisateur peut effacer. */
+  let rangements = $state.raw<RangementConserve[]>([]);
+  let aEffacer = $state.raw<RangementConserve | null>(null);
 
   async function relireAncienne() {
     try {
       ancienne = await apercuAncienneVersion();
+      rangements = await rangementsAncienneVersion();
     } catch (e) {
       signaler(messageErreur(e), true);
     }
@@ -451,15 +458,25 @@
   </div>
 </Panneau>
 
-{#if ancienne && ancienne.restes.length > 0}
+{#if (ancienne && ancienne.restes.length > 0) || rangements.length > 0}
   <Panneau titre="Ancienne version">
-    <div class="ligne desinstaller">
-      <Bouton onclick={() => (dialogueAncienne = true)}>Ranger l'ancienne version</Bouton>
-      <span class="aide">
-        {ancienne.restes.length} élément(s) laissé(s) par l'ancienne version ({placeRestes(ancienne.restes)}). Ils
-        sont déplacés dans les sauvegardes, rien n'est supprimé.
-      </span>
-    </div>
+    {#if ancienne && ancienne.restes.length > 0}
+      <div class="ligne desinstaller">
+        <Bouton onclick={() => (dialogueAncienne = true)}>Ranger l'ancienne version</Bouton>
+        <span class="aide">
+          {ancienne.restes.length} élément(s) laissé(s) par l'ancienne version ({placeRestes(ancienne.restes)}). Ils
+          sont déplacés dans les sauvegardes, rien n'est supprimé.
+        </span>
+      </div>
+    {/if}
+    {#each rangements as rangement (rangement.nom)}
+      <div class="ligne desinstaller">
+        <Bouton onclick={() => (aEffacer = rangement)}>Effacer l'ancienne version</Bouton>
+        <span class="aide">
+          {ligneRangement(rangement)}. L'effacer rend cette place, mais tu ne pourras plus y revenir.
+        </span>
+      </div>
+    {/each}
   </Panneau>
 {/if}
 
@@ -482,6 +499,16 @@
         // Le rangement a pu passer le démarrage avec Windows au nom de l'appli : la case suit.
         void relireDemarrageAuto();
       }
+    }}
+  />
+{/if}
+
+{#if aEffacer}
+  <DialogueEffacerAncienne
+    rangement={aEffacer}
+    fermer={(change) => {
+      aEffacer = null;
+      if (change) void relireAncienne();
     }}
   />
 {/if}

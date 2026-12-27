@@ -608,6 +608,20 @@ Rien ne se range tant qu'un processus tourne depuis un reste : le dialogue relit
 « Vérifier de nouveau » le relit sans le fermer. Un nom qui sortirait du dossier, ou
 que le socle gère (`reglages.json`, `journal.json`, `sauvegardes`, `cache`, `secrets`, `programme`), est refusé.
 
+**Rendre la place.** Ranger déplace, et ne libère rien. Tant qu'un rangement est dans les sauvegardes, le même panneau
+propose « Effacer l'ancienne version », avec sa date et sa place ; le dialogue liste ce qui part et dit que c'est
+définitif. L'appli n'a rien à écrire, et le bouton reste même si elle ne déclare plus d'ancienne version :
+
+- seul un dossier que le socle a créé s'efface, reconnu à son nom exact dans `sauvegardes\` ; ni un lien, ni une autre
+  sauvegarde ;
+- rien ne s'efface tant qu'un processus tourne depuis ce dossier, ni si un de ses fichiers est ouvert : le dossier est
+  d'abord renommé (`.effacement`), et Windows refuse ce renommage. Un effacement interrompu se reprend du même bouton ;
+- une appli élevée en permanence n'a pas ce bouton : elle n'efface rien dans un dossier que tout programme du compte
+  peut modifier.
+
+Une phrase d'`avertir_ancienne_version` qui demandait de supprimer le dossier à la main se change en même temps. Hors
+de la fenêtre : `ancienne_version::conserves` et `effacer`.
+
 ### Les arguments d'une ancienne version
 
 Les tâches planifiées d'une version d'avant le socle relancent l'exe avec leurs arguments, que le socle ne connaît pas :

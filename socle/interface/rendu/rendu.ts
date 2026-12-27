@@ -175,6 +175,20 @@ const reponses: Record<string, unknown> = {
     proposee: true,
     avertissement: "L'ancienne version ne se lancera plus une fois rangée.",
   },
+  // Un rangement déjà fait, encore dans les sauvegardes.
+  socle_rangements_ancienne_version: [
+    {
+      nom: 'ancienne-version-1766800000',
+      dossier: `${DOSSIER}\\sauvegardes\\ancienne-version-1766800000`,
+      quand: 1_766_800_000,
+      taille: 498_073_600,
+      contenu: [
+        { genre: 'dossier', chemin: 'ailleurs\\1-AriaEssai', detail: '', taille: 246_000_000 },
+        { genre: 'fichier', chemin: 'Aria-Essai.exe', detail: '', taille: 252_073_600 },
+      ],
+      enCours: [],
+    },
+  ],
 };
 
 // Les dossiers récents, l'autre liste de la même commande.
