@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aProposer, ligneRangement, ligneReste, placeRestes } from './ancienne';
+import { aProposer, ligneRangement, ligneReste, placeRestes, retrouver } from './ancienne';
 import type { ResteAncien } from './api';
 
 const exe: ResteAncien = { genre: 'fichier', chemin: 'C:\\.Aria-Essai\\Aria-Essai.exe', detail: '', taille: 1536 };
@@ -28,6 +28,25 @@ describe('ligneRangement', () => {
   it('dit le jour et la place', () => {
     const midi = new Date(2026, 11, 27, 12).getTime() / 1000;
     expect(ligneRangement({ quand: midi, taille: 2048 })).toBe('Rangée le 27 décembre 2026 (2 Ko)');
+  });
+});
+
+describe('retrouver', () => {
+  const nom = 'ancienne-version-1766800000';
+
+  it('suit un rangement sous son nom', () => {
+    expect(retrouver([{ nom: 'ancienne-version-1' }, { nom }], nom)).toEqual({ nom });
+  });
+
+  it("suit un effacement arrêté en route, que le cœur a renommé", () => {
+    const reste = { nom: `${nom}.effacement` };
+    expect(retrouver([reste], nom)).toBe(reste);
+    expect(retrouver([reste], reste.nom)).toBe(reste);
+  });
+
+  it('ne prend jamais un autre rangement', () => {
+    expect(retrouver([{ nom: `${nom}-2` }, { nom: `${nom}-2.effacement` }], nom)).toBeUndefined();
+    expect(retrouver([], nom)).toBeUndefined();
   });
 });
 

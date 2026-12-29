@@ -615,7 +615,8 @@ définitif. L'appli n'a rien à écrire, et le bouton reste même si elle ne dé
 - seul un dossier que le socle a créé s'efface, reconnu à son nom exact dans `sauvegardes\` ; ni un lien, ni une autre
   sauvegarde ;
 - rien ne s'efface tant qu'un processus tourne depuis ce dossier, ni si un de ses fichiers est ouvert : le dossier est
-  d'abord renommé (`.effacement`), et Windows refuse ce renommage. Un effacement interrompu se reprend du même bouton ;
+  d'abord renommé (`.effacement`), et Windows refuse ce renommage. Un exe ou une DLL chargé sans être vu arrête
+  l'effacement en route : le dialogue montre ce qui reste, et le même bouton le reprend ;
 - une appli élevée en permanence n'a pas ce bouton : elle n'efface rien dans un dossier que tout programme du compte
   peut modifier.
 
