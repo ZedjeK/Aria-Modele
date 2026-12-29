@@ -5,8 +5,9 @@
 //! l'interface, sur ce qui part et le fait que c'est définitif.
 //!
 //! Tout ou rien, autant que Windows le permet : le dossier est d'abord renommé, ce que Windows refuse si un de ses
-//! fichiers est ouvert, et rien n'est alors effacé. Un effacement interrompu garde ce nom ([`EN_COURS`]) : il se montre
-//! encore, et se reprend.
+//! fichiers est ouvert, et rien n'est alors effacé. Un fichier seulement chargé en mémoire (un exe ou une DLL que
+//! [`Conserve::en_cours`] n'a pas vu tourner) laisse renommer, puis refuse de partir : l'effacement s'arrête en route. Il
+//! garde alors ce nom ([`EN_COURS`]), se montre encore, et se reprend.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -143,8 +144,9 @@ fn conserves_avec(dossier: &Dossier, processus: &[PathBuf]) -> Vec<Conserve> {
 /// en octets. Les liens qu'il contient partent, jamais ce qu'ils désignent.
 ///
 /// # Errors
-/// Rien n'est effacé si l'appli est élevée en permanence, si `nom` n'est pas un rangement du socle, si un processus
-/// tourne depuis ce dossier ou si un de ses fichiers est ouvert. Un effacement qui s'arrête en route dit où est le reste.
+/// Rien n'est effacé si l'appli est élevée en permanence, si `nom` n'est pas un rangement du socle, si un processus vu
+/// par Windows tourne depuis ce dossier ou si un de ses fichiers est ouvert. Un effacement qui s'arrête en route dit où
+/// est le reste, qui se reprend sous `nom` suivi de [`EN_COURS`].
 pub fn effacer(dossier: &Dossier, nom: &str) -> Result<u64, String> {
     effacer_avec(dossier, nom, &systeme::processus())
 }
@@ -369,6 +371,49 @@ mod tests {
         drop(ouvert);
         effacer_avec(&dossier, NOM, &[]).unwrap();
         assert!(!range.exists());
+    }
+
+    /// [`effacer_avec`], redemandé tant que `passager` reconnaît le refus : un antivirus tient parfois quelques instants
+    /// un exe qui vient de se lancer ou de s'arrêter.
+    #[cfg(windows)]
+    fn effacer_en_insistant(dossier: &Dossier, nom: &str, passager: &str) -> Result<u64, String> {
+        for _ in 0..50 {
+            match effacer_avec(dossier, nom, &[]) {
+                Err(refus) if refus.contains(passager) => {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                resultat => return resultat,
+            }
+        }
+        effacer_avec(dossier, nom, &[])
+    }
+
+    /// Un exe lancé que la liste des processus n'a pas donné : Windows laisse renommer, puis refuse de l'effacer. Le reste
+    /// se montre sous son nouveau nom, et se reprend une fois l'exe arrêté.
+    #[cfg(windows)]
+    #[test]
+    fn un_exe_lance_mais_pas_vu_arrete_l_effacement_qui_se_reprend() {
+        let (_temp, dossier, range) = avec_un_rangement();
+        let exe = range.join("programme").join("dedans").join("vieux.exe");
+        let systeme = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        fs::copy(systeme.join("PING.EXE"), &exe).unwrap();
+        let mut lance = std::process::Command::new(&exe)
+            .args(["-n", "60", "127.0.0.1"])
+            .current_dir(&systeme)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let refus = effacer_en_insistant(&dossier, NOM, "rien n'a été effacé");
+        let restes = conserves_avec(&dossier, &[]);
+        lance.kill().unwrap();
+        lance.wait().unwrap();
+        assert!(refus.unwrap_err().contains("effacement incomplet"));
+        let nom = format!("{NOM}{EN_COURS}");
+        assert_eq!(restes.len(), 1, "{restes:?}");
+        assert_eq!(restes[0].nom, nom);
+        effacer_en_insistant(&dossier, &nom, "effacement incomplet").unwrap();
+        assert!(conserves_avec(&dossier, &[]).is_empty());
+        assert!(dossier.sauvegardes().join("autre.json").is_file());
     }
 
     #[test]

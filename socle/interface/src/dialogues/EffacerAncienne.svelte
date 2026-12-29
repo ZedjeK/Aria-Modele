@@ -1,12 +1,13 @@
 <!--
   L'effacement d'un rangement de l'ancienne version, posé sur la page des Paramètres : ce qui part, la place rendue, et
-  le fait que c'est définitif, avant l'accord. Tant qu'un programme tourne depuis ce dossier, rien ne s'efface.
+  le fait que c'est définitif, avant l'accord. Tant qu'un programme tourne depuis ce dossier, rien ne s'efface. Un
+  effacement arrêté en route montre ce qui reste, et se reprend ici même.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { effacerAncienneVersion, messageErreur, rangementsAncienneVersion } from '../api';
   import type { RangementConserve } from '../api';
-  import { ligneRangement, ligneReste } from '../ancienne';
+  import { ligneRangement, ligneReste, retrouver } from '../ancienne';
   import { octetsLisibles } from '../jauge';
   import ASavoir from '../composants/ASavoir.svelte';
   import Bouton from '../composants/Bouton.svelte';
@@ -38,7 +39,7 @@
   /** Relit le rangement ; faux si la lecture a échoué, et l'erreur se lit ici. */
   async function relire(): Promise<boolean> {
     try {
-      rangement = (await rangementsAncienneVersion()).find((r) => r.nom === rangement.nom) ?? rangement;
+      rangement = retrouver(await rangementsAncienneVersion(), rangement.nom) ?? rangement;
       return true;
     } catch (e) {
       signaler(messageErreur(e), true);
@@ -62,6 +63,8 @@
       efface = true;
       signaler(`Effacée : ${octetsLisibles(place)} rendus.`);
     } catch (e) {
+      // Arrêté en route, il reste une partie du dossier, sous un autre nom : c'est elle que le bouton reprend.
+      await relire();
       signaler(messageErreur(e), true);
     } finally {
       enCours = false;

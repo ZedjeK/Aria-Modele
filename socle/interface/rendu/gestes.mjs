@@ -26,6 +26,8 @@ const ANCIENNE = 'socle_apercu_ancienne_version';
 const RANGEMENTS = 'socle_rangements_ancienne_version';
 const EFFACER = 'socle_effacer_ancienne_version';
 const EFFACEMENT_REFUSE = "rien n'a été effacé, un de ses fichiers est sans doute ouvert ailleurs : Accès refusé. (os error 5)";
+const RANGEMENT = 'ancienne-version-1766800000';
+const EFFACEMENT_INCOMPLET = `effacement incomplet, il en reste dans ${DOSSIER}\\sauvegardes\\${RANGEMENT}.effacement : Accès refusé. (os error 5)`;
 const EXE_ANCIEN = 'C:\\Users\\exemple\\AncienneEssai\\AncienneEssai.exe';
 
 const repondre = (page, commande, valeur) => page.evaluate(([c, v]) => window.banc.repondre(c, v), [commande, valeur]);
@@ -35,6 +37,16 @@ const emettre = (page, evenement, charge) => page.evaluate(([e, c]) => window.ba
 /** L'ancienne version vue par le cœur : les exes qui tournent encore. */
 const ancienneLancee = (page, enCours) =>
   page.evaluate(([c, exes]) => window.banc.repondre(c, { ...window.banc.lire(c), enCours: exes }), [ANCIENNE, enCours]);
+
+/** Le rangement encore sur le disque, tel que le cœur le relit : les exes qui tournent depuis lui, et ce qui a changé. */
+const rangementRelu = (page, enCours, champs = {}) =>
+  page.evaluate(
+    ([c, change]) => window.banc.repondre(c, window.banc.lire(c).map((r) => ({ ...r, ...change }))),
+    [RANGEMENTS, { ...champs, enCours }],
+  );
+
+/** Les rangements dont l'effacement a été demandé au cœur, par leur nom. */
+const effacements = (page) => page.evaluate((c) => window.banc.appels(c).map((a) => a.nom), EFFACER);
 
 /** Une commande du cœur qui dure : elle ne répond pas, jusqu'à ce que `window.arreter` la refuse. */
 const fairePatienter = (page, commande) =>
@@ -396,15 +408,12 @@ const ESSAIS = [
     nom: "ancienne version effacée, après un refus",
     photo: 'ancienne-effacer',
     async jouer({ page, noter, photographier }) {
-      const effacements = () => page.evaluate((c) => window.banc.appels(c).map((a) => a.nom), EFFACER);
-      const rangerLance = (enCours) =>
-        page.evaluate(([c, exes]) => window.banc.repondre(c, window.banc.lire(c).map((r) => ({ ...r, enCours: exes }))), [RANGEMENTS, enCours]);
-      await rangerLance([EXE_ANCIEN, EXE_ANCIEN]);
+      await rangementRelu(page, [EXE_ANCIEN, EXE_ANCIEN]);
       await cliquer(page, bouton(page, 'Paramètres'));
       await cliquer(page, bouton(page, "Effacer l'ancienne version"));
       const effacer = bouton(dialogue(page), 'Effacer définitivement');
       noter(si(await effacer.isEnabled(), "l'effacement est proposé alors que l'ancienne version tourne"));
-      await rangerLance([]);
+      await rangementRelu(page, []);
       await cliquer(page, bouton(dialogue(page), 'Vérifier de nouveau'));
       await photographier();
       noter(si((await dialogue(page).getByText("C'est définitif").count()) !== 1, 'le dialogue ne dit pas que c’est définitif'));
@@ -413,7 +422,7 @@ const ESSAIS = [
       await cliquer(page, bouton(page, "Effacer l'ancienne version"));
       await page.keyboard.press('Enter');
       await page.waitForTimeout(REPOS);
-      noter(si((await effacements()).length > 0, "l'effacement part sans accord"));
+      noter(si((await effacements(page)).length > 0, "l'effacement part sans accord"));
       await refuser(page, EFFACER, EFFACEMENT_REFUSE);
       await cliquer(page, effacer);
       noter(await erreurLue(page, EFFACEMENT_REFUSE));
@@ -421,9 +430,33 @@ const ESSAIS = [
       await repondre(page, RANGEMENTS, []);
       await cliquer(page, effacer);
       noter(si((await dialogue(page).getByText('475 Mo rendus').count()) !== 1, 'la place rendue ne se dit pas'));
-      noter(si((await effacements()).some((nom) => nom !== 'ancienne-version-1766800000'), "un autre dossier que celui montré part"));
+      noter(si((await effacements(page)).some((nom) => nom !== RANGEMENT), "un autre dossier que celui montré part"));
       await cliquer(page, bouton(dialogue(page), 'Fermer'));
       noter(si((await bouton(page, "Effacer l'ancienne version").count()) > 0, 'le bouton reste après l’effacement'));
+    },
+  },
+  {
+    nom: 'effacement arrêté en route, repris dans le même dialogue',
+    photo: 'ancienne-effacer-reprise',
+    async jouer({ page, noter, photographier }) {
+      await cliquer(page, bouton(page, 'Paramètres'));
+      await cliquer(page, bouton(page, "Effacer l'ancienne version"));
+      const effacer = bouton(dialogue(page), 'Effacer définitivement');
+      // Une partie est partie, puis Windows a refusé un exe que le cœur n'avait pas vu tourner : le dossier a changé de nom.
+      await rangementRelu(page, [EXE_ANCIEN], { nom: `${RANGEMENT}.effacement`, taille: 2048 });
+      await refuser(page, EFFACER, EFFACEMENT_INCOMPLET);
+      await cliquer(page, effacer);
+      noter(await erreurLue(page, EFFACEMENT_INCOMPLET));
+      noter(si((await dialogue(page).getByText('Ce qui sera effacé (2 Ko)').count()) !== 1, 'le dialogue ne montre pas ce qui reste'));
+      noter(si(await effacer.isEnabled(), "l'effacement est proposé alors que l'ancienne version tourne"));
+      await photographier();
+      await rangementRelu(page, []);
+      await repondre(page, EFFACER, 2048);
+      await cliquer(page, bouton(dialogue(page), 'Vérifier de nouveau'));
+      await cliquer(page, effacer);
+      noter(si((await dialogue(page).getByText('2 Ko rendus').count()) !== 1, "l'effacement ne se reprend pas"));
+      const demandes = (await effacements(page)).join(', ');
+      noter(si(demandes !== `${RANGEMENT}, ${RANGEMENT}.effacement`, `le reste n'est pas suivi sous son nouveau nom : ${demandes}`));
     },
   },
   {

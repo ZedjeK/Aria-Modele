@@ -22,6 +22,14 @@ export function ligneRangement(rangement: Pick<RangementConserve, 'quand' | 'tai
   return `Rangée le ${jour} (${octetsLisibles(rangement.taille)})`;
 }
 
+/** Ce que le cœur ajoute au nom d'un rangement pendant qu'il l'efface (`ancienne_version::EN_COURS`). */
+const EN_EFFACEMENT = '.effacement';
+
+/** Le rangement `nom` dans une liste relue ; un effacement arrêté en route l'a renommé, il se suit sous ce nom-là. */
+export function retrouver<R extends Pick<RangementConserve, 'nom'>>(rangements: readonly R[], nom: string): R | undefined {
+  return rangements.find((r) => r.nom === nom) ?? rangements.find((r) => r.nom === nom + EN_EFFACEMENT);
+}
+
 /**
  * La fenêtre propose-t-elle d'elle-même de ranger l'ancienne version, à son ouverture ? Une seule fois, une fois la
  * reprise faite et s'il reste quelque chose ; ensuite le rangement reste dans les Paramètres.
